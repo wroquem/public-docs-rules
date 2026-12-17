@@ -36,7 +36,7 @@ flowchart TD
   D -->|"llama a"| E["2. strategy_deploy_k8s<br/>classify, orden por kind y namespace<br/>block / rescue / always, rollout_restart"]
   E -->|"llama a"| F["1. Roles atómicos"]
   F --> G["secrets_ops.read: resuelve credenciales por nombre<br/>Adaptador gestor de secretos"]
-  F --> H["file_ops.download: descarga, verifica SHA-256 y descomprime"]
+  F --> H["file_ops.download: descarga y verifica SHA-256; archive_ops.extract extrae"]
   F --> I["k8s_ops.classify: valida manifiestos finales"]
   F --> J["deploy_record.start / finish: abre y cierra el registro"]
   F --> K["k8s_ops: connect, classify, info, apply,<br/>rollout_restart, rollout_status, rollback<br/>Opera el clúster por API"]
@@ -156,16 +156,16 @@ Los nombres atómicos salen de `argument_specs.yml` del laboratorio v2.13.0. Los
 | --- | --- | --- | --- | --- | --- | --- |
 | Variables del JSON del Job Template | | | | | | |
 | `target` JSON (obligatorio) | `target: ocp-dev-pagos` | `target: ocp-dev-pagos` | `extra_vars.json target: ocp-dev-pagos` | `hosts: "{{ target }}" → host del inventario ocp-dev-pagos` | `No entra a la estrategia. Solo elige el clúster.` | `No aplica a un atómico. Resuelve el inventario.` |
-| `app_name` JSON (obligatorio) | `app_name: ms-pagos` | `app_name: ms-pagos` | `extra_vars.json app_name: ms-pagos` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: ms-pagos` | `deploy_record.start / .finish deploy_record_app: ms-pagos pasos 3 y 12` |
-| `namespace` JSON (obligatorio) | `namespace: pagos-dev` | `namespace: pagos-dev` | `extra_vars.json namespace: pagos-dev` | `Sin vars: en el playbook. El rol lee namespace por su nombre.` | `namespace: pagos-dev Default; gana metadata.namespace del YAML, si viene.` | `k8s_ops.classify / info / apply / rollout_* / rollback k8s_ops_namespace: pagos-dev pasos 5, 7, 8, 9, 10 y 11` |
+| `app_name` JSON (obligatorio) | `app_name: ms-pagos` | `app_name: ms-pagos` | `extra_vars.json app_name: ms-pagos` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: ms-pagos` | `deploy_record.start / .finish deploy_record_app: ms-pagos pasos 3 y 15` |
+| `namespace` JSON (obligatorio) | `namespace: pagos-dev` | `namespace: pagos-dev` | `extra_vars.json namespace: pagos-dev` | `Sin vars: en el playbook. El rol lee namespace por su nombre.` | `namespace: pagos-dev Default; gana metadata.namespace del YAML, si viene.` | `k8s_ops.classify / info / apply / rollout_* / rollback k8s_ops_namespace: pagos-dev pasos 7, 10, 11, 12, 13 y 14` |
 | `artifact_url` JSON (obligatorio) | `artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz` | `artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz` | `extra_vars.json artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz` | `Sin vars: en el playbook. El rol lee artifact_url por su nombre.` | `artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz` | `file_ops.download file_ops_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz paso 4` |
-| `artifact_sha256` JSON (obligatorio) | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `extra_vars.json artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `Sin vars: en el playbook. El rol lee artifact_sha256 por su nombre.` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `file_ops.download file_ops_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890 paso 4 También: deploy_record_artifact_checksum pasos 3 y 12` |
-| `k8s_manifest_kinds` JSON (obligatorio) | `k8s_manifest_kinds: ["Deployment"] Obligatorio en el JSON.` | `extra_vars del Job Template. Obligatorio en el JSON.` | `extra_vars.json: ["Deployment"]` | `Sin vars: en el playbook. El rol lee k8s_manifest_kinds por su nombre.` | `k8s_manifest_kinds: ["Deployment"]` | `k8s_ops.classify k8s_ops_kinds: ["Deployment"] (declaración: el paquete debe traer esos tipos) paso 5` |
-| `k8s_restart_after_config` JSON (opcional) | `No viene en este ejemplo (solo Deployment). Default del rol: false En solo ConfigMap: true` | `No es extra_vars en este job. Vale el default: false` | `No está en extra_vars.json. El rol aplica false.` | `Sin vars: en el playbook. El rol lee k8s_restart_after_config por su nombre.` | `k8s_restart_after_config: false Con Deployment se ignora. Solo manda en solo ConfigMap.` | `La estrategia lo evalúa en el paso 9. Si fuera true y solo ConfigMap: k8s_ops.rollout_restart` |
+| `artifact_sha256` JSON (obligatorio) | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `extra_vars.json artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `Sin vars: en el playbook. El rol lee artifact_sha256 por su nombre.` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `file_ops.download file_ops_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890 paso 4 También: deploy_record_artifact_checksum pasos 3 y 15` |
+| `k8s_manifest_kinds` JSON (obligatorio) | `k8s_manifest_kinds: ["Deployment"] Obligatorio en el JSON.` | `extra_vars del Job Template. Obligatorio en el JSON.` | `extra_vars.json: ["Deployment"]` | `Sin vars: en el playbook. El rol lee k8s_manifest_kinds por su nombre.` | `k8s_manifest_kinds: ["Deployment"]` | `k8s_ops.classify k8s_ops_kinds: ["Deployment"] (declaración: el paquete debe traer esos tipos) paso 7` |
+| `k8s_restart_after_config` JSON (opcional) | `No viene en este ejemplo (solo Deployment). Default del rol: false En solo ConfigMap: true` | `No es extra_vars en este job. Vale el default: false` | `No está en extra_vars.json. El rol aplica false.` | `Sin vars: en el playbook. El rol lee k8s_restart_after_config por su nombre.` | `k8s_restart_after_config: false Con Deployment se ignora. Solo manda en solo ConfigMap.` | `La estrategia lo evalúa en el paso 12. Si fuera true y solo ConfigMap: k8s_ops.rollout_restart` |
 | Variables del inventario (no van en el JSON) | | | | | | |
 | `ansible_connection` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml ansible_connection: local` | `El playbook corre en ocp-dev-pagos con conexión local (API del clúster, no SSH).` | `La estrategia no la pisa.` | `No es variable de un atómico. AAP/Ansible la usa al conectar.` |
-| `cluster` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml cluster: ocp-dev` | `Disponible como host_vars del host ocp-dev-pagos.` | `cluster: ocp-dev` | `k8s_ops.connect k8s_ops_cluster: ocp-dev paso 2` |
-| `strategy_deploy_k8s_api_url` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `Disponible como host_vars del host ocp-dev-pagos.` | `strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `k8s_ops.connect k8s_ops_api_url: https://api.ocp-dev.example.com:6443 paso 2` |
+| `cluster` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml cluster: ocp-dev` | `Disponible como host_vars del host ocp-dev-pagos.` | `cluster: ocp-dev` | `k8s_ops.connect k8s_ops_cluster: ocp-dev paso 8` |
+| `strategy_deploy_k8s_api_url` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `Disponible como host_vars del host ocp-dev-pagos.` | `strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `k8s_ops.connect k8s_ops_api_url: https://api.ocp-dev.example.com:6443 paso 8` |
 | `strategy_deploy_k8s_secrets` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_secrets: [token] (solo el NOMBRE)` | `El playbook no recibe el token. Solo el nombre de la credencial.` | `strategy_deploy_k8s_secrets: [token]` | `AAP o gestor de secretos resuelven el token. secrets_ops.read lo deja en el fact. Nunca viaja en el JSON.` |
 | `strategy_deploy_k8s_ca_path` Inventario | `—` | `—` | `group_vars/k8s_api.yml validate_certs: true (en connect)` | `Disponible como group_vars del grupo k8s_api.` | `validate_certs: true (en connect)` | `k8s_ops.connect (y el resto de operaciones) usan validate_certs: true en el lab v2.13.0. No hay variable k8s_ops_* equivalente.` |
 | Credenciales (nunca van en el JSON ni en el repositorio) | | | | | | |
@@ -175,26 +175,26 @@ Los nombres atómicos salen de `argument_specs.yml` del laboratorio v2.13.0. Los
 | `strategy_deploy_k8s_secrets_map` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_map: token: {path: apps/ocp-dev-pagos/serviceaccount#token}` | `secrets_ops.read Mismo mapa, paso 1. Los valores nunca se imprimen.` |
 | `secrets_ops_fact` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_fact: deploy_secrets` | `secrets_ops.read secrets_ops_fact: deploy_secrets Salida: deploy_secrets.ocp_token, etc. paso 1` |
 | `strategy_deploy_k8s_secrets_backend_options` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_backend_options: secrets_manager: url: https://secrets.example.com validate_certs: true` | `secrets_ops.read Mismas opciones, paso 1. El token del gestor no va aquí.` |
-| `ocp_token / k8s_ops_token` Credencial AAP / gestor de secretos | `—` | `—` | `Llega al EE como archivo o variable de entorno, no en extra_vars.json.` | `El playbook no la declara.` | `k8s_ops_token: {{ deploy_secrets.ocp_token }} (secreto)` | `k8s_ops.connect k8s_ops_auth: token k8s_ops_token: (secreto) paso 2` |
+| `ocp_token / k8s_ops_token` Credencial AAP / gestor de secretos | `—` | `—` | `Llega al EE como archivo o variable de entorno, no en extra_vars.json.` | `El playbook no la declara.` | `k8s_ops_token: {{ deploy_secrets.ocp_token }} (secreto)` | `k8s_ops.connect k8s_ops_auth: token k8s_ops_token: (secreto) paso 8` |
 | Variables que arma la estrategia (prefijos atómicos) | | | | | | |
-| `file_ops_dest` La elige la estrategia | `—` | `—` | `—` | `—` | `file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz` | `file_ops.download file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz Descomprime en /tmp/strategy-deploy-k8s/ms-pagos paso 4` |
-| `file_ops_paths / file_ops_patterns` classify usa file_ops.find | `—` | `—` | `—` | `—` | `file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos] file_ops_patterns: [*.yml, *.yaml]` | `file_ops.find (lo llama classify) file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos] file_ops_patterns: [*.yml, *.yaml] paso 5` |
-| `k8s_ops_src` Lo arma classify | `—` | `—` | `—` | `—` | `k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos` | `k8s_ops.classify k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos paso 5 Después, apply puede usar k8s_ops_src o k8s_ops_definition con cada manifiesto, paso 8.` |
-| `k8s_ops_classified` Salida de classify | `—` | `—` | `—` | `—` | `Lo deja classify; la estrategia lo lee para apply, info y rollout.` | `k8s_ops.classify k8s_ops_classified: pagos-dev: config: [] service: [] workload: [deployment.yml] route: [] paso 5 (salida)` |
-| `k8s_ops_flavor / k8s_ops_auth` Default de la estrategia | `—` | `—` | `—` | `—` | `k8s_ops_flavor: openshift k8s_ops_auth: token` | `k8s_ops.connect k8s_ops_flavor: openshift k8s_ops_auth: token paso 2` |
-| `k8s_ops_connection` Salida de k8s_ops.connect | `—` | `—` | `—` | `—` | `Lo deja connect; se reusa en info, apply, rollout y rollback.` | `k8s_ops.connect (salida) k8s_ops_connection: (dict de sesión) Entrada de info, apply, rollout_restart, rollout_status y rollback pasos 2, 7, 8, 9, 10 y 11` |
-| `k8s_ops_kind / k8s_ops_name / k8s_ops_save_as` Sale de k8s_ops_classified | `—` | `—` | `—` | `—` | `k8s_ops_kind: Deployment k8s_ops_name: ms-pagos k8s_ops_save_as: k8s_app_anterior` | `k8s_ops.info k8s_ops_kind: Deployment k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_save_as: k8s_app_anterior paso 7` |
-| `k8s_ops_definition / k8s_ops_state` Sale de los manifiestos | `—` | `—` | `—` | `—` | `k8s_ops_src o k8s_ops_definition: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml k8s_ops_state: present` | `k8s_ops.apply k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml k8s_ops_namespace: pagos-dev k8s_ops_state: present k8s_ops_connection: (sesión) paso 8` |
-| `k8s_ops_wait_timeout` Default de la estrategia | `—` | `—` | `—` | `—` | `k8s_ops_wait_timeout: 600` | `k8s_ops.rollout_status k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_wait_timeout: 600 paso 10` |
-| `k8s_ops.rollout_restart (vars)` Lo arma la estrategia | `—` | `—` | `—` | `—` | `En este ejemplo (solo Deployment) NO se llama. Solo si hay ConfigMap sin Deployment y el flag es true.` | `k8s_ops.rollout_restart k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_connection: (sesión) paso 9 (omitido aquí)` |
-| `k8s_ops_container / k8s_ops_previous_image` Salida de k8s_ops.info | `—` | `—` | `—` | `—` | `Las lee del fact k8s_app_anterior si el job entra en Rescue.` | `k8s_ops.rollback k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_container: ms-pagos k8s_ops_previous_image: (imagen anterior, la dejó info) paso 11 (solo si falla)` |
+| `file_ops_dest` La elige la estrategia | `—` | `—` | `—` | `—` | `file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz` | `file_ops.download file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz paso 4; archive_ops.extract extrae en extraido/ paso 5` |
+| `file_ops_paths / file_ops_patterns` classify usa file_ops.find | `—` | `—` | `—` | `—` | `file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos] file_ops_patterns: [*.yml, *.yaml]` | `file_ops.find (lo llama classify) file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos] file_ops_patterns: [*.yml, *.yaml] paso 7` |
+| `k8s_ops_src` Lo arma classify | `—` | `—` | `—` | `—` | `k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos` | `k8s_ops.classify k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos paso 7 Después, apply puede usar k8s_ops_src o k8s_ops_definition con cada manifiesto, paso 11.` |
+| `k8s_ops_classified` Salida de classify | `—` | `—` | `—` | `—` | `Lo deja classify; la estrategia lo lee para apply, info y rollout.` | `k8s_ops.classify k8s_ops_classified: pagos-dev: config: [] service: [] workload: [deployment.yml] route: [] paso 7 (salida)` |
+| `k8s_ops_flavor / k8s_ops_auth` Default de la estrategia | `—` | `—` | `—` | `—` | `k8s_ops_flavor: openshift k8s_ops_auth: token` | `k8s_ops.connect k8s_ops_flavor: openshift k8s_ops_auth: token paso 8` |
+| `k8s_ops_connection` Salida de k8s_ops.connect | `—` | `—` | `—` | `—` | `Lo deja connect; se reusa en info, apply, rollout y rollback.` | `k8s_ops.connect (salida) k8s_ops_connection: (dict de sesión) Entrada de info, apply, rollout_restart, rollout_status y rollback pasos 8, 10, 11, 12, 13 y 14` |
+| `k8s_ops_kind / k8s_ops_name / k8s_ops_save_as` Sale de k8s_ops_classified | `—` | `—` | `—` | `—` | `k8s_ops_kind: Deployment k8s_ops_name: ms-pagos k8s_ops_save_as: k8s_app_anterior` | `k8s_ops.info k8s_ops_kind: Deployment k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_save_as: k8s_app_anterior paso 10` |
+| `k8s_ops_definition / k8s_ops_state` Sale de los manifiestos | `—` | `—` | `—` | `—` | `k8s_ops_src o k8s_ops_definition: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml k8s_ops_state: present` | `k8s_ops.apply k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml k8s_ops_namespace: pagos-dev k8s_ops_state: present k8s_ops_connection: (sesión) paso 11` |
+| `k8s_ops_wait_timeout` Default de la estrategia | `—` | `—` | `—` | `—` | `k8s_ops_wait_timeout: 600` | `k8s_ops.rollout_status k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_wait_timeout: 600 paso 13` |
+| `k8s_ops.rollout_restart (vars)` Lo arma la estrategia | `—` | `—` | `—` | `—` | `En este ejemplo (solo Deployment) NO se llama. Solo si hay ConfigMap sin Deployment y el flag es true.` | `k8s_ops.rollout_restart k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_connection: (sesión) paso 12 (omitido aquí)` |
+| `k8s_ops_container / k8s_ops_previous_image` Salida de k8s_ops.info | `—` | `—` | `—` | `—` | `Las lee del fact k8s_app_anterior si el job entra en Rescue.` | `k8s_ops.rollback k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_container: ms-pagos k8s_ops_previous_image: (imagen anterior, la dejó info) paso 14 (solo si falla)` |
 | Registro del despliegue (deploy_record) | | | | | | |
-| `deploy_record_app` Desde app_name | `app_name: ms-pagos` | `app_name: ms-pagos` | `extra_vars.json app_name: ms-pagos` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: ms-pagos → deploy_record_app: ms-pagos` | `deploy_record.start / .finish deploy_record_app: ms-pagos pasos 3 y 12` |
-| `deploy_record_version` Versión del paquete (URL) | `No es un campo del JSON. Se deduce de la versión del paquete (1.4.2 en artifact_url).` | `—` | `—` | `El playbook no la declara.` | `deploy_record_version: 1.4.2` | `deploy_record.start / .finish deploy_record_version: 1.4.2 pasos 3 y 12` |
-| `deploy_record_artifact_checksum` Desde artifact_sha256 | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `extra_vars.json artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `Sin vars: en el playbook. El rol lee artifact_sha256 por su nombre.` | `deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `deploy_record.start / .finish deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890 pasos 3 y 12` |
-| `deploy_record_strategy / stack / environment` Defaults de la estrategia | `—` | `—` | `—` | `—` | `deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev` | `deploy_record.start / .finish deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev pasos 3 y 12` |
-| `deploy_record_facts_dir / log_dir` Defaults de la estrategia | `—` | `—` | `—` | `—` | `deploy_record_facts_dir: /etc/ansible/facts.d deploy_record_log_dir: /var/log/despliegues` | `deploy_record.start / .finish deploy_record_facts_dir: /etc/ansible/facts.d deploy_record_log_dir: /var/log/despliegues pasos 3 y 12` |
-| `deploy_record_result` Lo define el block / rescue | `—` | `—` | `—` | `—` | `ok si el block terminó bien; failed si entró al rescue.` | `deploy_record.finish deploy_record_result: ok (o failed) paso 12` |
+| `deploy_record_app` Desde app_name | `app_name: ms-pagos` | `app_name: ms-pagos` | `extra_vars.json app_name: ms-pagos` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: ms-pagos → deploy_record_app: ms-pagos` | `deploy_record.start / .finish deploy_record_app: ms-pagos pasos 3 y 15` |
+| `deploy_record_version` Versión del paquete (URL) | `No es un campo del JSON. Se deduce de la versión del paquete (1.4.2 en artifact_url).` | `—` | `—` | `El playbook no la declara.` | `deploy_record_version: 1.4.2` | `deploy_record.start / .finish deploy_record_version: 1.4.2 pasos 3 y 15` |
+| `deploy_record_artifact_checksum` Desde artifact_sha256 | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `extra_vars.json artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `Sin vars: en el playbook. El rol lee artifact_sha256 por su nombre.` | `deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `deploy_record.start / .finish deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890 pasos 3 y 15` |
+| `deploy_record_strategy / stack / environment` Defaults de la estrategia | `—` | `—` | `—` | `—` | `deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev` | `deploy_record.start / .finish deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev pasos 3 y 15` |
+| `deploy_record_facts_dir / log_dir` Defaults de la estrategia | `—` | `—` | `—` | `—` | `deploy_record_facts_dir: /etc/ansible/facts.d deploy_record_log_dir: /var/log/despliegues` | `deploy_record.start / .finish deploy_record_facts_dir: /etc/ansible/facts.d deploy_record_log_dir: /var/log/despliegues pasos 3 y 15` |
+| `deploy_record_result` Lo define el block / rescue | `—` | `—` | `—` | `—` | `ok si el block terminó bien; failed si entró al rescue.` | `deploy_record.finish deploy_record_result: ok (o failed) paso 15` |
 
 Las rutas `deploy_record_facts_dir` y `deploy_record_log_dir` se detallan en [Qué escribe deploy_record](#deploy-record-archivos): la primera es el directorio estándar de custom facts de Ansible; la segunda es nuestra y se puede cambiar.
 
@@ -264,17 +264,14 @@ La prioridad crece desde los valores del rol, `group_vars` y `host_vars` hasta l
 <a id="estrategia"></a>
 ## La estrategia, paso a paso
 
-Los manifiestos descargados deben ser artefactos finales, generados antes del despliegue. Resuelve las diferencias entre entornos en CI con overlays de kustomize o `helm template` y verifica el artefacto mediante SHA-256. Ansible aplica los manifiestos finales; rechaza cualquier marcador sin resolver, como `{{ }}`, `${ }` o `<...>`, antes de consultar o aplicar objetos en el clúster.
+Con el renderizado opcional desactivado, los manifiestos descargados deben ser artefactos finales, generados antes del despliegue. Resuelve las diferencias entre entornos en CI con overlays de kustomize o `helm template` y verifica el artefacto mediante SHA-256. Ansible aplica los manifiestos finales; rechaza cualquier marcador sin resolver, como `{{ }}`, `${ }` o `<...>`, antes de consultar o aplicar objetos en el clúster.
 
 **Secuencia de despliegue y recuperación**
 
 ```mermaid
 flowchart LR
- A["Job Template"] --> B["playbook"] --> C["deploy_record.start"] --> D["conexión y descarga"] --> E["clasificar y validar"] --> F["aplicar"] --> G["verificar rollout"] --> H["deploy_record.finish: resultado"]
- F -->|"si falla un paso"| I["rescue"]
- G -->|"si falla un paso"| I
- I --> J["rollback cuando corresponda y exista revisión"] --> K["verificar"] --> L["always: cierre y limpieza"]
- K -->|"si falla la recuperación"| M["registrar el fallo"] --> L
+ A["Job Template"] --> B["playbook"] --> C["secrets, preflight y deploy_record.start"] --> D["descargar y extraer"] --> E["renderizar si está habilitado"] --> F["clasificar y validar"] --> G["conectar y dry-run"] --> H["aplicar"] --> I["verificar rollout"] --> J["always: limpieza y deploy_record.finish"]
+ D & E & F & G & H & I -->|"si falla"| K["rescue: restaurar cuando corresponda"] --> J
 ```
 
 `strategy_deploy_k8s` es la única estrategia para los tres escenarios. Las piezas de la estrategia son `secrets_ops.read` (adaptador de gestor de secretos), `k8s_ops.classify`, `k8s_ops.rollout_restart` y el propio rol de estrategia.
@@ -285,13 +282,15 @@ strategy_deploy_k8s: flujo con block, rescue y always
 
 ```mermaid
 flowchart TD
- A["Entrada: artifact_url, artifact_sha256, namespace,<br/>k8s_manifest_kinds, k8s_restart_after_config"] --> B["1. secrets_ops.read: credenciales"] --> C["2. k8s_ops.connect: conexión y permisos"] --> D["3. deploy_record.start"]
- D --> E["4. file_ops.download: descarga, verifica SHA-256 y descomprime"] --> F["5. k8s_ops.classify: valida manifiestos antes de conectar"] --> G["6. dry-run server-side: kubernetes.core.k8s en check mode"] --> H["7. k8s_ops.info: guarda estado anterior"] --> I["8. k8s_ops.apply: Secret → ConfigMap → Service → Deployment / StatefulSet → Route"] --> J{"¿Solo ConfigMap y flag true?"}
- J -->|"Sí"| K["9. k8s_ops.rollout_restart"] --> L["10. k8s_ops.rollout_status"]
- J -->|"No, hay workload"| L
- J -->|"No hay workload ni restart"| N["12. deploy_record.finish: OK o FALLÓ"]
- L --> N
- E & F & G & H & I & K & L -->|"si falla"| M["11. rescue: restaurar en orden inverso<br/>rollback de Deployment y apply del estado guardado"] --> N
+ A["1. secrets_ops.read: credenciales"] --> B["2. preflight: disco y conectividad"] --> C["3. deploy_record.start"] --> D["4. file_ops.download / download_auth: descarga y SHA-256"] --> E["5. archive_ops.extract: extraido/"] --> F{"¿strategy_deploy_k8s_render_manifests?"}
+ F -->|"true"| G["6. k8s_ops.render_manifests: renderizado/"] --> H["7. k8s_ops.classify: valida antes de conectar"]
+ F -->|"false: omitir"| H
+ H --> I["8. k8s_ops.connect: token, conexión y permisos"] --> J["9. dry-run server-side"] --> K["10. k8s_ops.info: guarda estado"] --> L["11. k8s_ops.apply"] --> M{"¿Solo ConfigMap y flag true?"}
+ M -->|"Sí"| N["12. k8s_ops.rollout_restart"] --> O["13. k8s_ops.rollout_status"]
+ M -->|"No, hay workload"| O
+ M -->|"No hay workload ni restart"| Q["15. always: file_ops.delete y deploy_record.finish"]
+ O --> Q
+ D & E & G & H & I & J & K & L & N & O -->|"si falla"| P["14. rescue: rollback / apply del estado guardado"] --> Q
 ```
 
 **Pasos de strategy_deploy_k8s**
@@ -299,22 +298,25 @@ flowchart TD
 | Paso | Tarea | Qué hace | Si falla |
 | --- | --- | --- | --- |
 | 1 | `secrets_ops.read` | Obtiene el token y, si hace falta, la credencial del repositorio. | Detiene la ejecución; no se aplicó nada y no hay que revertir. |
-| 2 | `k8s_ops.connect` | Valida la conexión y los permisos en el namespace. | Detiene la ejecución; no se aplicó nada y no hay que revertir. |
+| 2 | preflight (preflight disk + preflight de conectividad) | Verifica espacio en disco y conectividad desde el Execution Environment al repositorio de artefactos (host:443) y a la API del clúster (host:6443). Consulta [Preflight de conectividad](#preflight-conectividad). | Detiene la ejecución. |
 | 3 | `deploy_record.start` | Abre el registro y lee la versión anterior del fact local. | Detiene la ejecución; no se aplicó nada y no hay que revertir. |
-| 4 | `file_ops.download` / `file_ops.download_auth` | Descarga el tar.gz con `download` o, si el repositorio exige autenticación, con `download_auth`; verifica SHA-256 y lo descomprime. Consulta [Descarga de artefactos](#descarga-artefactos). | Pasa a rescue. |
-| 5 | `k8s_ops.classify` | Antes de conectar al clúster y con `k8s_ops_reject_jinja: true`, lista los YAML con `file_ops.find`, rechaza marcadores Jinja (`{{`, `{%`, `{#`) y archivos que no son UTF-8 válido, exige YAML legible con metadatos válidos, valida kinds declarados y permitidos (Secret, ConfigMap, Service, Deployment, StatefulSet y Route), `apiVersion`, `name` y `namespace`, rechaza duplicados y placeholders sin resolver (`${...}`, `<...>`), y agrupa por namespace y kind. Consulta [Validación completa de manifiestos](#validacion-manifiestos). | Si falla cualquier comprobación, pasa a rescue antes de conectar al clúster. |
-| 6 | `k8s_ops` (dry-run server-side) | Después de conectar y antes de `apply`, envía cada objeto clasificado a la API con `kubernetes.core.k8s` en check mode. El clúster valida esquema y políticas de admisión sin crear ni modificar objetos. Consulta [Dry-run server-side](#dry-run). | Pasa a rescue antes de aplicar objetos. |
-| 7 | `k8s_ops.info` | Guarda el estado actual de cada objeto para revertir. | Pasa a rescue. |
-| 8 | `k8s_ops.apply` | Aplica config, service, workload y route en ese orden y en el namespace de destino. | Pasa a rescue. |
-| 9 | `k8s_ops.rollout_restart` | Reinicia solo si hay ConfigMap sin Deployment y el flag está en true. | Pasa a rescue. |
-| 10 | `k8s_ops.rollout_status` | Espera cada Deployment si hubo Deployment o reinicio. | Pasa a rescue. |
-| 11 · rescue | `k8s_ops.rollback / k8s_ops.apply` | Revierte en orden inverso el Deployment y restaura los demás objetos con el estado del paso 7, cuando corresponda. | Registra el fallo de recuperación y continúa con always. |
-| 12 · always | `deploy_record.finish` | Cierra el registro con OK o FALLÓ y escribe el fact local y el log cuando corresponda. | Registra el fallo de cierre. |
+| 4 | `file_ops.download` / `file_ops.download_auth` | Descarga el tar.gz con `download` o, si el repositorio exige autenticación, con `download_auth`; verifica SHA-256. Consulta [Descarga de artefactos](#descarga-artefactos). | Pasa a rescue. |
+| 5 | `archive_ops.extract` | Extrae el tar.gz en `extraido/`. | Pasa a rescue. |
+| 6 | `k8s_ops.render_manifests` (opcional) | Solo con `strategy_deploy_k8s_render_manifests: true`, renderiza el Golden Chart `charts/k8s-app/` con `values.yaml` + `values-<env>.yaml` mediante `kubernetes.core.helm_template` y escribe los YAML finales en `renderizado/`. Con `false` (default) se omite y classify lee `extraido/`. Consulta [Renderizado opcional con Helm](#render-helm). | Pasa a rescue. |
+| 7 | `k8s_ops.classify` | Antes de conectar al clúster, lee `extraido/` o `renderizado/` según el flag y, con `k8s_ops_reject_jinja: true`, lista los YAML con `file_ops.find`, rechaza marcadores Jinja (`{{`, `{%`, `{#`) y archivos que no son UTF-8 válido, exige YAML legible con metadatos válidos, valida kinds declarados y permitidos (Secret, ConfigMap, Service, Deployment, StatefulSet y Route), `apiVersion`, `name` y `namespace`, rechaza duplicados y placeholders sin resolver (`${...}`, `<...>`), y agrupa por namespace y kind. Consulta [Validación completa de manifiestos](#validacion-manifiestos). | Si falla cualquier comprobación, pasa a rescue antes de conectar al clúster. |
+| 8 | `k8s_ops.connect` | Después de classify, comprueba el token y valida la conexión y los permisos en el namespace. | Pasa a rescue; no se aplicó nada. |
+| 9 | dry-run server-side (`kubernetes.core.k8s` en check mode) | Después de conectar y antes de `apply`, envía cada objeto clasificado a la API. El clúster valida esquema y políticas de admisión sin modificar objetos. Consulta [Dry-run server-side](#dry-run). | Pasa a rescue antes de aplicar objetos. |
+| 10 | `k8s_ops.info` | Guarda el estado actual de cada objeto para revertir. | Pasa a rescue. |
+| 11 | `k8s_ops.apply` | Aplica config, service, workload y route en ese orden y en el namespace de destino. | Pasa a rescue. |
+| 12 | `k8s_ops.rollout_restart` | Reinicia solo si hay ConfigMap sin Deployment y el flag está en true. | Pasa a rescue. |
+| 13 | `k8s_ops.rollout_status` | Espera cada Deployment si hubo Deployment o reinicio. | Pasa a rescue. |
+| 14 · rescue | `k8s_ops.rollback / k8s_ops.apply` | Revierte en orden inverso el Deployment y restaura los demás objetos con el estado del paso 10, cuando corresponda. | Registra el fallo de recuperación y continúa con always. |
+| 15 · always | `file_ops.delete` y `deploy_record.finish` | Limpia temporales y cierra el registro con OK o FALLÓ; escribe el fact local y el log cuando corresponda. | Registra el fallo de cierre. |
 
 <a id="deploy-record-archivos"></a>
 ### Qué escribe deploy_record
 
-El rol deja constancia en **dos archivos**. Solo `finish` (paso 12) escribe, y solo si cambió la versión, el resultado no fue `ok` o no había registro anterior: una segunda corrida idéntica no genera cambios. `start` (paso 3) no escribe: lee el fact local para saber la versión anterior.
+El rol deja constancia en **dos archivos**. Solo `finish` (paso 15) escribe, y solo si cambió la versión, el resultado no fue `ok` o no había registro anterior: una segunda corrida idéntica no genera cambios. `start` (paso 3) no escribe: lee el fact local para saber la versión anterior.
 
 Estándar de Ansible
 
@@ -470,9 +472,9 @@ El estándar por defecto es recibir manifiestos ya renderizados, generados en CI
 | Separación de responsabilidades | CI renderiza con overlays de kustomize o con `helm template` y publica el paquete; el despliegue solo lo valida y lo aplica. | [Kustomize](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/), [helm template](https://helm.sh/docs/helm/helm_template/) |
 
 <a id="render-helm"></a>
-## Excepción gobernada: renderizado con Helm
+## Renderizado opcional con Helm (k8s_ops.render_manifests)
 
-El estándar por defecto recibe manifiestos ya renderizados, con `strategy_deploy_k8s_render_manifests: false`. Cuando una restricción de negocio exige que Ansible renderice, habilita el switch opcional `strategy_deploy_k8s_render_manifests: true`. El switch no altera ni acopla el resto del flujo: con `false`, la tarea de renderizado se omite y `classify` lee la carpeta extraída.
+El renderizado con Helm es un paso opcional integrado en el flujo de tareas del golden path de `strategy_deploy_k8s`, controlado por `strategy_deploy_k8s_render_manifests` (default `false`). Con `true`, la estrategia ejecuta la tarea atómica `k8s_ops.render_manifests` después de `archive_ops.extract` y entrega `renderizado/` a `k8s_ops.classify`. Con `false`, omite el paso y `classify` lee los manifiestos ya renderizados de `extraido/`.
 
 <a id="render-transporte"></a>
 ### Transporte y contenido del paquete
@@ -481,8 +483,8 @@ Usa el mismo transporte: `artifact_url` y `artifact_sha256` de un `.tar.gz`, des
 
 | `strategy_deploy_k8s_render_manifests` | Contenido del `.tar.gz` | Entrada de `classify` |
 | --- | --- | --- |
-| `false` (estándar) | Manifiestos YAML finales. | Carpeta extraída. |
-| `true` (excepción) | Solo `values.yaml` (base común de la aplicación) y `values-<env>.yaml` (overrides del ambiente). | Carpeta `renderizado/`. |
+| `false` (manifiestos ya renderizados) | Manifiestos YAML finales. | Carpeta extraída. |
+| `true` (renderizado con Helm) | Solo `values.yaml` (base común de la aplicación) y `values-<env>.yaml` (overrides del ambiente). | Carpeta `renderizado/`. |
 
 Con el switch activo, el paquete contiene solo archivos de valores; nunca valores mezclados con plantillas de manifiestos.
 
@@ -655,24 +657,24 @@ Tres escenarios de strategy_deploy_k8s
 
 ```mermaid
 flowchart TD
- P["Preparación compartida: secrets_ops.read → k8s_ops.connect → deploy_record.start"] --> A{"Paquete"}
- A -->|"Caso A: solo Deployment; flag no aplica"| B["8. apply Deployment: imagen y tag del YAML"] --> C["10. rollout_status: espera réplicas"] --> Z["Always: deploy_record.finish"]
- B & C -->|"rescue"| D["11. rollback a imagen anterior por digest"] --> Z
- A -->|"Caso B: solo ConfigMap; flag true"| E["8. apply ConfigMap"] --> F{"¿flag true?"}
- F -->|"Sí"| G["9. rollout_restart del Deployment existente"] --> H["10. rollout_status"] --> Z
+ P["Preparación compartida: secrets_ops.read → preflight → deploy_record.start; después classify → connect"] --> A{"Paquete"}
+ A -->|"Caso A: solo Deployment; flag no aplica"| B["11. apply Deployment: imagen y tag del YAML"] --> C["13. rollout_status: espera réplicas"] --> Z["Always: deploy_record.finish"]
+ B & C -->|"rescue"| D["14. rollback a imagen anterior por digest"] --> Z
+ A -->|"Caso B: solo ConfigMap; flag true"| E["11. apply ConfigMap"] --> F{"¿flag true?"}
+ F -->|"Sí"| G["12. rollout_restart del Deployment existente"] --> H["13. rollout_status"] --> Z
  F -->|"No"| Z
- E & G & H -->|"rescue"| I["11. apply ConfigMap anterior"] --> Z
- A -->|"Caso C: ConfigMap y Deployment; flag no aplica"| J["8. apply ConfigMap primero"] --> K["8. apply Deployment después"] --> L["10. rollout_status"] --> Z
- J & K & L -->|"rescue"| M["11. rollback Deployment primero"] --> N["apply ConfigMap anterior"] --> Z
+ E & G & H -->|"rescue"| I["14. apply ConfigMap anterior"] --> Z
+ A -->|"Caso C: ConfigMap y Deployment; flag no aplica"| J["11. apply ConfigMap primero"] --> K["11. apply Deployment después"] --> L["13. rollout_status"] --> Z
+ J & K & L -->|"rescue"| M["14. rollback Deployment primero"] --> N["apply ConfigMap anterior"] --> Z
 ```
 
 **6. Los tres escenarios, lado a lado**
 
 | Escenario | Contenido del paquete | JSON | Pasos del block que corren |
 | --- | --- | --- | --- |
-| Solo Deployment | `deployment.yml` | Sin flag | 8 y 10. El cambio de imagen dispara el rollout solo. |
-| Solo ConfigMap | `configmap.yml` | `k8s_manifest_kinds: ["ConfigMap"]`, `k8s_restart_after_config: true` y `strategy_deploy_k8s_restart_targets` | 8, luego 9 si el flag está en `true`, luego 10. |
-| ConfigMap y Deployment | Los dos | Sin flag | 8 (config primero) y 10, sin restart. |
+| Solo Deployment | `deployment.yml` | Sin flag | 11 y 13. El cambio de imagen dispara el rollout solo. |
+| Solo ConfigMap | `configmap.yml` | `k8s_manifest_kinds: ["ConfigMap"]`, `k8s_restart_after_config: true` y `strategy_deploy_k8s_restart_targets` | 11, luego 12 si el flag está en `true`, luego 13. |
+| ConfigMap y Deployment | Los dos | Sin flag | 11 (config primero) y 13, sin restart. |
 
 ## Comprobación y renovación del token
 
