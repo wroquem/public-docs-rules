@@ -267,13 +267,13 @@ flowchart TD
 ```
 
 1. `secrets_ops.read` (adaptador): trae el token del clúster y, si hace falta, la credencial del repositorio de artefactos.
-2. `k8s_ops.connect`: valida la conexión al clúster y los permisos en todos los namespaces del paquete.
+2. `k8s_ops.connect`: valida la conexión al clúster y los permisos en el namespace de destino.
 3. `deploy_record.start`: abre el registro del despliegue y lee el fact local de la versión anterior.
 4. `file_ops.download`: baja el `tar.gz`, verifica el SHA-256 y lo descomprime.
 5. `k8s_ops.classify` : lista los YAML con `file_ops.find`, lee el `kind` de cada documento (también si un archivo trae varios separados por `---`), valida que sea permitido (Secret, ConfigMap, Service, Deployment, StatefulSet, Route) y los agrupa por namespace y por kind (config, service, workload, route). Si un tipo declarado falta o no es permitido, falla aquí, sin tocar el clúster.
 6. `template_ops.render`: reemplaza placeholders, si los hay (namespace, tag).
 7. `k8s_ops.info`: guarda el estado actual de cada objeto, para poder revertir.
-8. `k8s_ops.apply`: aplica en orden config, service, workload y route, dentro de cada namespace.
+8. `k8s_ops.apply`: aplica en orden config, service, workload y route, en el namespace de destino.
 9. `k8s_ops.rollout_restart` : solo si vino ConfigMap sin Deployment y el flag está en `true`.
 10. `k8s_ops.rollout_status`: espera cada Deployment, si hubo Deployment o restart.
 11. **Rescue.** Revierte en orden inverso: `k8s_ops.rollback` del Deployment y `k8s_ops.apply` del estado guardado en el paso 7 para el resto.
@@ -349,23 +349,6 @@ flowchart TD
 | Solo Deployment | `deployment.yml` | Sin flag | 8 y 10. El cambio de imagen dispara el rollout solo. |
 | Solo ConfigMap | `configmap.yml` | `k8s_manifest_kinds: ["ConfigMap"]`, `k8s_restart_after_config: true` y `strategy_deploy_k8s_restart_targets` | 8, luego 9 si el flag está en `true`, luego 10. |
 | ConfigMap y Deployment | Los dos | Sin flag | 8 (config primero) y 10, sin restart. |
-
-<a id="namespaces"></a>
-## Varios microservicios y varios namespaces
-
-La misma estrategia soporta un paquete con manifiestos de varios microservicios, incluso en namespaces distintos. `namespace` en el JSON es el valor por defecto; el `metadata.namespace` de un YAML gana. Recomendación: un job por microservicio cuando son independientes, y un solo job cuando el release va coordinado.
-
-Varios microservicios y varios namespaces
-
-**Varios microservicios y varios namespaces**
-
-```mermaid
-flowchart LR
- A["1. JSON del Job Template<br/>namespace: pagos-dev por defecto"] --> B["2. YAML con metadata.namespace<br/>el namespace del YAML prevalece"] --> C["3. classify agrupa por namespace y kind<br/>config, service, workload, route"] --> D["4. apply y rollout<br/>config → service → workload → route<br/>rollout_status espera cada Deployment"]
- P["Permisos: connect valida todos los namespaces antes de aplicar"] --> D
- D -->|"Si falla un Deployment"| R["rescue revierte todos los objetos del job en orden inverso"]
- U["Para releases coordinados; si son independientes, un job por microservicio"]
-```
 
 ## Comprobación y renovación del token
 
