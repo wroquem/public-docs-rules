@@ -9,7 +9,7 @@
 <p>Del rol atómico al Job Template: cómo se arman las capas, cómo viaja cada variable desde el JSON y cómo <code>strategy_deploy_k8s</code> cubre los tres escenarios con una sola estrategia. </p>
 </div></header><main class="wrap"><nav aria-label="Documentos relacionados"><a href="../../../index.html">Inicio</a> · <a href="../../openshift/buenas-practicas-despliegue-oc-api/index.html">OpenShift y API</a> · <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">Objetos YAML</a> · <a href="../../ansible/golden-path-deploy-k8s/index.html">Golden path Ansible</a> · <a href="index.md">Versión Markdown</a></nav><div class="note">Estado y límites. Usa esta guía como diseño de referencia. El flujo, Job Template, adaptador y backend de secretos requieren implementación y comprobación en el destino; los ejemplos no se han probado en un clúster real.</div>
 
-<h2>Qué es el golden path</h2><p>Usa este camino repetible para desplegar manifiestos: la herramienta de release o AAP lanza el playbook, que ejecuta <code>strategy_deploy_k8s</code>. La estrategia coordina el adaptador OpenShift de <code>k8s_ops</code> para conectar con la API, clasificar y aplicar objetos, verificar el rollout y recuperar ante fallos. También encadena <code>secrets_ops</code>, <code>file_ops</code>, <code>template_ops</code>, <code>k8s_ops</code> y <code>deploy_record</code> para gestionar secretos, artefactos, plantillas, operaciones y registro.</p><section id="capas"><h2>Las capas, de abajo hacia arriba</h2>
+<h2>Qué es el golden path</h2><p>Usa este camino repetible para desplegar manifiestos: la herramienta de release o AAP lanza el playbook, que ejecuta <code>strategy_deploy_k8s</code>. La estrategia coordina el adaptador OpenShift de <code>k8s_ops</code> para conectar con la API, clasificar y aplicar objetos, verificar el rollout y recuperar ante fallos. También encadena <code>secrets_ops</code>, <code>file_ops</code>, <code>k8s_ops</code> y <code>deploy_record</code> para gestionar secretos, artefactos, operaciones y registro.</p><section id="capas"><h2>Las capas, de abajo hacia arriba</h2>
 <figure tabindex="0"><svg role="img" viewbox="0 0 1000 155" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Cadena de ejecución del golden path</title><rect fill="#eef3fb" height="155" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">Job Template → playbook deploy_k8s.yml → strategy_deploy_k8s</text><text fill="#1f2430" font-size="18" x="24" y="80">Estrategia → adaptador OpenShift → roles atómicos → API del clúster</text><text fill="#1f2430" font-size="18" x="24" y="115">Las variables viajan desde extra_vars e inventario a la estrategia y a cada operación.</text></svg><figcaption>Cadena de ejecución del golden path</figcaption></figure><p class="lead">Seis capas. Los roles atómicos hacen una sola cosa; la estrategia los encadena; el playbook solo llama a la estrategia; el Execution Environment trae las herramientas (no las variables); el Job Template junta todo y recibe el JSON; la herramienta de release lo lanza por la API de AAP.</p>
 <figure aria-label="Capas: del rol atómico al Job Template" class="viewer" data-h="1813" data-w="1640" id="v-capas" tabindex="0">
 <div class="vbar"><span class="vtitle">Capas: del rol atómico al Job Template</span>
@@ -132,11 +132,10 @@
 <rect fill="#FFFFFF" filter="url(#diag0-shadowSoft)" height="218.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="328.0" x="828.0" y="1127.0"></rect>
 <rect fill="#0F766E" height="8.0" width="328.0" x="828.0" y="1127.0"></rect>
 <rect fill="#E6F6F1" height="26.0" rx="8" ry="8" width="120.9" x="842.0" y="1147.0"></rect>
-<text fill="#134E4A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="852.0" y="1164.9">template_ops</text>
+<text fill="#134E4A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="852.0" y="1164.9">k8s_ops</text>
 <rect fill="#F2FAF7" height="68.0" rx="9" ry="9" stroke="#E6F6F1" stroke-width="1" width="304.0" x="840.0" y="1193.0"></rect>
-<text fill="#134E4A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="850.0" y="1214.0">render</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="850.0" y="1233.0">Reemplaza los placeholders, si los hay</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="850.0" y="1249.0">(namespace, tag).</text>
+<text fill="#134E4A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="850.0" y="1214.0">classify</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="850.0" y="1233.0">Valida manifiestos finales</text>
 <rect fill="#FFFFFF" filter="url(#diag0-shadowSoft)" height="218.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="328.0" x="1172.0" y="1127.0"></rect>
 <rect fill="#57534E" height="8.0" width="328.0" x="1172.0" y="1127.0"></rect>
 <rect fill="#F1EEE8" height="26.0" rx="8" ry="8" width="129.3" x="1186.0" y="1147.0"></rect>
@@ -253,7 +252,7 @@
 </div>
 </section>
 <section id="mapeo"><h2>Cómo viaja cada variable, capa por capa</h2>
-<p class="lead">El ejemplo concreto es el escenario de <strong>solo Deployment</strong> de <code>ms-pagos</code> <code>1.4.2</code>, con <code>namespace: pagos-dev</code> y <code>target: ocp-dev-pagos</code>. En cada capa se muestra la <strong>clave y el valor</strong>. La variable solo cambia de nombre al llegar al rol atómico (el prefijo <code>file_ops_</code>, <code>k8s_ops_</code>, <code>deploy_record_</code>, <code>secrets_ops_</code> o <code>template_ops_</code>).</p>
+<p class="lead">El ejemplo concreto es el escenario de <strong>solo Deployment</strong> de <code>ms-pagos</code> <code>1.4.2</code>, con <code>namespace: pagos-dev</code> y <code>target: ocp-dev-pagos</code>. En cada capa se muestra la <strong>clave y el valor</strong>. La variable solo cambia de nombre al llegar al rol atómico (el prefijo <code>file_ops_</code>, <code>k8s_ops_</code>, <code>deploy_record_</code> o <code>secrets_ops_</code>).</p>
 <p>En <strong>solo ConfigMap</strong> el JSON añade <code>k8s_restart_after_config: true</code> y <code>strategy_deploy_k8s_restart_targets</code>, y cambian <code>artifact_url</code> (<code>https://artifacts.example.com/generic/ms-pagos/1.4.3/manifests.tar.gz</code>) y <code>artifact_sha256</code>. En <strong>ConfigMap + Deployment</strong> solo cambian la URL (<code>https://artifacts.example.com/generic/ms-pagos/1.5.0/manifests.tar.gz</code>) y el hash. El flag no va.</p>
 <h3>Mapa de variables por capa</h3>
 <p class="lead">Los nombres atómicos salen de <code>argument_specs.yml</code> del laboratorio v2.13.0. Los marcados como son propuestos: <code>k8s_ops.classify</code>, <code>k8s_ops.rollout_restart</code>, el adaptador de gestor de secretos en <code>secrets_ops.read</code>, y el propio <code>strategy_deploy_k8s</code>. Una raya (—) significa que la variable no viaja por esa capa. El token nunca va en el JSON.</p>
@@ -373,12 +372,7 @@ k8s_ops_classified:
     service: []
     workload: [deployment.yml]
     route: []
-paso 5 (salida)</code></td></tr><tr><td class="var"><code>template_ops_src / template_ops_dest</code><div class="orig">Si hay placeholders .j2</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>Si el paquete trae .j2:
-template_ops_src: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml.j2
-template_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml
-Si no hay placeholders, se omite el paso 6.</code></td><td class=""><code>template_ops.render
-template_ops_src / template_ops_dest
-como arriba, paso 6</code></td></tr><tr><td class="var"><code>k8s_ops_flavor / k8s_ops_auth</code><div class="orig">Default de la estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>k8s_ops_flavor: openshift
+paso 5 (salida)</code></td></tr><tr><td class="var"><code>k8s_ops_flavor / k8s_ops_auth</code><div class="orig">Default de la estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>k8s_ops_flavor: openshift
 k8s_ops_auth: token</code></td><td class=""><code>k8s_ops.connect
 k8s_ops_flavor: openshift
 k8s_ops_auth: token
@@ -489,7 +483,8 @@ strategy_deploy_k8s_auth: token</code></pre>
 </section>
 <p>La prioridad crece desde los valores del rol, <code>group_vars</code> y <code>host_vars</code> hasta las <code>extra_vars</code>. Consulta el <a href="#mapeo">mapa de variables por capa</a> para sus orígenes y destinos.</p>
 <section id="estrategia"><h2>La estrategia, paso a paso</h2>
-<figure tabindex="0"><svg role="img" viewbox="0 0 1000 190" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Secuencia de despliegue y recuperación</title><rect fill="#eef3fb" height="190" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">Job Template → playbook → deploy_record.start → conexión y descarga</text><text fill="#1f2430" font-size="18" x="24" y="80">Clasificar y renderizar → aplicar → verificar rollout → deploy_record.finish: resultado</text><text fill="#1f2430" font-size="18" x="24" y="115">Si falla un paso: rescue → rollback cuando corresponda y exista revisión → verificar</text><text fill="#1f2430" font-size="18" x="24" y="150">Si falla la recuperación, registrar el fallo; always → cierre y limpieza.</text></svg><figcaption>Secuencia de despliegue y recuperación</figcaption></figure><p class="lead"><code>strategy_deploy_k8s</code> es la única estrategia para los tres escenarios. Las piezas marcadas como son <code>secrets_ops.read</code> (adaptador de gestor de secretos), <code>k8s_ops.classify</code>, <code>k8s_ops.rollout_restart</code> y el propio rol de estrategia.</p>
+<p>Los manifiestos descargados deben ser artefactos finales, generados antes del despliegue. Resuelve las diferencias entre entornos en CI con overlays de kustomize o <code>helm template</code> y verifica el artefacto mediante SHA-256. Ansible aplica los manifiestos finales; rechaza cualquier marcador sin resolver, como <code>{{ }}</code>, <code>${ }</code> o <code>&lt;...&gt;</code>, antes de consultar o aplicar objetos en el clúster.</p>
+<figure tabindex="0"><svg role="img" viewbox="0 0 1000 190" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Secuencia de despliegue y recuperación</title><rect fill="#eef3fb" height="190" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">Job Template → playbook → deploy_record.start → conexión y descarga</text><text fill="#1f2430" font-size="18" x="24" y="80">Clasificar y validar → aplicar → verificar rollout → deploy_record.finish: resultado</text><text fill="#1f2430" font-size="18" x="24" y="115">Si falla un paso: rescue → rollback cuando corresponda y exista revisión → verificar</text><text fill="#1f2430" font-size="18" x="24" y="150">Si falla la recuperación, registrar el fallo; always → cierre y limpieza.</text></svg><figcaption>Secuencia de despliegue y recuperación</figcaption></figure><p class="lead"><code>strategy_deploy_k8s</code> es la única estrategia para los tres escenarios. Las piezas de la estrategia son <code>secrets_ops.read</code> (adaptador de gestor de secretos), <code>k8s_ops.classify</code>, <code>k8s_ops.rollout_restart</code> y el propio rol de estrategia.</p>
 <figure aria-label="strategy_deploy_k8s: flujo con block, rescue y always" class="viewer" data-h="2358" data-w="1400" id="v-estrategia" tabindex="0">
 <div class="vbar"><span class="vtitle">strategy_deploy_k8s: flujo con block, rescue y always</span>
 </div>
@@ -599,9 +594,9 @@ strategy_deploy_k8s_auth: token</code></pre>
 <circle cx="122.0" cy="1386.0" fill="#E6F6F1" r="14" stroke="#0F766E" stroke-width="1.2"></circle>
 <text fill="#134E4A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="1391.0">6</text>
 <rect fill="#E6F6F1" height="24.0" rx="7" ry="7" width="113.6" x="148.0" y="1358.0"></rect>
-<text fill="#134E4A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1374.5">template_ops</text>
-<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="273.6" y="1376.0">render</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1396.0">Reemplaza los placeholders, si los hay (namespace, tag). La referencia de la imagen ya viene en el Deployment, con el tag que fijó el CI.</text>
+<text fill="#134E4A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1374.5">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="273.6" y="1376.0">dry-run</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1396.0">Dry-run server-side: kubernetes.core.k8s valida esquema y admisión en el clúster sin modificar objetos.</text>
 <rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1436.0"></rect>
 <rect fill="#2563EB" height="80.0" width="8.0" x="86.0" y="1436.0"></rect>
 <path d="M98.0,1436.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#2563EB"></path>
@@ -681,20 +676,7 @@ strategy_deploy_k8s_auth: token</code></pre>
 </svg>
 </div>
 <figcaption>strategy_deploy_k8s: flujo con block, rescue y always</figcaption></figure>
-<ol class="steps">
-<li><code>secrets_ops.read</code> (adaptador): trae el token del clúster y, si hace falta, la credencial del repositorio de artefactos.</li>
-<li><code>k8s_ops.connect</code>: valida la conexión al clúster y los permisos en el namespace de destino.</li>
-<li><code>deploy_record.start</code>: abre el registro del despliegue y lee el fact local de la versión anterior.</li>
-<li><code>file_ops.download</code>: baja el <code>tar.gz</code>, verifica el SHA-256 y lo descomprime.</li>
-<li><code>k8s_ops.classify</code> : lista los YAML con <code>file_ops.find</code>, lee el <code>kind</code> de cada documento (también si un archivo trae varios separados por <code>---</code>), valida que sea permitido (Secret, ConfigMap, Service, Deployment, StatefulSet, Route) y los agrupa por namespace y por kind (config, service, workload, route). Si un tipo declarado falta o no es permitido, falla aquí, sin tocar el clúster.</li>
-<li><code>template_ops.render</code>: reemplaza placeholders, si los hay (namespace, tag).</li>
-<li><code>k8s_ops.info</code>: guarda el estado actual de cada objeto, para poder revertir.</li>
-<li><code>k8s_ops.apply</code>: aplica en orden config, service, workload y route, en el namespace de destino.</li>
-<li><code>k8s_ops.rollout_restart</code> : solo si vino ConfigMap sin Deployment y el flag está en <code>true</code>.</li>
-<li><code>k8s_ops.rollout_status</code>: espera cada Deployment, si hubo Deployment o restart.</li>
-<li><strong>Rescue.</strong> Revierte en orden inverso: <code>k8s_ops.rollback</code> del Deployment y <code>k8s_ops.apply</code> del estado guardado en el paso 7 para el resto.</li>
-<li><strong>Always.</strong> <code>deploy_record.finish</code> cierra el registro con OK o FALLÓ. Escribe el fact local y una línea en el log, si corresponde.</li>
-</ol>
+<div class="tw"><table><caption>Pasos de strategy_deploy_k8s</caption><thead><tr><th scope="col">Paso</th><th scope="col">Tarea</th><th scope="col">Qué hace</th><th scope="col">Si falla</th></tr></thead><tbody><tr><td>1</td><td><code>secrets_ops.read</code></td><td>Obtiene el token y, si hace falta, la credencial del repositorio.</td><td>Detiene la ejecución; no se aplicó nada y no hay que revertir.</td></tr><tr><td>2</td><td><code>k8s_ops.connect</code></td><td>Valida la conexión y los permisos en el namespace.</td><td>Detiene la ejecución; no se aplicó nada y no hay que revertir.</td></tr><tr><td>3</td><td><code>deploy_record.start</code></td><td>Abre el registro y lee la versión anterior del fact local.</td><td>Detiene la ejecución; no se aplicó nada y no hay que revertir.</td></tr><tr><td>4</td><td><code>file_ops.download</code> / <code>file_ops.download_auth</code></td><td>Descarga el tar.gz con <code>download</code> o, si el repositorio exige autenticación, con <code>download_auth</code>; verifica SHA-256 y lo descomprime. Consulta <a href="#descarga-artefactos">Descarga de artefactos</a>.</td><td>Pasa a rescue.</td></tr><tr><td>5</td><td><code>k8s_ops.classify</code></td><td>Antes de conectar al clúster y con <code>k8s_ops_reject_jinja: true</code>, lista los YAML con <code>file_ops.find</code>, rechaza marcadores Jinja (<code>{{</code>, <code>{%</code>, <code>{#</code>) y archivos que no son UTF-8 válido, exige YAML legible con metadatos válidos, valida kinds declarados y permitidos (Secret, ConfigMap, Service, Deployment, StatefulSet y Route), <code>apiVersion</code>, <code>name</code> y <code>namespace</code>, rechaza duplicados y placeholders sin resolver (<code>${...}</code>, <code>&lt;...&gt;</code>), y agrupa por namespace y kind. Consulta <a href="#validacion-manifiestos">Validación completa de manifiestos</a>.</td><td>Si falla cualquier comprobación, pasa a rescue antes de conectar al clúster.</td></tr><tr><td>6</td><td><code>k8s_ops</code> (dry-run server-side)</td><td>Después de conectar y antes de <code>apply</code>, envía cada objeto clasificado a la API con <code>kubernetes.core.k8s</code> en check mode. El clúster valida esquema y políticas de admisión sin crear ni modificar objetos. Consulta <a href="#dry-run">Dry-run server-side</a>.</td><td>Pasa a rescue antes de aplicar objetos.</td></tr><tr><td>7</td><td><code>k8s_ops.info</code></td><td>Guarda el estado actual de cada objeto para revertir.</td><td>Pasa a rescue.</td></tr><tr><td>8</td><td><code>k8s_ops.apply</code></td><td>Aplica config, service, workload y route en ese orden y en el namespace de destino.</td><td>Pasa a rescue.</td></tr><tr><td>9</td><td><code>k8s_ops.rollout_restart</code></td><td>Reinicia solo si hay ConfigMap sin Deployment y el flag está en true.</td><td>Pasa a rescue.</td></tr><tr><td>10</td><td><code>k8s_ops.rollout_status</code></td><td>Espera cada Deployment si hubo Deployment o reinicio.</td><td>Pasa a rescue.</td></tr><tr><td>11 · rescue</td><td><code>k8s_ops.rollback / k8s_ops.apply</code></td><td>Revierte en orden inverso el Deployment y restaura los demás objetos con el estado del paso 7, cuando corresponda.</td><td>Registra el fallo de recuperación y continúa con always.</td></tr><tr><td>12 · always</td><td><code>deploy_record.finish</code></td><td>Cierra el registro con OK o FALLÓ y escribe el fact local y el log cuando corresponda.</td><td>Registra el fallo de cierre.</td></tr></tbody></table></div>
 <h3 id="deploy-record-archivos">Qué escribe deploy_record</h3>
 <p class="lead">El rol deja constancia en <strong>dos archivos</strong>. Solo <code>finish</code> (paso 12) escribe, y solo si cambió la versión, el resultado no fue <code>ok</code> o no había registro anterior: una segunda corrida idéntica no genera cambios. <code>start</code> (paso 3) no escribe: lee el fact local para saber la versión anterior.</p>
 <div class="filecards">
@@ -722,6 +704,438 @@ strategy_deploy_k8s_auth: token</code></pre>
 </ul>
 </div>
 </div>
+</section>
+<section id="validacion-manifiestos">
+<h2>Validación completa de manifiestos</h2>
+<p>La validación ocurre en dos momentos: una validación local de los archivos antes de conectar al clúster y un dry-run en el servidor después de conectar y antes de aplicar.</p>
+<h3 id="validacion-classify">Validación local en <code>k8s_ops.classify</code></h3>
+<p>Ejecuta <code>k8s_ops</code> con <code>tasks_from: classify</code> y <code>k8s_ops_reject_jinja: true</code> sobre la carpeta de manifiestos, después de extraer el artefacto y antes de conectar al clúster. <code>classify</code> lista todos los archivos <code>*.yml</code> y <code>*.yaml</code>, incluidos los de subdirectorios, con <code>file_ops.find</code> y aplica estas comprobaciones:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th scope="col">Comprobación</th>
+<th scope="col">Pieza de <code>k8s_ops</code></th>
+<th scope="col">Qué exige</th>
+<th scope="col">Si falla</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Marcadores Jinja y codificación</td>
+<td><code>classify_jinja.yml</code> con el filtro <code>jinja_marker</code> de <code>classify_metadata.py</code></td>
+<td>Ningún YAML contiene <code>{{</code>, <code>{%</code> ni <code>{#</code>, y todos los archivos son UTF-8 válido. El mensaje indica el archivo sin revelar su contenido.</td>
+<td>Detiene la ejecución antes de conectar al clúster.</td>
+</tr>
+<tr>
+<td>Sintaxis YAML y metadatos</td>
+<td><code>classify_file.yml</code></td>
+<td>Cada archivo es YAML legible y cada documento tiene metadatos válidos.</td>
+<td>Detiene la ejecución antes de conectar al clúster.</td>
+</tr>
+<tr>
+<td>Contenido de cada documento</td>
+<td><code>classify_document.yml</code></td>
+<td><code>kind</code> permitido; <code>apiVersion</code> correspondiente al <code>kind</code>; <code>metadata.name</code> y <code>metadata.namespace</code> válidos; sin objetos duplicados por namespace, kind y nombre; campos con los tipos esperados.</td>
+<td>Detiene la ejecución antes de conectar al clúster.</td>
+</tr>
+<tr>
+<td>Placeholders sin resolver</td>
+<td><code>classify</code></td>
+<td>Ningún YAML contiene placeholders sin resolver con la forma <code>${...}</code> o <code>&lt;...&gt;</code>.</td>
+<td>Detiene la ejecución antes de conectar al clúster.</td>
+</tr>
+<tr>
+<td>Paquete y tipos declarados</td>
+<td><code>classify</code></td>
+<td>El paquete contiene manifiestos y están presentes todos los tipos declarados en <code>k8s_manifest_kinds</code>.</td>
+<td>Detiene la ejecución antes de conectar al clúster.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Un manifiesto que no pasa <code>classify</code> nunca llega al clúster.</p>
+<h3 id="dry-run">Dry-run server-side</h3>
+<p>Después de <code>k8s_ops.connect</code> y antes de <code>k8s_ops.apply</code>, ejecuta un dry-run en el servidor con <code>kubernetes.core.k8s</code> en check mode (<code>check_mode: true</code>) para cada objeto clasificado, en el mismo orden de aplicación. En check mode, <code>kubernetes.core.k8s</code> envía la operación a la API con <code>dryRun=All</code> cuando la librería Python <code>kubernetes</code> es 18.20.0 o superior; exige esa versión en el Execution Environment. La API del clúster valida el esquema de cada objeto y las políticas de admisión (admission webhooks, Pod Security Admission y políticas del clúster) sin crear ni modificar objetos.</p>
+<pre class="code" tabindex="0"><code class="language-yaml">- name: K8s_ops | Validar objetos con dry-run en el servidor
+  kubernetes.core.k8s:
+    state: present
+  check_mode: true
+    src: &quot;{{ __k8s_ops_manifest }}&quot;
+    namespace: &quot;{{ k8s_ops_namespace }}&quot;
+  loop: &quot;{{ __k8s_ops_apply_order }}&quot;
+  loop_control:
+    loop_var: __k8s_ops_manifest
+</code></pre>
+<p>Si el dry-run de cualquier objeto falla, detén el despliegue antes de <code>apply</code>: no se aplicó nada y no hay objetos que revertir.</p>
+
+</section>
+<section id="descarga-artefactos">
+<h2>Descarga de artefactos: <code>download</code> y <code>download_auth</code></h2>
+<p>Descarga el paquete desde <code>artifact_url</code> con el rol atómico <code>file_ops</code>. La entrada que se usa depende de si el repositorio de artefactos exige autenticación.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th scope="col">Entrada de <code>file_ops</code></th>
+<th scope="col">Módulo</th>
+<th scope="col">Autenticación</th>
+<th scope="col">Integridad</th>
+<th scope="col">Cuándo se usa</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tasks_from: download</code></td>
+<td><code>ansible.builtin.get_url</code></td>
+<td>Sin autenticación; URL de acceso anónimo.</td>
+<td><code>artifact_sha256</code> obligatorio.</td>
+<td>Repositorios que permiten lectura anónima.</td>
+</tr>
+<tr>
+<td><code>tasks_from: download_auth</code></td>
+<td><code>ansible.builtin.get_url</code></td>
+<td>Credencial obligatoria: usuario y contraseña, o header con token, desde una credencial de AAP.</td>
+<td><code>artifact_sha256</code> obligatorio.</td>
+<td>Repositorios que exigen autenticación.</td>
+</tr>
+</tbody>
+</table></div>
+<pre class="code" tabindex="0"><code class="language-yaml">- name: Strategy_deploy_k8s | Descargar artefacto autenticado
+  ansible.builtin.include_role:
+    name: file_ops
+    tasks_from: download_auth
+  vars:
+    file_ops_url: &quot;{{ artifact_url }}&quot;
+    file_ops_checksum: &quot;sha256:{{ artifact_sha256 }}&quot;
+    file_ops_dest: &quot;{{ __strategy_deploy_k8s_dir }}/paquete.tar.gz&quot;
+    file_ops_url_username: &quot;{{ file_ops_repo_username }}&quot;
+    file_ops_url_password: &quot;{{ file_ops_repo_password }}&quot;
+  no_log: true
+</code></pre>
+<p>En <code>download_auth</code>, la credencial llega desde AAP como variable de entorno o archivo montado en el Execution Environment; nunca va en el JSON ni en el repositorio. Toda tarea que recibe la credencial lleva <code>no_log: true</code>. Si el SHA-256 no coincide, el job falla antes de extraer el paquete.</p>
+<p>En entornos empresariales con Nexus o JFrog, el acceso anónimo suele estar deshabilitado; por eso el golden path usa <code>download_auth</code>.</p>
+
+</section>
+<section id="conectividad">
+<h2>Conectividad desde el Execution Environment</h2>
+<p>El playbook corre con conexión local dentro del contenedor del Execution Environment, ya sea en un nodo de ejecución de AAP o en un pod de un container group. Todo el tráfico saliente sale desde ese contenedor: la descarga hacia el repositorio de artefactos por el puerto 443 y las operaciones hacia la API del clúster por el puerto 6443.</p>
+<h3 id="preflight-conectividad">Preflight de conectividad</h3>
+<p>Ejecuta el preflight de conectividad al inicio de <code>strategy_deploy_k8s</code>, antes de descargar el artefacto. Prueba con un timeout corto que el contenedor del Execution Environment alcanza el repositorio de artefactos (<code>host:443</code>) y la API del clúster (<code>host:6443</code>). Si un destino no responde, falla de inmediato e informa exactamente qué <code>host:puerto</code> no respondió.</p>
+<pre class="code" tabindex="0"><code class="language-yaml">- name: Strategy_deploy_k8s | Preflight de conectividad
+  ansible.builtin.wait_for:
+    host: &quot;{{ __strategy_deploy_k8s_endpoint.host }}&quot;
+    port: &quot;{{ __strategy_deploy_k8s_endpoint.port }}&quot;
+    timeout: 5
+    state: started
+  loop:
+    - {host: &quot;{{ artifact_url | urlsplit('hostname') }}&quot;, port: &quot;{{ artifact_url | urlsplit('port') | default(443, true) }}&quot;}
+    - {host: &quot;{{ strategy_deploy_k8s_api_url | urlsplit('hostname') }}&quot;, port: &quot;{{ strategy_deploy_k8s_api_url | urlsplit('port') | default(6443, true) }}&quot;}
+  loop_control:
+    loop_var: __strategy_deploy_k8s_endpoint
+    label: &quot;{{ __strategy_deploy_k8s_endpoint.host }}:{{ __strategy_deploy_k8s_endpoint.port }}&quot;
+  register: __strategy_deploy_k8s_preflight
+  failed_when: false
+
+- name: Strategy_deploy_k8s | Fallar si un destino no responde
+  ansible.builtin.assert:
+    that: __strategy_deploy_k8s_preflight.results | selectattr('failed') | list | length == 0
+    fail_msg: &gt;-
+      Sin conectividad desde el Execution Environment hacia:
+      {{ __strategy_deploy_k8s_preflight.results | selectattr('failed')
+         | map(attribute='__strategy_deploy_k8s_endpoint')
+         | map(attribute='host') | join(', ') }}.
+</code></pre>
+<h3 id="checklist-conectividad">Checklist de conectividad para redes segmentadas</h3>
+<p>Completa este checklist antes de desplegar en redes segmentadas. Ejecuta cada prueba desde un contenedor con la imagen del Execution Environment, en el mismo nodo de ejecución o container group que usa el Job Template.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th scope="col">Prerrequisito</th>
+<th scope="col">Prueba</th>
+<th scope="col">Sí / No</th>
+<th scope="col">Si falla, solicita</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>El DNS resuelve el host del repositorio de artefactos (Nexus, JFrog o URL) y el host de la API del clúster.</td>
+<td><code>getent hosts &lt;host_repositorio&gt;</code> y <code>getent hosts &lt;host_api&gt;</code></td>
+<td>☐ Sí ☐ No</td>
+<td>Al equipo de redes o DNS, la resolución de ambos hosts desde la red de los nodos de ejecución.</td>
+</tr>
+<tr>
+<td>El firewall, la NetworkPolicy de salida y el proxy corporativo permiten tráfico al puerto 443 del repositorio y al puerto 6443 de la API. Revisa <code>https_proxy</code> y <code>no_proxy</code> en el Job Template y en el Execution Environment.</td>
+<td><code>curl -sv --connect-timeout 5 https://&lt;host_repositorio&gt;:443/</code> y <code>curl -sv --connect-timeout 5 https://&lt;host_api&gt;:6443/version</code></td>
+<td>☐ Sí ☐ No</td>
+<td>Al equipo de redes, la apertura de salida hacia <code>&lt;host_repositorio&gt;:443</code> y <code>&lt;host_api&gt;:6443</code>, y la inclusión de ambos hosts en <code>no_proxy</code> si el proxy no debe interceptarlos.</td>
+</tr>
+<tr>
+<td>La CA del repositorio de artefactos y la CA de la API del clúster están instaladas en la imagen del Execution Environment. Nunca desactives <code>validate_certs</code>.</td>
+<td><code>curl -sS -o /dev/null -w '%{http_code}\n' https://&lt;host_repositorio&gt;:443/</code> y <code>openssl s_client -connect &lt;host_api&gt;:6443 -verify_hostname &lt;host_api&gt; &lt;/dev/null \| grep 'Verify return code'</code></td>
+<td>☐ Sí ☐ No</td>
+<td>Al equipo de plataforma, la instalación de ambas CA en la imagen del Execution Environment.</td>
+</tr>
+<tr>
+<td>La credencial de solo lectura del repositorio de artefactos está configurada en AAP, cuando se usa <code>download_auth</code>.</td>
+<td><code>curl -sS -o /dev/null -w '%{http_code}\n' -u &lt;usuario&gt;:&lt;password&gt; &lt;artifact_url&gt;</code> debe responder <code>200</code>.</td>
+<td>☐ Sí ☐ No</td>
+<td>Al equipo de AAP, una credencial de solo lectura del repositorio asociada al Job Template.</td>
+</tr>
+<tr>
+<td>El token de la ServiceAccount con permisos mínimos está configurado en AAP.</td>
+<td><code>curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer &lt;token&gt;" https://&lt;host_api&gt;:6443/apis</code> debe responder <code>200</code>.</td>
+<td>☐ Sí ☐ No</td>
+<td>Al administrador del clúster, una ServiceAccount con permisos mínimos en el namespace de destino, y al equipo de AAP, su token como credencial del Job Template.</td>
+</tr>
+</tbody>
+</table></div>
+
+</section>
+<section id="manifiesto-renderizado">
+<h2>Por qué el manifiesto llega renderizado</h2>
+<p>El estándar por defecto es recibir manifiestos ya renderizados, generados en CI antes del despliegue. Ansible los valida y los aplica tal como llegan.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th scope="col">Principio</th>
+<th scope="col">Qué garantiza</th>
+<th scope="col">Referencia</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Build once, deploy many</td>
+<td>El mismo artefacto se promueve entre ambientes sin reconstruirse ni modificarse.</td>
+<td><a href="https://12factor.net/build-release-run">The Twelve-Factor App: Build, release, run</a></td>
+</tr>
+<tr>
+<td>Inmutabilidad y auditabilidad</td>
+<td>Lo revisado y aprobado es exactamente lo que se aplica. Los principios OpenGitOps exigen un estado declarativo, versionado e inmutable.</td>
+<td><a href="https://akuity.io/blog/the-rendered-manifests-pattern">Patrón de manifiestos renderizados</a>, <a href="https://opengitops.dev/">OpenGitOps</a>, <a href="https://github.com/open-gitops/documents/blob/main/PRINCIPLES.md">Principios OpenGitOps</a></td>
+</tr>
+<tr>
+<td>Trazabilidad por SHA-256</td>
+<td><code>artifact_sha256</code> identifica exactamente el paquete aplicado y permite verificar la integridad y la procedencia del artefacto.</td>
+<td><a href="https://slsa.dev/spec/v1.0/provenance">SLSA: Provenance</a></td>
+</tr>
+<tr>
+<td>Reproducibilidad y rollback</td>
+<td>Un rollback vuelve a un artefacto anterior exacto, identificado por su SHA-256.</td>
+<td><a href="https://slsa.dev/spec/v1.0/provenance">SLSA: Provenance</a></td>
+</tr>
+<tr>
+<td>Idempotencia</td>
+<td>Sin lógica de plantillas en el despliegue, aplicar el mismo paquete dos veces produce el mismo resultado, y los diffs y el dry-run comparan manifiestos finales.</td>
+<td><a href="https://github.com/open-gitops/documents/blob/main/PRINCIPLES.md">Principios OpenGitOps</a></td>
+</tr>
+<tr>
+<td>Separación de responsabilidades</td>
+<td>CI renderiza con overlays de kustomize o con <code>helm template</code> y publica el paquete; el despliegue solo lo valida y lo aplica.</td>
+<td><a href="https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/">Kustomize</a>, <a href="https://helm.sh/docs/helm/helm_template/">helm template</a></td>
+</tr>
+</tbody>
+</table></div>
+
+</section>
+<section id="render-helm">
+<h2>Excepción gobernada: renderizado con Helm</h2>
+<p>El estándar por defecto recibe manifiestos ya renderizados, con <code>strategy_deploy_k8s_render_manifests: false</code>. Cuando una restricción de negocio exige que Ansible renderice, habilita el switch opcional <code>strategy_deploy_k8s_render_manifests: true</code>. El switch no altera ni acopla el resto del flujo: con <code>false</code>, la tarea de renderizado se omite y <code>classify</code> lee la carpeta extraída.</p>
+<h3 id="render-transporte">Transporte y contenido del paquete</h3>
+<p>Usa el mismo transporte: <code>artifact_url</code> y <code>artifact_sha256</code> de un <code>.tar.gz</code>, descargado con <code>file_ops</code> (<code>download</code> o <code>download_auth</code>) y extraído con <code>archive_ops</code> (<code>extract</code>).</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th scope="col"><code>strategy_deploy_k8s_render_manifests</code></th>
+<th scope="col">Contenido del <code>.tar.gz</code></th>
+<th scope="col">Entrada de <code>classify</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>false</code> (estándar)</td>
+<td>Manifiestos YAML finales.</td>
+<td>Carpeta extraída.</td>
+</tr>
+<tr>
+<td><code>true</code> (excepción)</td>
+<td>Solo <code>values.yaml</code> (base común de la aplicación) y <code>values-&lt;env&gt;.yaml</code> (overrides del ambiente).</td>
+<td>Carpeta <code>renderizado/</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Con el switch activo, el paquete contiene solo archivos de valores; nunca valores mezclados con plantillas de manifiestos.</p>
+<h3 id="render-chart">Golden Chart en <code>ansible-platform/</code></h3>
+<p>El Golden Chart corporativo vive versionado dentro del mismo repositorio <code>ansible-platform/</code>, en <code>charts/k8s-app/</code>. Así el chart llega con la sincronización del proyecto en AAP, sin saltos de red adicionales en redes segmentadas, y cada versión de <code>ansible-platform/</code> fija la versión exacta del chart junto con los roles.</p>
+<pre class="code" tabindex="0"><code class="language-text">ansible-platform/
+├── charts/
+│   └── k8s-app/
+│       ├── Chart.yaml
+│       ├── values.yaml
+│       ├── values.schema.json
+│       └── templates/
+│           ├── _helpers.tpl
+│           ├── serviceaccount.yaml
+│           ├── configmap.yaml
+│           ├── secret.yaml
+│           ├── deployment.yaml
+│           ├── service.yaml
+│           ├── route.yaml
+│           ├── hpa.yaml
+│           ├── pdb.yaml
+│           ├── networkpolicy.yaml
+│           └── pvc.yaml
+├── roles/
+│   ├── k8s_ops/
+│   │   └── tasks/
+│   │       └── render_manifests.yml
+│   └── strategy_deploy_k8s/
+├── inventories/
+├── playbooks/
+└── vars/
+</code></pre>
+<div class="tw"><table>
+<thead>
+<tr>
+<th scope="col">Archivo</th>
+<th scope="col">Función</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Chart.yaml</code></td>
+<td>Nombre y versión semántica del chart.</td>
+</tr>
+<tr>
+<td><code>values.yaml</code></td>
+<td>Defaults corporativos de seguridad, <code>securityContext</code>, probes y límites de recursos.</td>
+</tr>
+<tr>
+<td><code>values.schema.json</code></td>
+<td>Contrato estricto que valida los valores combinados antes de renderizar.</td>
+</tr>
+<tr>
+<td><code>templates/_helpers.tpl</code></td>
+<td>Nombres, labels y reglas comunes.</td>
+</tr>
+</tbody>
+</table></div>
+<div class="tw"><table>
+<thead>
+<tr>
+<th scope="col">Objeto en <code>templates/</code></th>
+<th scope="col">Disponibilidad</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ServiceAccount</code></td>
+<td>Base v1</td>
+</tr>
+<tr>
+<td><code>ConfigMap</code></td>
+<td>Base v1</td>
+</tr>
+<tr>
+<td><code>Secret</code></td>
+<td>Base v1</td>
+</tr>
+<tr>
+<td><code>Deployment</code></td>
+<td>Base v1</td>
+</tr>
+<tr>
+<td><code>Service</code></td>
+<td>Base v1</td>
+</tr>
+<tr>
+<td><code>Route</code></td>
+<td>Base v1</td>
+</tr>
+<tr>
+<td><code>HorizontalPodAutoscaler</code></td>
+<td>Base v1</td>
+</tr>
+<tr>
+<td><code>PodDisruptionBudget</code></td>
+<td>Opcional, <code>enabled: false</code> por defecto</td>
+</tr>
+<tr>
+<td><code>NetworkPolicy</code></td>
+<td>Opcional, <code>enabled: false</code> por defecto</td>
+</tr>
+<tr>
+<td><code>PersistentVolumeClaim</code></td>
+<td>Opcional, <code>enabled: false</code> por defecto</td>
+</tr>
+</tbody>
+</table></div>
+<p>Los archivos de valores de la aplicación no se guardan en <code>charts/</code>; llegan dentro del paquete de cada despliegue.</p>
+<h3 id="render-capas">Capas de valores</h3>
+<p><code>helm template</code> combina las capas en este orden; cada capa pisa los valores de la anterior:</p>
+<ol>
+<li><code>charts/k8s-app/values.yaml</code>: defaults corporativos.</li>
+<li><code>values.yaml</code>: valores comunes de la aplicación para todos los ambientes.</li>
+<li><code>values-&lt;env&gt;.yaml</code>: overrides del ambiente (<code>dev</code>, <code>qa</code>, <code>prod</code>).</li>
+<li>Tag o digest inmutable de la imagen del release, inyectado en el despliegue.</li>
+</ol>
+<p>El resultado combinado se valida contra <code>values.schema.json</code> antes de generar los manifiestos.</p>
+<h3 id="render-implementacion">Implementación en los roles atómicos</h3>
+<p>Implementa el renderizado en <code>roles/k8s_ops/tasks/render_manifests.yml</code> con el módulo nativo <code>kubernetes.core.helm_template</code>, sin scripts propios ni tareas <code>command</code> o <code>shell</code>, y declara sus parámetros en <code>meta/argument_specs.yml</code> de <code>k8s_ops</code>.</p>
+<p><code>strategy_deploy_k8s</code> ejecuta la tarea <code>Strategy_deploy_k8s | Renderizar manifiestos</code> después de extraer el artefacto y antes de <code>classify</code>, solo cuando <code>strategy_deploy_k8s_render_manifests</code> es <code>true</code>:</p>
+<pre class="code" tabindex="0"><code class="language-yaml">- name: Strategy_deploy_k8s | Renderizar manifiestos
+  ansible.builtin.include_role:
+    name: k8s_ops
+    tasks_from: render_manifests
+  vars:
+    k8s_ops_chart_ref: &quot;{{ playbook_dir }}/../charts/k8s-app&quot;
+    k8s_ops_values_files:
+      - &quot;{{ __strategy_deploy_k8s_dir }}/extraido/values.yaml&quot;
+      - &quot;{{ __strategy_deploy_k8s_dir }}/extraido/values-{{ strategy_deploy_k8s_environment }}.yaml&quot;
+    k8s_ops_release_name: &quot;{{ app_name }}&quot;
+    k8s_ops_release_namespace: &quot;{{ namespace }}&quot;
+    k8s_ops_render_dir: &quot;{{ __strategy_deploy_k8s_dir }}/renderizado&quot;
+  when: strategy_deploy_k8s_render_manifests | bool
+</code></pre>
+<pre class="code" tabindex="0"><code class="language-yaml"># roles/k8s_ops/tasks/render_manifests.yml
+- name: K8s_ops | Renderizar el Golden Chart con los valores del paquete
+  kubernetes.core.helm_template:
+    chart_ref: &quot;{{ k8s_ops_chart_ref }}&quot;
+    values_files: &quot;{{ k8s_ops_values_files }}&quot;
+    release_values: &quot;{{ k8s_ops_release_values | default({}) }}&quot;
+    release_name: &quot;{{ k8s_ops_release_name }}&quot;
+    release_namespace: &quot;{{ k8s_ops_release_namespace }}&quot;
+    output_dir: &quot;{{ k8s_ops_render_dir }}&quot;
+
+- name: K8s_ops | Obtener el checksum de cada manifiesto renderizado
+  ansible.builtin.stat:
+    path: &quot;{{ __k8s_ops_rendered_file }}&quot;
+    checksum_algorithm: sha256
+  loop: &quot;{{ __k8s_ops_rendered_files }}&quot;
+  loop_control:
+    loop_var: __k8s_ops_rendered_file
+  register: k8s_ops_render_checksums
+</code></pre>
+<p>La tarea escribe los YAML finales en <code>renderizado/</code>, registra el checksum del paquete de valores y de los manifiestos generados, y entrega <code>renderizado/</code> a <code>classify</code>. Desde ahí el flujo es el mismo: <code>classify</code> → <code>connect</code> → dry-run → <code>apply</code> → <code>rollback</code>.</p>
+<h3 id="helm-ee">Binario Helm v3 en el Execution Environment</h3>
+<p>El binario Helm v3 solo es obligatorio cuando <code>strategy_deploy_k8s_render_manifests: true</code>. Instálalo al construir la imagen del Execution Environment, con versión fija y verificación de checksum SHA-256; nunca lo descargues durante la ejecución del job.</p>
+<pre class="code" tabindex="0"><code class="language-yaml"># execution-environment.yml
+version: 3
+images:
+  base_image:
+    name: quay.io/ansible/ansible-builder-rhel8:latest
+dependencies:
+  galaxy:
+    collections:
+      - kubernetes.core
+  python:
+    - kubernetes
+additional_build_steps:
+  append_final:
+    - RUN set -eux; curl -fsSL -o /tmp/helm.tar.gz https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz; echo &quot;ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd  /tmp/helm.tar.gz&quot; | sha256sum -c -; tar -xzf /tmp/helm.tar.gz -C /tmp; install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm; rm -rf /tmp/helm.tar.gz /tmp/linux-amd64; helm version --short
+</code></pre>
+<p>Usa el checksum publicado por Helm para la versión y la arquitectura elegidas. Verifica la imagen construida:</p>
+<pre class="code" tabindex="0"><code class="language-bash">podman run --rm &lt;imagen_ee&gt; helm version --short
+podman run --rm &lt;imagen_ee&gt; ansible-doc kubernetes.core.helm_template
+</code></pre>
+<p><code>helm version --short</code> debe mostrar la versión v3 fijada, y <code>ansible-doc</code> debe mostrar la documentación del módulo <code>kubernetes.core.helm_template</code>.</p>
 </section>
 <section id="escenarios"><h2>Los tres escenarios, lado a lado</h2>
 <figure tabindex="0"><svg role="img" viewbox="0 0 1000 225" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Decisión según manifiestos</title><rect fill="#eef3fb" height="225" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">¿Qué contiene el paquete?</text><text fill="#1f2430" font-size="18" x="24" y="80">Solo ConfigMap → aplicar → reiniciar el Deployment solo si se solicita</text><text fill="#1f2430" font-size="18" x="24" y="115">Solo Deployment → aplicar → verificar rollout</text><text fill="#1f2430" font-size="18" x="24" y="150">Ambos → aplicar ConfigMap y Deployment → verificar rollout</text><text fill="#1f2430" font-size="18" x="24" y="185">Si falla la validación, detener antes de aplicar; ante fallo posterior, evaluar rollback.</text></svg><figcaption>Decisión según manifiestos</figcaption></figure><p class="lead">Lo que cambia es el contenido del paquete (lo arma el CI). La única diferencia en el JSON es <code>k8s_restart_after_config</code>, y solo importa cuando viene solo ConfigMap.</p>
