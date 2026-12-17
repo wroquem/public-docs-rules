@@ -1,24 +1,13 @@
-# Buenas prácticas de despliegue en OpenShift
+# Documentación de despliegue
 
-Guía de despliegue con `oc` mediante la API REST de Kubernetes y OpenShift, incluidos los tipos de objetos YAML de OpenShift. Todos los datos de ejemplo son ficticios.
-
-## Estructura
-
-- `index.html`: portada.
-- `docs/openshift/buenas-practicas-despliegue-oc-api/index.html`: documento principal.
-- `.github/workflows/validar.yml`: validación automática.
-- `LICENSE` y `.gitignore`: licencia y exclusiones.
-
-## Documentos
+Referencia para desplegar en OpenShift con `oc` mediante la API, aplicar objetos YAML y ejecutar el golden path de Ansible. Los datos de ejemplo son ficticios.
 
 | Documento | Descripción |
 | --- | --- |
-| [Buenas prácticas de despliegue en OpenShift con oc mediante la API](docs/openshift/buenas-practicas-despliegue-oc-api/index.html) | Reglas, equivalencias REST, catálogo YAML y flujo de despliegue. |
+| [OpenShift con oc y la API](docs/openshift/buenas-practicas-despliegue-oc-api/index.html) | Autenticación, RBAC, despliegue y verificación. |
+| [Objetos YAML](docs/kubernetes/buenas-practicas-objetos-yaml/index.html) | Aplicación declarativa y catálogo de 29 recursos. |
+| [Golden path con Ansible](docs/ansible/golden-path-deploy-k8s/index.html) | Capas, inventario, estrategia, escenarios y recuperación. |
 
-## Uso
+La portada es `index.html`, los documentos están en `docs/` y la plantilla de inventario acompaña al golden path. Abre `index.html` con doble clic para consultar el conjunto sin servidor ni internet. Los enlaces externos requieren conexión.
 
-Abre `index.html` con doble clic; no necesitas servidor ni conexión a internet para consultar el sitio. Los enlaces a referencias oficiales requieren conexión.
-
-Responsable: Warren Roque ([wroquem](https://github.com/wroquem)).  
-Última revisión: 2026-12-17.  
-Licencia: CC BY 4.0; consulta [LICENSE](LICENSE).
+Responsable: Warren Roque (GitHub: wroquem). Última revisión: 2026-12-17. Licencia: [CC BY 4.0](LICENSE).
