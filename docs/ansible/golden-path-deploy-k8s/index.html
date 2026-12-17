@@ -154,8 +154,8 @@
 <text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="248.8" y="1401.0">Opera el clúster por API. classify y rollout_restart son piezas nuevas.</text>
 <rect fill="#F3F6FF" height="120.0" rx="10" ry="10" stroke="#E7EFFF" stroke-width="1" width="321.0" x="160.0" y="1425.0"></rect>
 <text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="172.0" y="1447.0">connect</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="172.0" y="1467.0">Sesión con el clúster y permisos en todos los</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="172.0" y="1484.0">namespaces del paquete.</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="172.0" y="1467.0">Sesión con el clúster y permisos en el</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="172.0" y="1484.0">namespace de destino.</text>
 <rect fill="#FDE68A" height="120.0" rx="10" ry="10" stroke="#92400E" stroke-width="1" width="321.0" x="493.0" y="1425.0"></rect>
 <text fill="#92400E" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="505.0" y="1447.0">classify</text>
 <text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="505.0" y="1467.0">Lee el kind, valida y agrupa por namespace.</text>
@@ -536,7 +536,7 @@ strategy_deploy_k8s_auth: token</code></pre>
 <rect fill="#E7EFFF" height="24.0" rx="7" ry="7" width="74.6" x="148.0" y="852.0"></rect>
 <text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="868.5">k8s_ops</text>
 <text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="234.6" y="870.0">connect</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="890.0">Valida la conexión al clúster y los permisos en todos los namespaces del paquete. Si falta permiso, no se despliega.</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="890.0">Valida la conexión al clúster y los permisos en el namespace de destino. Si falta permiso, no se despliega.</text>
 <rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="930.0"></rect>
 <rect fill="#57534E" height="80.0" width="8.0" x="86.0" y="930.0"></rect>
 <path d="M98.0,930.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#57534E"></path>
@@ -599,7 +599,7 @@ strategy_deploy_k8s_auth: token</code></pre>
 <text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="234.6" y="1556.0">apply</text>
 <rect fill="#E7EFFF" height="20.0" rx="999" ry="999" width="133.1" x="300.6" y="1540.0"></rect>
 <text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" text-anchor="start" x="308.6" y="1553.8">por namespace y kind</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1576.0">Aplica en orden fijo dentro de cada namespace: Secret y ConfigMap, luego Service, después Deployment o StatefulSet, y al final Route.</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1576.0">Aplica en orden fijo en el namespace de destino: Secret y ConfigMap, luego Service, después Deployment o StatefulSet, y al final Route.</text>
 <rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1616.0"></rect>
 <rect fill="#2563EB" height="80.0" width="8.0" x="86.0" y="1616.0"></rect>
 <path d="M98.0,1616.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#2563EB"></path>
@@ -661,13 +661,13 @@ strategy_deploy_k8s_auth: token</code></pre>
 <figcaption>strategy_deploy_k8s: flujo con block, rescue y always</figcaption></figure>
 <ol class="steps">
 <li><code>secrets_ops.read</code> (adaptador): trae el token del clúster y, si hace falta, la credencial del repositorio de artefactos.</li>
-<li><code>k8s_ops.connect</code>: valida la conexión al clúster y los permisos en todos los namespaces del paquete.</li>
+<li><code>k8s_ops.connect</code>: valida la conexión al clúster y los permisos en el namespace de destino.</li>
 <li><code>deploy_record.start</code>: abre el registro del despliegue y lee el fact local de la versión anterior.</li>
 <li><code>file_ops.download</code>: baja el <code>tar.gz</code>, verifica el SHA-256 y lo descomprime.</li>
 <li><code>k8s_ops.classify</code> : lista los YAML con <code>file_ops.find</code>, lee el <code>kind</code> de cada documento (también si un archivo trae varios separados por <code>---</code>), valida que sea permitido (Secret, ConfigMap, Service, Deployment, StatefulSet, Route) y los agrupa por namespace y por kind (config, service, workload, route). Si un tipo declarado falta o no es permitido, falla aquí, sin tocar el clúster.</li>
 <li><code>template_ops.render</code>: reemplaza placeholders, si los hay (namespace, tag).</li>
 <li><code>k8s_ops.info</code>: guarda el estado actual de cada objeto, para poder revertir.</li>
-<li><code>k8s_ops.apply</code>: aplica en orden config, service, workload y route, dentro de cada namespace.</li>
+<li><code>k8s_ops.apply</code>: aplica en orden config, service, workload y route, en el namespace de destino.</li>
 <li><code>k8s_ops.rollout_restart</code> : solo si vino ConfigMap sin Deployment y el flag está en <code>true</code>.</li>
 <li><code>k8s_ops.rollout_status</code>: espera cada Deployment, si hubo Deployment o restart.</li>
 <li><strong>Rescue.</strong> Revierte en orden inverso: <code>k8s_ops.rollback</code> del Deployment y <code>k8s_ops.apply</code> del estado guardado en el paso 7 para el resto.</li>
@@ -878,75 +878,7 @@ strategy_deploy_k8s_auth: token</code></pre>
 
 
 
-<section id="namespaces"><h2>Varios microservicios y varios namespaces</h2>
-<p class="lead">La misma estrategia soporta un paquete con manifiestos de varios microservicios, incluso en namespaces distintos. <code>namespace</code> en el JSON es el valor por defecto; el <code>metadata.namespace</code> de un YAML gana. Recomendación: un job por microservicio cuando son independientes, y un solo job cuando el release va coordinado.</p>
-<figure aria-label="Varios microservicios y varios namespaces" class="viewer" data-h="820" data-w="1680" id="v-namespaces" tabindex="0">
-<div class="vbar"><span class="vtitle">Varios microservicios y varios namespaces</span>
-</div>
-<div class="vstage"><svg role="img" viewbox="0 0 1680 820" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Varios microservicios y varios namespaces</title>
-<defs>
-<filter height="124%" id="diag8-shadow-9" width="116%" x="-8%" y="-8%"><fedropshadow dx="0" dy="2" flood-color="#1A1814" flood-opacity="0.08" stddeviation="3.5"></fedropshadow></filter>
-<filter height="120%" id="diag8-shadowSoft-9" width="112%" x="-6%" y="-6%"><fedropshadow dx="0" dy="1" flood-color="#1A1814" flood-opacity="0.06" stddeviation="2"></fedropshadow></filter>
-</defs>
-<rect fill="#F3F0E8" height="100%" width="100%"></rect>
-<rect fill="#2563EB" height="26.0" rx="5" ry="5" width="26.0" x="56.0" y="38.0"></rect>
-<rect fill="#0F766E" height="26.0" opacity="0.95" rx="5" ry="5" width="26.0" x="66.9" y="48.9"></rect>
-<rect fill="none" height="26.0" rx="5" ry="5" stroke="#F3F0E8" stroke-width="1.5" width="26.0" x="66.9" y="48.9"></rect>
-<text fill="#6B645C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.14em" text-anchor="start" x="96.0" y="56.0">VARIOS MICROSERVICIOS</text>
-<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="40" font-weight="700" text-anchor="start" x="56.0" y="102.0">Un job, varios namespaces</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" x="56.0" y="134.0">namespace en el JSON es el valor por defecto. Si un YAML trae su propio metadata.namespace, ese manda. classify agrupa por namespace y por kind; el apply sigue el mismo orden dentro de cada</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" x="56.0" y="158.0">uno.</text>
-<rect fill="#EEF0FB" filter="url(#diag8-shadowSoft-9)" height="260.0" rx="16" ry="16" stroke="#C7D2FE" stroke-width="1.4" width="361.0" x="64.0" y="220.0"></rect>
-<circle cx="96.0" cy="256.0" fill="#4F46E5" r="18"></circle>
-<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" x="96.0" y="262.0">1</text>
-<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" x="122.0" y="262.0">JSON del Job Template</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="298.0">namespace: "pagos-dev" · valor por defecto</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="319.0">para los YAML que no lo traen.</text>
-<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="429.0" x2="446.0" y1="350.0" y2="350.0"></line>
-<polygon fill="#6B645C" points="457.0,350.0 446.0,356.0 446.0,344.0"></polygon>
-<rect fill="#E6F6F1" filter="url(#diag8-shadowSoft-9)" height="260.0" rx="16" ry="16" stroke="#99E0CF" stroke-width="1.4" width="361.0" x="461.0" y="220.0"></rect>
-<circle cx="493.0" cy="256.0" fill="#0F766E" r="18"></circle>
-<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" x="493.0" y="262.0">2</text>
-<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" x="519.0" y="262.0">YAML con metadata.namespace</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="481.0" y="298.0">Si el manifiesto declara su namespace, ese</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="481.0" y="319.0">gana sobre el JSON.</text>
-<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="826.0" x2="843.0" y1="350.0" y2="350.0"></line>
-<polygon fill="#6B645C" points="854.0,350.0 843.0,356.0 843.0,344.0"></polygon>
-<rect fill="#FFFBEB" filter="url(#diag8-shadowSoft-9)" height="260.0" rx="16" ry="16" stroke="#FCD9A0" stroke-width="1.4" width="361.0" x="858.0" y="220.0"></rect>
-<circle cx="890.0" cy="256.0" fill="#D97706" r="18"></circle>
-<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" x="890.0" y="262.0">3</text>
-<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" x="916.0" y="262.0">classify  ·  agrupa</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="878.0" y="298.0">Arma k8s_ops_classified por namespace y</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="878.0" y="319.0">por kind: config, service, workload, route.</text>
-<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="1223.0" x2="1240.0" y1="350.0" y2="350.0"></line>
-<polygon fill="#6B645C" points="1251.0,350.0 1240.0,356.0 1240.0,344.0"></polygon>
-<rect fill="#F3F6FF" filter="url(#diag8-shadowSoft-9)" height="260.0" rx="16" ry="16" stroke="#C7D6FA" stroke-width="1.4" width="361.0" x="1255.0" y="220.0"></rect>
-<circle cx="1287.0" cy="256.0" fill="#2563EB" r="18"></circle>
-<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" x="1287.0" y="262.0">4</text>
-<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" x="1313.0" y="262.0">apply y rollout</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1275.0" y="298.0">Mismo orden (config → service → workload</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1275.0" y="319.0">→ route) dentro de cada namespace.</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1275.0" y="340.0">rollout_status espera cada Deployment por</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1275.0" y="361.0">separado.</text>
-<rect fill="#FFFFFF" filter="url(#diag8-shadowSoft-9)" height="230.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="501.3" x="64.0" y="520.0"></rect>
-<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="700" text-anchor="start" x="84.0" y="552.0">Permisos</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="580.0">La credencial del clúster necesita permisos en todos los</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="601.0">namespaces del paquete. k8s_ops.connect lo valida antes de</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="622.0">aplicar nada.</text>
-<rect fill="#FFFFFF" filter="url(#diag8-shadowSoft-9)" height="230.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="501.3" x="589.3" y="520.0"></rect>
-<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="700" text-anchor="start" x="609.3" y="552.0">Si fallan</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="609.3" y="580.0">Si un Deployment falla, el rescue revierte todos los objetos que</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="609.3" y="601.0">se aplicaron en ese job, en orden inverso.</text>
-<rect fill="#FFFFFF" filter="url(#diag8-shadowSoft-9)" height="230.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="501.3" x="1114.7" y="520.0"></rect>
-<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="700" text-anchor="start" x="1134.7" y="552.0">Cuándo usarlo</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1134.7" y="580.0">Úsalo para microservicios que se liberan juntos (un release</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1134.7" y="601.0">coordinado). Si son independientes, es mejor un job por</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1134.7" y="622.0">microservicio: la falla de uno no revierte a los demás y el registro</text>
-<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1134.7" y="643.0">queda limpio por aplicación.</text>
-</svg>
-</div>
-<figcaption>Varios microservicios y varios namespaces</figcaption></figure>
-</section>
+
 <h2>Comprobación y renovación del token</h2><ul>
 <li><code>k8s_ops/token_check</code> pregunta al clúster si el token funciona y lee su vencimiento. Estados: <code>ok</code>, <code>por_vencer</code>, <code>vencido</code>, <code>inoperativo</code>.</li>
 <li>Si está <code>por_vencer</code>: exige un gestor de origen (<code>secrets_ops_sources.token</code>) y <code>token_serviceaccount.namespace</code> y <code>name</code>. Pide un token nuevo con <b>TokenRequest</b> (<code>k8s_ops/token_renew</code>), lo vuelve a comprobar, exige que venza después del anterior, lo <b>guarda en el gestor de origen</b> (<code>secrets_ops/write</code>) y lo usa.</li>
