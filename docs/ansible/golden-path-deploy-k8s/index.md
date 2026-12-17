@@ -33,9 +33,9 @@ flowchart TD
   A["6. Herramienta de release / API de AAP<br/>POST …/job_templates/#lt;id#gt;/launch/<br/>JSON de extra_vars"] -->|"llama a"| B["5. Job Template en AAP<br/>Playbook, inventario, credenciales, Execution Environment<br/>Survey / extra_vars al lanzar"]
   B -->|"llama a"| C["4. Execution Environment (imagen de contenedor)<br/>ansible-core, kubernetes.core, oc / kubectl<br/>colección del gestor de secretos, librería Python kubernetes<br/>Aporta herramientas y colecciones, no variables"]
   C -->|"llama a"| D["3. Playbook deploy_k8s.yml<br/>hosts: destino del inventario<br/>roles: strategy_deploy_k8s"]
-  D -->|"llama a"| E["2. strategy_deploy_k8s<br/>classify, orden por kind y namespace<br/>block / rescue / always, rollout_restart"]
+  D -->|"llama a"| E["2. strategy_deploy_k8s<br/>1. Preflight; classify, orden por kind y namespace<br/>block / rescue / always, rollout_restart"]
   E -->|"llama a"| F["1. Roles atómicos"]
-  F --> G["1. secrets_ops.read: resuelve credenciales por nombre<br/>Adaptador gestor de secretos"]
+  F --> G["2. secrets_ops.read: resuelve credenciales por nombre<br/>Adaptador gestor de secretos"]
   F --> H["4. file_ops.download / download_auth: descarga y verifica SHA-256; 5. archive_ops.extract extrae; 15. file_ops.delete"]
   F --> I["6. render_manifests (opc.); 7. classify: valida manifiestos finales"]
   F --> J["3. deploy_record.start / 15. finish: abre y cierra el registro"]
@@ -116,26 +116,26 @@ El ejemplo concreto es el despliegue de `ms-pagos` `1.4.2`, con `namespace: pago
 
 ```mermaid
 flowchart TD
-  JT["1. Job Template / AAP extra_vars JSON<br/>target; app_name; namespace; artifact_url<br/>artifact_sha256; k8s_manifest_kinds<br/>strategy_deploy_k8s_render_manifests: false<br/>k8s_restart_after_config: false (ambos opcionales)"]
-  INV["2. Inventario: host_vars / group_vars<br/>ansible_connection: local; cluster<br/>strategy_deploy_k8s_cluster; strategy_deploy_k8s_api_url<br/>strategy_deploy_k8s_environment; strategy_deploy_k8s_flavor<br/>strategy_deploy_k8s_auth; strategy_deploy_k8s_secrets<br/>strategy_deploy_k8s_secrets_map; strategy_deploy_k8s_ca_path<br/>validate_certs: true"]
-  EE["3. Execution Environment / credenciales AAP<br/>Gestor CyberArk / OpenBao: archivo o variable de entorno<br/>Repositorio: file_ops_repo_username / file_ops_repo_password<br/>https_proxy; no_proxy; CA corporativa"]
-  PB["4. Playbook deploy_k8s.yml<br/>hosts: {{ target }}; sin vars: locales<br/>Pasa extra_vars e inventario a strategy_deploy_k8s"]
-  ST["5. strategy_deploy_k8s: defaults y ensamblado<br/>file_ops_dest; file_ops_paths; file_ops_patterns; k8s_ops_src<br/>k8s_ops_wait_timeout: 600; deploy_record_*; secrets_ops_*<br/>strategy_deploy_k8s_secrets_backend / _fallback / _backend_options"]
-  S1["1. secrets_ops.read<br/>secrets_ops_backend: cyberark / openbao; secrets_ops_names<br/>secrets_ops_map; secrets_ops_backend_options<br/>secrets_ops_fallback: []; secrets_ops_fact: deploy_secrets<br/>Salida: deploy_secrets.ocp_token, etc."]
-  S2["2. Preflight de conectividad<br/>artifact_url: puerto 443<br/>strategy_deploy_k8s_api_url: puerto 6443"]
-  S3["3 y 15. deploy_record.start / finish<br/>deploy_record_app; deploy_record_version<br/>deploy_record_artifact_checksum; deploy_record_strategy<br/>deploy_record_stack; deploy_record_environment<br/>deploy_record_facts_dir; deploy_record_log_dir<br/>finish: deploy_record_result: ok / failed"]
-  S4["4. file_ops.download / download_auth<br/>artifact_url → file_ops_url; artifact_sha256 → file_ops_checksum<br/>file_ops_dest; file_ops_url_username / file_ops_url_password<br/>Credenciales opcionales del repositorio"]
+  JT["1. Job Template / AAP extra_vars JSON<br/>target; app_name; namespace; artifact_url; artifact_sha256<br/>k8s_manifest_kinds: obligatorios<br/>strategy_deploy_k8s_render_manifests: false; k8s_restart_after_config: false (opcionales)"]
+  INV["2. Inventario: host_vars / group_vars<br/>ansible_connection: local; cluster; strategy_deploy_k8s_cluster<br/>strategy_deploy_k8s_api_url; strategy_deploy_k8s_environment<br/>strategy_deploy_k8s_flavor; strategy_deploy_k8s_auth; strategy_deploy_k8s_ca_path<br/>strategy_deploy_k8s_secrets: [ocp_token, nexus_repo]<br/>strategy_deploy_k8s_secrets_map: ocp_token → Safe=OCP-DEV;Object=sa-deploy-pagos<br/>nexus_repo → Safe=ARTIFACTS;Object=nexus-ro-ms-pagos; fields: [username, password]"]
+  EE["3. Execution Environment / credenciales AAP<br/>AAP inyecta AppID y, si aplica, certificado y clave de cliente para CyberArk → paso 2<br/>https_proxy; no_proxy; SSL_CERT_FILE / CA corporativa; Helm v3 si se renderiza"]
+  PB["4. Playbook deploy_k8s.yml<br/>hosts: {{ target }}; sin vars locales; pasa extra_vars e inventario a la estrategia"]
+  ST["5. strategy_deploy_k8s: defaults y ensamblado<br/>strategy_deploy_k8s_secrets_backend: cyberark; strategy_deploy_k8s_secrets_fallback: []<br/>strategy_deploy_k8s_secrets_backend_options → secrets_ops_backend_options<br/>file_ops_dest; file_ops_paths; file_ops_patterns; k8s_ops_src; k8s_ops_wait_timeout: 600<br/>strategy_deploy_k8s_result: salida de la estrategia"]
+  S1["1. Preflight (tarea de la estrategia)<br/>target; app_name; namespace; artifact_url; artifact_sha256; k8s_manifest_kinds: obligatorios<br/>secrets_ops_backend_options.cyberark.ccp_url y artifact_url: host:443<br/>strategy_deploy_k8s_api_url: host:6443; usa el puerto explícito si existe<br/>Salida: continúa o falla indicando el parámetro o host:puerto"]
+  S2["2. secrets_ops.read<br/>Credencial AAP de CyberArk; secrets_ops_backend: cyberark; secrets_ops_fallback: []<br/>strategy_deploy_k8s_secrets → secrets_ops_names: [ocp_token, nexus_repo]<br/>strategy_deploy_k8s_secrets_map → secrets_ops_map: paths y fields del inventario<br/>secrets_ops_backend_options.cyberark: ccp_url, app_id, validate_certs, timeout<br/>Opcionales: client_cert, client_key, reason; secrets_ops_warn_before_days: 7<br/>secrets_ops_fact: deploy_secrets → deploy_secrets.ocp_token y deploy_secrets.nexus_repo<br/>Salidas: ERR_SECRET_MISSING; ERR_SECRET_EXPIRED; WARN_SECRET_EXPIRING; expiry_unknown<br/>WARN_SECRET_EXPIRING → deploy_record.start (paso 3)"]
+  S3["3 y 15. deploy_record.start / finish<br/>app_name → deploy_record_app; artifact_url → deploy_record_version<br/>artifact_sha256 → deploy_record_artifact_checksum; deploy_record_strategy; deploy_record_stack<br/>strategy_deploy_k8s_environment → deploy_record_environment<br/>deploy_record_facts_dir; deploy_record_log_dir; deploy_record_ship_url<br/>deploy_record_log_max_bytes; deploy_record_log_keep; aviso WARN_SECRET_EXPIRING<br/>finish: deploy_record_result: ok / failed"]
+  S4["4. file_ops.download / download_auth<br/>artifact_url → file_ops_url; artifact_sha256 → file_ops_checksum; file_ops_dest<br/>deploy_secrets.nexus_repo.username → file_ops_url_username<br/>deploy_secrets.nexus_repo.password → file_ops_url_password"]
   S5["5. archive_ops.extract<br/>file_ops_dest → paquete extraído en extraido/"]
-  S6["6. k8s_ops.render_manifests (opcional)<br/>strategy_deploy_k8s_render_manifests: false por defecto<br/>k8s_ops_chart_ref: charts/k8s-app/; k8s_ops_values_files<br/>values.yaml + values-&lt;env&gt;.yaml; k8s_ops_release_values<br/>k8s_ops_release_name: app_name; k8s_ops_release_namespace: namespace<br/>k8s_ops_render_dir → renderizado/; k8s_ops_render_checksums"]
-  S7["7. k8s_ops.classify<br/>k8s_ops_src: extraido/ o renderizado/<br/>k8s_manifest_kinds → k8s_ops_kinds; namespace → k8s_ops_namespace<br/>k8s_ops_reject_jinja: true; file_ops.find: file_ops_paths / file_ops_patterns<br/>Salida: k8s_ops_classified (namespace: config, service, workload, route)"]
-  S8["8. k8s_ops.connect<br/>cluster → k8s_ops_cluster; strategy_deploy_k8s_api_url → k8s_ops_api_url<br/>strategy_deploy_k8s_flavor → k8s_ops_flavor<br/>strategy_deploy_k8s_auth → k8s_ops_auth<br/>deploy_secrets.ocp_token → k8s_ops_token; validate_certs: true<br/>Salida: k8s_ops_connection"]
+  S6["6. k8s_ops.render_manifests (opcional)<br/>strategy_deploy_k8s_render_manifests: false por defecto; true habilita el paso<br/>k8s_ops_chart_ref: charts/k8s-app/; k8s_ops_values_files: values.yaml + values-&lt;env&gt;.yaml<br/>strategy_deploy_k8s_environment → values-&lt;env&gt;.yaml; k8s_ops_release_values: {} por defecto<br/>app_name → k8s_ops_release_name; namespace → k8s_ops_release_namespace<br/>k8s_ops_render_dir → renderizado/; salida: k8s_ops_render_checksums"]
+  S7["7. k8s_ops.classify / file_ops.find<br/>k8s_ops_src: extraido/ o renderizado/; k8s_manifest_kinds → k8s_ops_kinds<br/>namespace → k8s_ops_namespace; k8s_ops_reject_jinja: true<br/>file_ops_paths; file_ops_patterns; salida: k8s_ops_classified"]
+  S8["8. k8s_ops.connect<br/>cluster, o strategy_deploy_k8s_cluster si falta cluster → k8s_ops_cluster<br/>strategy_deploy_k8s_api_url → k8s_ops_api_url; strategy_deploy_k8s_flavor → k8s_ops_flavor<br/>strategy_deploy_k8s_auth → k8s_ops_auth; deploy_secrets.ocp_token → k8s_ops_token<br/>validate_certs: true; salida: k8s_ops_connection"]
   S9["9. Dry-run server-side<br/>k8s_ops_connection; k8s_ops_classified; k8s_ops_namespace"]
-  S10["10. k8s_ops.info<br/>k8s_ops_connection; k8s_ops_classified; k8s_ops_namespace<br/>k8s_ops_kind; k8s_ops_name; k8s_ops_save_as: k8s_app_anterior<br/>Salida: k8s_app_anterior"]
+  S10["10. k8s_ops.info<br/>k8s_ops_connection; k8s_ops_classified; k8s_ops_namespace; k8s_ops_kind; k8s_ops_name<br/>k8s_ops_save_as: k8s_app_anterior; salida: k8s_app_anterior"]
   S11["11. k8s_ops.apply<br/>k8s_ops_connection; k8s_ops_classified; k8s_ops_namespace<br/>k8s_ops_src o k8s_ops_definition; k8s_ops_state: present"]
-  S12["12. k8s_ops.rollout_restart (condicional)<br/>k8s_restart_after_config; k8s_ops_connection<br/>k8s_ops_name; k8s_ops_namespace"]
-  S13["13. k8s_ops.rollout_status<br/>k8s_ops_connection; k8s_ops_name; k8s_ops_namespace<br/>k8s_ops_wait_timeout: 600"]
-  S14["14. k8s_ops.rollback (si falla)<br/>k8s_ops_connection; k8s_ops_name; k8s_ops_namespace<br/>k8s_app_anterior → k8s_ops_container / k8s_ops_previous_image"]
-  S15["15. file_ops.delete (always)<br/>Limpia los archivos temporales de file_ops_dest y extraido/"]
+  S12["12. k8s_ops.rollout_restart (condicional)<br/>k8s_restart_after_config; k8s_ops_connection; k8s_ops_name; k8s_ops_namespace"]
+  S13["13. k8s_ops.rollout_status<br/>k8s_ops_connection; k8s_ops_name; k8s_ops_namespace; k8s_ops_wait_timeout: 600"]
+  S14["14. k8s_ops.rollback (si falla)<br/>k8s_ops_connection; k8s_ops_name; k8s_ops_namespace<br/>k8s_app_anterior → k8s_ops_container / k8s_ops_previous_image<br/>reversión con k8s_ops.apply: k8s_ops_force_conflicts: true"]
+  S15["15. file_ops.delete (always)<br/>file_ops_dest y extraido/ → limpieza; deploy_record.finish cierra el registro"]
   JT --> PB
   INV --> PB
   EE --> PB
@@ -157,7 +157,7 @@ flowchart TD
   ST --> S15
 ```
 
-En el paso 8, `k8s_ops.connect` usa el token que `secrets_ops.read` dejó en `deploy_secrets` en el paso 1.
+En el paso 8, `k8s_ops.connect` usa el token que `secrets_ops.read` dejó en `deploy_secrets` en el paso 2.
 
 ### Mapa de variables por capa
 
@@ -168,7 +168,7 @@ Los nombres atómicos salen de `argument_specs.yml` del laboratorio v2.13.0. Los
 | Variable | 1. JSON del Job Template | 2. AAP extra_vars | 3. Execution Environment | 4. Playbook deploy_k8s.yml | 5. strategy_deploy_k8s | 6. Rol atómico · paso |
 | --- | --- | --- | --- | --- | --- | --- |
 | Variables del JSON del Job Template | | | | | | |
-| `target` JSON (obligatorio) | `target: ocp-dev-pagos` | `target: ocp-dev-pagos` | `extra_vars.json target: ocp-dev-pagos` | `hosts: "{{ target }}" → host del inventario ocp-dev-pagos` | `No entra a la estrategia. Solo elige el clúster.` | `No aplica a un atómico. Resuelve el inventario.` |
+| `target` JSON (obligatorio) | `target: ocp-dev-pagos` | `target: ocp-dev-pagos` | `extra_vars.json target: ocp-dev-pagos` | `hosts: "{{ target }}" → host del inventario ocp-dev-pagos` | `El preflight valida target en el paso 1; hosts selecciona el inventario.` | `No aplica a un atómico. Resuelve el inventario.` |
 | `app_name` JSON (obligatorio) | `app_name: ms-pagos` | `app_name: ms-pagos` | `extra_vars.json app_name: ms-pagos` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: ms-pagos` | `deploy_record.start / .finish deploy_record_app: ms-pagos pasos 3 y 15` |
 | `namespace` JSON (obligatorio) | `namespace: pagos-dev` | `namespace: pagos-dev` | `extra_vars.json namespace: pagos-dev` | `Sin vars: en el playbook. El rol lee namespace por su nombre.` | `namespace: pagos-dev Default; gana metadata.namespace del YAML, si viene.` | `k8s_ops.classify / info / apply / rollout_* / rollback k8s_ops_namespace: pagos-dev pasos 7, 10, 11, 12, 13 y 14` |
 | `artifact_url` JSON (obligatorio) | `artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz` | `artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz` | `extra_vars.json artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz` | `Sin vars: en el playbook. El rol lee artifact_url por su nombre.` | `artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz` | `file_ops.download file_ops_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz paso 4` |
@@ -179,16 +179,16 @@ Los nombres atómicos salen de `argument_specs.yml` del laboratorio v2.13.0. Los
 | `ansible_connection` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml ansible_connection: local` | `El playbook corre en ocp-dev-pagos con conexión local (API del clúster, no SSH).` | `La estrategia no la pisa.` | `No es variable de un atómico. AAP/Ansible la usa al conectar.` |
 | `cluster` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml cluster: ocp-dev` | `Disponible como host_vars del host ocp-dev-pagos.` | `cluster: ocp-dev` | `k8s_ops.connect k8s_ops_cluster: ocp-dev paso 8` |
 | `strategy_deploy_k8s_api_url` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `Disponible como host_vars del host ocp-dev-pagos.` | `strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `k8s_ops.connect k8s_ops_api_url: https://api.ocp-dev.example.com:6443 paso 8` |
-| `strategy_deploy_k8s_secrets` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_secrets: [token] (solo el NOMBRE)` | `El playbook no recibe el token. Solo el nombre de la credencial.` | `strategy_deploy_k8s_secrets: [token]` | `AAP o gestor de secretos resuelven el token. secrets_ops.read lo deja en el fact. Nunca viaja en el JSON.` |
+| `strategy_deploy_k8s_secrets` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_secrets: [ocp_token, nexus_repo] (solo los nombres)` | `El playbook recibe los nombres, sin valores secretos.` | `strategy_deploy_k8s_secrets: [ocp_token, nexus_repo]` | `secrets_ops.read recibe secrets_ops_names en el paso 2 y resuelve ambas credenciales.` |
 | `strategy_deploy_k8s_ca_path` Inventario | `—` | `—` | `group_vars/k8s_api.yml validate_certs: true (en connect)` | `Disponible como group_vars del grupo k8s_api.` | `validate_certs: true (en connect)` | `k8s_ops.connect (y el resto de operaciones) usan validate_certs: true en el lab v2.13.0. No hay variable k8s_ops_* equivalente.` |
 | Credenciales (nunca van en el JSON ni en el repositorio) | | | | | | |
-| `strategy_deploy_k8s_secrets_backend` Estrategia / gestor de secretos | `—` | `—` | `AAP monta la credencial en el EE (archivo o variable de entorno). No va en extra_vars.json.` | `El playbook no declara el secreto. La estrategia llama a secrets_ops.read.` | `strategy_deploy_k8s_secrets_backend: openbao` | `secrets_ops.read strategy_deploy_k8s_secrets_backend: openbao paso 1` |
-| `strategy_deploy_k8s_secrets_fallback` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_fallback: []` | `secrets_ops.read secrets_ops_fallback: [] paso 1` |
-| `strategy_deploy_k8s_secrets` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_names: [token]` | `secrets_ops.read secrets_ops_names: [token] paso 1` |
-| `strategy_deploy_k8s_secrets_map` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_map: token: {path: apps/ocp-dev-pagos/serviceaccount#token}` | `secrets_ops.read Mismo mapa, paso 1. Los valores nunca se imprimen.` |
-| `secrets_ops_fact` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_fact: deploy_secrets` | `secrets_ops.read secrets_ops_fact: deploy_secrets Salida: deploy_secrets.ocp_token, etc. paso 1` |
-| `strategy_deploy_k8s_secrets_backend_options` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_backend_options: secrets_manager: url: https://secrets.example.com validate_certs: true` | `secrets_ops.read Mismas opciones, paso 1. El token del gestor no va aquí.` |
-| `ocp_token / k8s_ops_token` Credencial AAP / gestor de secretos | `—` | `—` | `Llega al EE como archivo o variable de entorno, no en extra_vars.json.` | `El playbook no la declara.` | `k8s_ops_token: {{ deploy_secrets.ocp_token }} (secreto)` | `k8s_ops.connect k8s_ops_auth: token k8s_ops_token: (secreto) paso 8` |
+| `strategy_deploy_k8s_secrets_backend` Estrategia / gestor de secretos | `—` | `—` | `AAP monta la credencial en el EE (archivo o variable de entorno). No va en extra_vars.json.` | `El playbook no declara el secreto. La estrategia llama a secrets_ops.read.` | `strategy_deploy_k8s_secrets_backend: cyberark` | `secrets_ops.read strategy_deploy_k8s_secrets_backend: cyberark paso 2` |
+| `strategy_deploy_k8s_secrets_fallback` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_fallback: []` | `secrets_ops.read secrets_ops_fallback: [] paso 2` |
+| `strategy_deploy_k8s_secrets` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_names: [ocp_token, nexus_repo]` | `secrets_ops.read secrets_ops_names: [ocp_token, nexus_repo] paso 2` |
+| `strategy_deploy_k8s_secrets_map` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_map: ocp_token: {path: Safe=OCP-DEV;Object=sa-deploy-pagos}; nexus_repo: {path: Safe=ARTIFACTS;Object=nexus-ro-ms-pagos, fields: [username, password]}` | `secrets_ops.read Mismo mapa, paso 2. Los valores nunca se imprimen.` |
+| `secrets_ops_fact` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_fact: deploy_secrets` | `secrets_ops.read secrets_ops_fact: deploy_secrets Salida: deploy_secrets.ocp_token y deploy_secrets.nexus_repo, paso 2` |
+| `strategy_deploy_k8s_secrets_backend_options` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_backend_options: cyberark: ccp_url: https://secrets.example.com validate_certs: true` | `secrets_ops.read Mismas opciones, paso 2. El token del gestor no va aquí.` |
+| `ocp_token / k8s_ops_token` Credencial AAP / gestor de secretos | `—` | `—` | `CyberArk devuelve el token a secrets_ops.read; AAP inyecta la autenticación de CyberArk.` | `El playbook no la declara.` | `k8s_ops_token: {{ deploy_secrets.ocp_token }} (secreto)` | `k8s_ops.connect k8s_ops_auth: token k8s_ops_token: (secreto) paso 8` |
 | Variables que arma la estrategia (prefijos atómicos) | | | | | | |
 | `file_ops_dest` La elige la estrategia | `—` | `—` | `—` | `—` | `file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz` | `file_ops.download file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz paso 4; archive_ops.extract extrae en extraido/ paso 5` |
 | `file_ops_paths / file_ops_patterns` classify usa file_ops.find | `—` | `—` | `—` | `—` | `file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos] file_ops_patterns: [*.yml, *.yaml]` | `file_ops.find (lo llama classify) file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos] file_ops_patterns: [*.yml, *.yaml] paso 7` |
@@ -208,12 +208,31 @@ Los nombres atómicos salen de `argument_specs.yml` del laboratorio v2.13.0. Los
 | `deploy_record_strategy / stack / environment` Defaults de la estrategia | `—` | `—` | `—` | `—` | `deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev` | `deploy_record.start / .finish deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev pasos 3 y 15` |
 | `deploy_record_facts_dir / log_dir` Defaults de la estrategia | `—` | `—` | `—` | `—` | `deploy_record_facts_dir: /etc/ansible/facts.d deploy_record_log_dir: /var/log/despliegues` | `deploy_record.start / .finish deploy_record_facts_dir: /etc/ansible/facts.d deploy_record_log_dir: /var/log/despliegues pasos 3 y 15` |
 | `deploy_record_result` Lo define el block / rescue | `—` | `—` | `—` | `—` | `ok si el block terminó bien; failed si entró al rescue.` | `deploy_record.finish deploy_record_result: ok (o failed) paso 15` |
+| `strategy_deploy_k8s_render_manifests` | JSON opcional; default false | extra_vars si se declara | Disponible en EE | Pasa a estrategia | Evalúa el flag | Paso 6: true ejecuta k8s_ops.render_manifests; false lo omite |
+| `strategy_deploy_k8s_cluster` | — | — | Inventario: ocp-dev | host_vars | Alternativa cuando falta cluster | Paso 8: k8s_ops.connect → k8s_ops_cluster |
+| `strategy_deploy_k8s_environment` | — | — | Inventario: dev | host_vars | Selecciona values-dev.yaml y deploy_record_environment | Pasos 6 y 3/15: render_manifests y deploy_record |
+| `strategy_deploy_k8s_flavor / strategy_deploy_k8s_auth` | — | — | Inventario: openshift / token | group_vars | Pasa los valores | Paso 8: k8s_ops_flavor / k8s_ops_auth |
+| `AppID / certificado y clave de cliente` | — | Credencial AAP | AAP inyecta AppID y, si aplica, certificado y clave de cliente sin valores en el JSON | Disponibles en el EE | Autenticación ante CyberArk | Paso 2: entrada de secrets_ops.read |
+| `secrets_ops_warn_before_days` | — | — | Default de estrategia | Disponible al rol | 7 días por defecto | Paso 2: umbral de WARN_SECRET_EXPIRING; aviso a deploy_record paso 3 |
+| `deploy_secrets.nexus_repo.username / deploy_secrets.nexus_repo.password` | — | — | CyberArk resuelve en memoria | La estrategia recibe el fact | Salida de secrets_ops.read paso 2 | Paso 4: file_ops.download_auth → file_ops_url_username / file_ops_url_password |
+| `ERR_SECRET_MISSING / ERR_SECRET_EXPIRED / WARN_SECRET_EXPIRING / expiry_unknown` | — | — | Diagnóstico sin valores secretos | — | Salida de secrets_ops.read paso 2 | Errores detienen; expiry_unknown indica vencimiento desconocido; WARN_SECRET_EXPIRING se registra en deploy_record paso 3 |
+| `Preflight: target / app_name / namespace / artifact_url / artifact_sha256 / k8s_manifest_kinds` | Obligatorios | extra_vars | JSON disponible | target selecciona hosts | Paso 1 valida los seis | Salida: continúa o falla indicando el parámetro |
+| `secrets_ops_backend_options.cyberark.ccp_url / artifact_url / strategy_deploy_k8s_api_url` | artifact_url | extra_vars e inventario | Opciones de CyberArk e inventario | Disponibles a estrategia | Paso 1 comprueba bóveda y repositorio :443 y API :6443, o puerto explícito | Salida: continúa o falla indicando host:puerto |
+| `secrets_ops_backend_options.cyberark: app_id / validate_certs / timeout / client_cert / client_key / reason` | — | Credencial AAP | AppID y certificado/clave si aplica; opciones del backend | Disponibles a estrategia | Opciones de lectura CyberArk; certificado y reason opcionales | Paso 2: secrets_ops.read |
+| `https_proxy / no_proxy / SSL_CERT_FILE` | — | Configuración EE | Entorno y CA corporativa | Disponibles al proceso | Conectividad y confianza TLS | Pasos 1, 2, 4 y 8 según corresponda |
+| `k8s_ops_chart_ref / k8s_ops_values_files / k8s_ops_release_values` | — | — | Helm v3 en EE | — | Chart charts/k8s-app/; values.yaml y values-<env>.yaml; release_values default {} | Paso 6: k8s_ops.render_manifests |
+| `k8s_ops_release_name / k8s_ops_release_namespace / k8s_ops_render_dir / k8s_ops_render_checksums` | app_name / namespace | extra_vars | Disponibles al rol | Pasa a estrategia | Nombre desde app_name; namespace desde namespace; salida renderizado/ | Paso 6: render_manifests; checksums de salida; paso 7 classify |
+| `k8s_ops_reject_jinja` | — | — | — | — | true | Paso 7: k8s_ops.classify rechaza marcadores |
+| `k8s_app_anterior` | — | — | — | — | Salida de k8s_ops.info paso 10 | Paso 14: rollback → k8s_ops_container / k8s_ops_previous_image |
+| `k8s_ops_force_conflicts` | — | — | — | — | true al revertir | Paso 14: k8s_ops.apply para reversión |
+| `deploy_record_ship_url / deploy_record_log_max_bytes / deploy_record_log_keep` | — | — | Configuración de estrategia | Disponible al rol | Envío opcional y rotación por tamaño | Paso 15: deploy_record.finish |
+| `strategy_deploy_k8s_result` | — | — | — | Salida publicada | Resultado de la estrategia | Paso 15: salida de la estrategia |
 
 Las rutas `deploy_record_facts_dir` y `deploy_record_log_dir` se detallan en [Qué escribe deploy_record](#deploy-record-archivos): la primera es el directorio estándar de custom facts de Ansible; la segunda es nuestra y se puede cambiar.
 
 ### El playbook que recibe esas variables
 
-`target` no entra a la estrategia: lo usa el playbook para elegir el clúster del inventario. El resto llega al rol con los mismos nombres, directamente desde las extra_vars: el playbook mínimo no declara `vars`. Las extra_vars son globales y pisan group_vars, host_vars y los valores del rol.
+`target` selecciona el host del inventario en el playbook y el preflight lo valida en el paso 1. El resto llega al rol con los mismos nombres, directamente desde las extra_vars: el playbook mínimo no declara `vars`. Las extra_vars son globales y pisan group_vars, host_vars y los valores del rol.
 
 ### deploy_k8s.yml
 
@@ -261,10 +280,13 @@ ansible_connection: local
 strategy_deploy_k8s_cluster: ocp-dev
 strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443
 strategy_deploy_k8s_environment: dev
-strategy_deploy_k8s_secrets: [token]
+strategy_deploy_k8s_secrets: [ocp_token, nexus_repo]
 strategy_deploy_k8s_secrets_map:
-  token:
-    path: apps/ocp-dev-pagos/serviceaccount#token
+  ocp_token:
+    path: Safe=OCP-DEV;Object=sa-deploy-pagos
+  nexus_repo:
+    path: Safe=ARTIFACTS;Object=nexus-ro-ms-pagos
+    fields: [username, password]
 
 # inventories/dev/group_vars/k8s_api.yml
 ansible_connection: local
@@ -283,7 +305,7 @@ El paso 6 es `k8s_ops.render_manifests` (opcional): se ejecuta solo con `strateg
 
 ```mermaid
 flowchart LR
- A["Job Template"] --> B["playbook"] --> C["secrets, preflight y deploy_record.start"] --> D["descargar y extraer"] --> E["6. k8s_ops.render_manifests (opcional)"] --> F["clasificar y validar"] --> G["conectar y dry-run"] --> H["aplicar"] --> I["verificar rollout"] --> J["always: limpieza y deploy_record.finish"]
+ A["Job Template"] --> B["playbook"] --> C["preflight, secrets y deploy_record.start"] --> D["descargar y extraer"] --> E["6. k8s_ops.render_manifests (opcional)"] --> F["clasificar y validar"] --> G["conectar y dry-run"] --> H["aplicar"] --> I["verificar rollout"] --> J["always: limpieza y deploy_record.finish"]
  D & E & F & G & H & I -->|"si falla"| K["rescue: restaurar cuando corresponda"] --> J
 ```
 
@@ -295,7 +317,7 @@ strategy_deploy_k8s: flujo con block, rescue y always
 
 ```mermaid
 flowchart TD
- A["1. secrets_ops.read: credenciales"] --> B["2. preflight: conectividad"] --> C["3. deploy_record.start"] --> D["4. file_ops.download / download_auth: descarga y SHA-256"] --> E["5. archive_ops.extract: extraido/"] --> F{"¿strategy_deploy_k8s_render_manifests?"}
+ A["1. preflight: parámetros y conectividad"] --> B["2. secrets_ops.read: credenciales y validación"] --> C["3. deploy_record.start"] --> D["4. file_ops.download / download_auth: descarga y SHA-256"] --> E["5. archive_ops.extract: extraido/"] --> F{"¿strategy_deploy_k8s_render_manifests?"}
  F -->|"true"| G["6. k8s_ops.render_manifests (opcional): renderizado/"] --> H["7. k8s_ops.classify: valida antes de conectar"]
  F -->|"false: omitir"| H
  H --> I["8. k8s_ops.connect: token, conexión y permisos"] --> J["9. dry-run server-side"] --> K["10. k8s_ops.info: guarda estado"] --> L["11. k8s_ops.apply"] --> M{"¿ConfigMap sin workload y flag true?"}
@@ -310,8 +332,8 @@ flowchart TD
 
 | Paso | Tarea | Qué hace | Si falla |
 | --- | --- | --- | --- |
-| 1 | `secrets_ops.read` | Obtiene el token y, si hace falta, la credencial del repositorio. | Detiene la ejecución; no se aplicó nada y no hay que revertir. |
-| 2 | preflight de conectividad | Verifica conectividad desde el Execution Environment al repositorio de artefactos (host:443) y a la API del clúster (host:6443). Consulta [Preflight de conectividad](#preflight-conectividad). | Detiene la ejecución. |
+| 1 | Preflight | Valida los parámetros obligatorios del JSON y comprueba con timeouts cortos la conectividad desde el Execution Environment a la bóveda y al repositorio (host:443) y a la API (host:6443). Consulta [Preflight de conectividad](#preflight-conectividad). | Falla rápido indicando el parámetro o host:puerto, sin tocar la bóveda ni cargar credenciales. |
+| 2 | `secrets_ops.read` | Lee en bloque todas las credenciales declaradas y valida faltantes y vencimiento. | Falla rápido antes de descargar o tocar el destino. |
 | 3 | `deploy_record.start` | Abre el registro y lee la versión anterior del fact local. | Detiene la ejecución; no se aplicó nada y no hay que revertir. |
 | 4 | `file_ops.download` / `file_ops.download_auth` | Descarga el tar.gz con `download` o, si el repositorio exige autenticación, con `download_auth`; verifica SHA-256. Consulta [Descarga de artefactos](#descarga-artefactos). | Pasa a rescue. |
 | 5 | `archive_ops.extract` | Extrae el tar.gz en `extraido/`. | Pasa a rescue. |
@@ -412,49 +434,57 @@ Descarga el paquete desde `artifact_url` con el rol atómico `file_ops`. La entr
     file_ops_url: "{{ artifact_url }}"
     file_ops_checksum: "sha256:{{ artifact_sha256 }}"
     file_ops_dest: "{{ __strategy_deploy_k8s_dir }}/paquete.tar.gz"
-    file_ops_url_username: "{{ file_ops_repo_username }}"
-    file_ops_url_password: "{{ file_ops_repo_password }}"
+    file_ops_url_username: "{{ deploy_secrets.nexus_repo.username }}"
+    file_ops_url_password: "{{ deploy_secrets.nexus_repo.password }}"
   no_log: true
 ```
 
-En `download_auth`, la credencial llega desde AAP como variable de entorno o archivo montado en el Execution Environment; nunca va en el JSON ni en el repositorio. Toda tarea que recibe la credencial lleva `no_log: true`. Si el SHA-256 no coincide, el job falla antes de extraer el paquete.
+En `download_auth`, la credencial llega desde `deploy_secrets.nexus_repo`; nunca va en el JSON ni en el repositorio. Toda tarea que recibe la credencial lleva `no_log: true`. Si el SHA-256 no coincide, el job falla antes de extraer el paquete.
 
 En entornos empresariales con Nexus o JFrog, el acceso anónimo suele estar deshabilitado; por eso el golden path usa `download_auth`.
 
 <a id="conectividad"></a>
 ## Conectividad desde el Execution Environment
 
-El playbook corre con conexión local dentro del contenedor del Execution Environment, ya sea en un nodo de ejecución de AAP o en un pod de un container group. Todo el tráfico saliente sale desde ese contenedor: la descarga hacia el repositorio de artefactos por el puerto 443 y las operaciones hacia la API del clúster por el puerto 6443.
+El playbook corre con conexión local dentro del contenedor del Execution Environment, ya sea en un nodo de ejecución de AAP o en un pod de un container group. Todo el tráfico saliente sale desde ese contenedor: la lectura hacia la bóveda CyberArk y la descarga hacia el repositorio de artefactos por el puerto 443 y las operaciones hacia la API del clúster por el puerto 6443.
 
 <a id="preflight-conectividad"></a>
 ### Preflight de conectividad
 
-Ejecuta el preflight de conectividad al inicio de `strategy_deploy_k8s`, antes de descargar el artefacto. Prueba con un timeout corto que el contenedor del Execution Environment alcanza el repositorio de artefactos (`host:443`) y la API del clúster (`host:6443`). Si un destino no responde, falla de inmediato e informa exactamente qué `host:puerto` no respondió.
+Ejecuta el preflight como paso 1 de `strategy_deploy_k8s`, antes de tocar la bóveda o cargar credenciales en memoria. Valida los parámetros obligatorios del JSON y comprueba con timeout corto la bóveda CyberArk y el repositorio (`host:443`) y la API del clúster (`host:6443`). Si falta un parámetro o un destino no responde, falla rápido e identifica el parámetro o `host:puerto`.
 
 ```yaml
-- name: Strategy_deploy_k8s | Preflight de conectividad
+- name: Validar cada parámetro obligatorio del JSON
+  ansible.builtin.assert:
+    that:
+      - lookup('ansible.builtin.vars', item, default=none) is not none
+      - lookup('ansible.builtin.vars', item, default='') | length > 0
+    fail_msg: "Falta el parámetro obligatorio: {{ item }}"
+  loop: [target, app_name, namespace, artifact_url, artifact_sha256, k8s_manifest_kinds]
+
+- name: Comprobar conectividad desde el Execution Environment
   ansible.builtin.wait_for:
-    host: "{{ __strategy_deploy_k8s_endpoint.host }}"
-    port: "{{ __strategy_deploy_k8s_endpoint.port }}"
+    host: "{{ item.host }}"
+    port: "{{ item.port }}"
     timeout: 5
     state: started
+  register: __strategy_deploy_k8s_preflight
+  failed_when: false
   loop:
+    - {host: "{{ secrets_ops_backend_options.cyberark.ccp_url | urlsplit('hostname') }}", port: "{{ secrets_ops_backend_options.cyberark.ccp_url | urlsplit('port') | default(443, true) }}"}
     - {host: "{{ artifact_url | urlsplit('hostname') }}", port: "{{ artifact_url | urlsplit('port') | default(443, true) }}"}
     - {host: "{{ strategy_deploy_k8s_api_url | urlsplit('hostname') }}", port: "{{ strategy_deploy_k8s_api_url | urlsplit('port') | default(6443, true) }}"}
   loop_control:
-    loop_var: __strategy_deploy_k8s_endpoint
-    label: "{{ __strategy_deploy_k8s_endpoint.host }}:{{ __strategy_deploy_k8s_endpoint.port }}"
-  register: __strategy_deploy_k8s_preflight
-  failed_when: false
+    label: "{{ item.host }}:{{ item.port }}"
 
 - name: Strategy_deploy_k8s | Fallar si un destino no responde
   ansible.builtin.assert:
-    that: __strategy_deploy_k8s_preflight.results | selectattr('failed') | list | length == 0
-    fail_msg: >-
-      Sin conectividad desde el Execution Environment hacia:
-      {{ __strategy_deploy_k8s_preflight.results | selectattr('failed')
-         | map(attribute='__strategy_deploy_k8s_endpoint')
-         | map(attribute='host') | join(', ') }}.
+    that:
+      - item.msg is not defined
+    fail_msg: "Sin conectividad: {{ item.item.host }}:{{ item.item.port }}"
+  loop: "{{ __strategy_deploy_k8s_preflight.results }}"
+  loop_control:
+    label: "{{ item.item.host }}:{{ item.item.port }}"
 ```
 
 <a id="checklist-conectividad"></a>
@@ -464,6 +494,7 @@ Completa este checklist antes de desplegar en redes segmentadas. Ejecuta cada pr
 
 | Prerrequisito | Prueba | Sí / No | Si falla, solicita |
 | --- | --- | --- | --- |
+| La bóveda CyberArk resuelve y acepta conexiones desde el Execution Environment en `host:443`. | `getent hosts <host_boveda>` y `curl -sv --connect-timeout 5 https://<host_boveda>:443/` | ☐ Sí ☐ No | Al equipo de redes, DNS y CyberArk, resolución y acceso al host de la bóveda. |
 | El DNS resuelve el host del repositorio de artefactos (Nexus, JFrog o URL) y el host de la API del clúster. | `getent hosts <host_repositorio>` y `getent hosts <host_api>` | ☐ Sí ☐ No | Al equipo de redes o DNS, la resolución de ambos hosts desde la red de los nodos de ejecución. |
 | El firewall, la NetworkPolicy de salida y el proxy corporativo permiten tráfico al puerto 443 del repositorio y al puerto 6443 de la API. Revisa `https_proxy` y `no_proxy` en el Job Template y en el Execution Environment. | `curl -sv --connect-timeout 5 https://<host_repositorio>:443/` y `curl -sv --connect-timeout 5 https://<host_api>:6443/version` | ☐ Sí ☐ No | Al equipo de redes, la apertura de salida hacia `<host_repositorio>:443` y `<host_api>:6443`, y la inclusión de ambos hosts en `no_proxy` si el proxy no debe interceptarlos. |
 | La CA del repositorio de artefactos y la CA de la API del clúster están instaladas en la imagen del Execution Environment. Nunca desactives `validate_certs`. | `curl -sS -o /dev/null -w '%{http_code}\n' https://<host_repositorio>:443/` y `openssl s_client -connect <host_api>:6443 -verify_hostname <host_api> </dev/null \| grep 'Verify return code'` | ☐ Sí ☐ No | Al equipo de plataforma, la instalación de ambas CA en la imagen del Execution Environment. |
@@ -649,7 +680,7 @@ podman run --rm <imagen_ee> ansible-doc kubernetes.core.helm_template
 ## Comprobación del token
 
 * `secrets_ops.read` obtiene el token fresco en cada corrida, sin caché. Concede a `strategy_deploy_k8s` solo acceso de lectura: nunca rota ni escribe secretos en el gestor.
-* Si `k8s_ops.connect` devuelve 401 Unauthorized, ejecuta `secrets_ops.read` una sola vez más y reintenta la conexión. Si vuelve a recibir 401, falla rápido e indica que la credencial está vencida o revocada en la bóveda.
+* Si `k8s_ops.connect` recibe 401 o 403, realiza una única lectura fresca y reintenta la conexión. Si el destino sigue rechazando, falla con `ERR_AUTH_REJECTED` e identifica la clave lógica para verificar su rotación en la bóveda.
 * Delega la rotación al gestor de secretos (CyberArk CPM o tokens efímeros) o a un Job Template separado de mantenimiento de credenciales.
 
 ## Recuperación ante fallos
@@ -668,6 +699,38 @@ podman run --rm <imagen_ee> ansible-doc kubernetes.core.helm_template
 ## Gestión de secretos con CyberArk
 
 Estado: el adaptador CyberArk requiere implementación y validación antes de su uso.
+
+<a id="lectura-varias-credenciales"></a>
+### Lectura de varias credenciales en una sola llamada
+
+Cuando una estrategia de K8s, servidores, bases de datos o APIs requiere credenciales en más de un paso, declara todas en `strategy_deploy_k8s_secrets` y su mapa `strategy_deploy_k8s_secrets_map`. Resuélvelas en una única llamada a `secrets_ops.read` en el paso 2, con `no_log: true`, que deja un único fact en memoria `deploy_secrets`. Cada paso posterior consume solo su clave; no vuelve a llamar a la bóveda, salvo el reintento único de lectura fresca ante rechazo de autenticación. Si una credencial falta, carece de permiso o venció, el job falla en el paso 2 antes de descargar o tocar el destino.
+
+El adaptador hace batch en una sola llamada HTTP si el backend lo soporta, por ejemplo CyberArk Conjur; con CyberArk CCP resuelve cada objeto en un bucle encapsulado en la misma tarea `secrets_ops.read`. Nunca dupliques tareas en la estrategia.
+
+```yaml
+strategy_deploy_k8s_secrets_backend: cyberark
+strategy_deploy_k8s_secrets: [ocp_token, nexus_repo]
+strategy_deploy_k8s_secrets_map:
+  ocp_token:
+    path: "Safe=OCP-DEV;Object=sa-deploy-pagos"
+  nexus_repo:
+    path: "Safe=ARTIFACTS;Object=nexus-ro-ms-pagos"
+    fields: [username, password]
+```
+
+En el paso 4, `file_ops.download_auth` consume `deploy_secrets.nexus_repo.username` y `deploy_secrets.nexus_repo.password`; en el paso 8, `k8s_ops.connect` consume `deploy_secrets.ocp_token`. El patrón escala a N secretos, por ejemplo credenciales de varias bases de datos, APIs o SSH en otras estrategias.
+
+<a id="validacion-credenciales"></a>
+### Validación fail-fast de credenciales y códigos de diagnóstico
+
+Inmediatamente después de la lectura en el paso 2, inspecciona los secretos localmente en memoria sin registrar sus valores. Para el vencimiento toma la primera fuente disponible: claim `exp` de un JWT; `notAfter` de un certificado X.509; o atributo `expires_at` expuesto por el gestor. Un secreto opaco sin fecha, como usuario y contraseña o una API key sin `expires_at`, tiene estado `expiry_unknown`. Ante 401 o 403 de `file_ops.download_auth` o `k8s_ops.connect`, efectúa una única lectura fresca y reintenta una vez; si el destino sigue rechazando, informa `ERR_AUTH_REJECTED` con la clave lógica para verificar su rotación en la bóveda.
+
+| Código | Cuándo | Paso | Acción | Mensaje de ejemplo (sin valores secretos) |
+| --- | --- | --- | --- | --- |
+| `ERR_SECRET_MISSING` | Falta, está vacío o no hay permiso en la bóveda. | 2 | Aborta con clave lógica y path. | `ERR_SECRET_MISSING: ocp_token, Safe=OCP-DEV;Object=sa-deploy-pagos` |
+| `ERR_SECRET_EXPIRED` | Vencimiento menor o igual a ahora. | 2 | Aborta con clave y fecha; solicita rotación en la bóveda, distinguiendo el fallo de credencial del artefacto o playbook. | `ERR_SECRET_EXPIRED: ocp_token venció 2026-01-01T00:00:00Z; requiere rotación en la bóveda` |
+| `WARN_SECRET_EXPIRING` | Vence dentro de `secrets_ops_warn_before_days` (default 7 días). | 2 | Emite warning y conserva el aviso para registrarlo en `deploy_record` al abrirlo en el paso 3; no bloquea. | `WARN_SECRET_EXPIRING: ocp_token vence 2026-01-08T00:00:00Z` |
+| `ERR_AUTH_REJECTED` | El destino responde 401 o 403 después de una lectura fresca y un reintento. | 4 u 8 | Aborta e identifica la clave rechazada para verificar su rotación. | `ERR_AUTH_REJECTED: nexus_repo rechazado por el repositorio` |
 
 ### 1 Idea en una frase
 
@@ -712,20 +775,14 @@ Se usa **una cuenta de CyberArk por cada clave**: una cuenta guarda un solo secr
 * Ninguna opción lleva valores secretos. La CA corporativa se instala en el almacén de confianza del control node o se usa `SSL_CERT_FILE` del entorno (los módulos no tienen `ca_path`).
 * No hay reintentos dentro del adaptador. Un gestor caído pasa al respaldo en lectura; en escritura falla (no hay cadena de respaldo).
 
-### 3 Formato del mapa: `Safe[/Folder]#Object`
+### 3 Formato del mapa: `Safe=...;Folder=...;Object=...`
 
-Cada entrada de `secrets_map` tiene `path` y, si hace falta, `backends.cyberark`. Para CyberArk la ubicación es `Safe[/Folder]#Object`. `Folder` es opcional y por defecto es `Root`.
+Cada entrada de `secrets_map` tiene `path` y, si hace falta, `backends.cyberark`. Usa la consulta CCP `Safe=...;Folder=...;Object=...`; `Folder` es opcional y por defecto es `Root`. Safe, Folder y Object deben ser valores no vacíos, sin espacios ni `;`, `+`, `&` o `%`.
 
 ```text
-# EJEMPLOS de ubicación (ficticios)
-SAFE-EJEMPLO#ocp-deploy-token            # Safe = SAFE-EJEMPLO, Folder = Root, Object = ocp-deploy-token
-SAFE-EJEMPLO/Root#ocp-deploy-token       # igual, con la carpeta escrita
-SAFE-EJEMPLO/Carpeta/Sub#ocp-deploy-token # carpetas anidadas
+Safe=OCP-DEV;Object=sa-deploy-pagos
+Safe=ARTIFACTS;Folder=Root;Object=nexus-ro-ms-pagos
 ```
-
-* `Object` = lo que va después de `#`. Si la ruta no tiene `/`: `Safe` = la ruta y `Folder` = `Root`. Si tiene `/`: el primer segmento es el Safe y el resto la carpeta.
-* Safe, Folder y Object solo pueden usar los caracteres del patrón: sin espacios, `;`, `+`, `&` ni `%`.
-* `Safe` o `Folder` vacíos (por ejemplo `APP/` o `/X`) son inválidos.
 
 ### 4 Qué pasa con los errores (resumen del diseño)
 
