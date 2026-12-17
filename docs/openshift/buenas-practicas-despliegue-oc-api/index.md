@@ -542,7 +542,7 @@ oc rollout history deployment/ms-pagos -n pagos-dev
 oc rollout undo deployment/ms-pagos -n pagos-dev --to-revision=2
 oc rollout status deployment/ms-pagos -n pagos-dev --timeout=5m
 curl --cacert ca.crt -H 'Authorization: Bearer <TOKEN>' 'https://api.ocp-dev.example.com:6443/apis/apps/v1/namespaces/pagos-dev/deployments/ms-pagos'
-curl --cacert ca.crt -H 'Authorization: Bearer <TOKEN>' 'https://api.ocp-dev.example.com:6443/apis/apps/v1/namespaces/pagos-dev/replicasets?labelSelector=app%3Dms-pagos'
+curl --cacert ca.crt -H 'Authorization: Bearer <TOKEN>' 'https://api.ocp-dev.example.com:6443/apis/apps/v1/namespaces/pagos-dev/replicasets?labelSelector=app.kubernetes.io%2Fname%3Dms-pagos'
 curl --cacert ca.crt -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: application/apply-patch+yaml' -X PATCH 'https://api.ocp-dev.example.com:6443/apis/apps/v1/namespaces/pagos-dev/deployments/ms-pagos?fieldManager=entrega-pagos' --data-binary @deployment-anterior.yaml
 ```
 
