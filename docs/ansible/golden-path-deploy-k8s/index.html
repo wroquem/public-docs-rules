@@ -185,6 +185,28 @@
 </svg>
 </div>
 <figcaption>Capas: del rol atómico al Job Template</figcaption></figure></section>
+<section id="api-vs-oc"><h2>Aplicación por API</h2>
+<h3>Por qué el módulo por API y no oc</h3>
+<p>Dentro de Ansible, aplica con <code>kubernetes.core.k8s</code> y usa <code>redhat.openshift</code> para Route y autenticación; nunca ejecutes <code>oc</code> con <code>command</code> o <code>shell</code>.</p>
+<ul>
+<li>Obtén idempotencia: <code>changed</code> indica <code>true</code> o <code>false</code>.</li>
+<li>Usa check mode y diff con <code>--check --diff</code>.</li>
+<li>Aprovecha los datos de retorno estructurados en JSON que <code>k8s_ops.info</code> y el <code>rescue</code> usan para guardar el estado y revertir.</li>
+<li>Espera con <code>wait</code> y <code>wait_condition</code> de forma nativa.</li>
+<li>Pasa las credenciales como parámetros del módulo con <code>no_log</code>, nunca en una línea de comando.</li>
+<li>Evita depender de que la versión del binario <code>oc</code> coincida con la del clúster.</li>
+<li>Cumple la regla de ansible-lint que marca <code>command</code> y <code>shell</code> cuando existe un módulo; usa la colección recomendada para AAP.</li>
+</ul>
+<p>Usa <code>oc</code> para diagnóstico, <code>oc diff</code>, <code>oc rollout status</code> y scripts de CI sin Ansible. Es el mismo manifiesto; solo cambia el cliente. Consulta <a href="../../openshift/buenas-practicas-despliegue-oc-api/index.html#manifiestos">Qué manifiesto aplicar</a>.</p>
+<h3>Cómo llega la ejecución a la API</h3>
+<p>La herramienta de release llama a la API de AAP y lanza el Job Template. El Job Template inicia un contenedor desde la imagen del Execution Environment, donde <code>ansible-playbook</code> corre con conexión local. <code>k8s_ops.apply</code> usa <code>kubernetes.core.k8s</code> y la librería Python <code>kubernetes</code> de la imagen para llegar con el token a la API de OpenShift por HTTPS en el puerto 6443. <code>oc</code> nunca se ejecuta en este flujo; la imagen puede traerlo solo para diagnóstico. Consulta la <a href="#capas">cadena de ejecución del golden path</a>.</p>
+<p>Asegura estos requisitos:</p>
+<ul>
+<li>Red desde el nodo de ejecución de AAP hasta la API del clúster.</li>
+<li>Confianza en la CA del clúster.</li>
+<li>Token de una ServiceAccount con mínimo privilegio, solo en el namespace de destino.</li>
+</ul>
+</section>
 <h2>Inventario y prerrequisitos</h2><p>Prepara un execution environment con Ansible, oc y las colecciones necesarias, acceso HTTPS con CA confiable y credenciales de mínimo privilegio. En el inventario, cada alias de destino representa el acceso a una API y namespace; usa conexión local, no SSH a los nodos. Conserva solo referencias a credenciales. La <a href="inventario-plantilla.xlsx">plantilla de inventario</a> incluye hojas de servidores y destinos Kubernetes; verifica el proceso de generación antes de usarla.</p><section id="json"><h2>El JSON del Job Template</h2>
 <p class="lead">La herramienta de release llama a <code>POST /api/v2/job_templates/&lt;id&gt;/launch/</code> y envía este JSON como <code>extra_vars</code>. Son las mismas variables, con los mismos nombres, que recibe el playbook y que se le pasan a <code>strategy_deploy_k8s</code>.</p>
 <h3>Atributos</h3>

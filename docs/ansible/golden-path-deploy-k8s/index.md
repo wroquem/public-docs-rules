@@ -42,6 +42,33 @@ flowchart TD
   F --> K["k8s_ops: connect, classify, info, apply,<br/>rollout_restart, rollout_status, rollback<br/>Opera el clúster por API"]
 ```
 
+<a id="api-vs-oc"></a>
+## Aplicación por API
+
+### Por qué el módulo por API y no oc
+
+Dentro de Ansible, aplica con `kubernetes.core.k8s` y usa `redhat.openshift` para Route y autenticación; nunca ejecutes `oc` con `command` o `shell`.
+
+- Obtén idempotencia: `changed` indica `true` o `false`.
+- Usa check mode y diff con `--check --diff`.
+- Aprovecha los datos de retorno estructurados en JSON que `k8s_ops.info` y el `rescue` usan para guardar el estado y revertir.
+- Espera con `wait` y `wait_condition` de forma nativa.
+- Pasa las credenciales como parámetros del módulo con `no_log`, nunca en una línea de comando.
+- Evita depender de que la versión del binario `oc` coincida con la del clúster.
+- Cumple la regla de ansible-lint que marca `command` y `shell` cuando existe un módulo; usa la colección recomendada para AAP.
+
+Usa `oc` para diagnóstico, `oc diff`, `oc rollout status` y scripts de CI sin Ansible. Es el mismo manifiesto; solo cambia el cliente. Consulta [Qué manifiesto aplicar](../../openshift/buenas-practicas-despliegue-oc-api/index.md#manifiestos).
+
+### Cómo llega la ejecución a la API
+
+La herramienta de release llama a la API de AAP y lanza el Job Template. El Job Template inicia un contenedor desde la imagen del Execution Environment, donde `ansible-playbook` corre con conexión local. `k8s_ops.apply` usa `kubernetes.core.k8s` y la librería Python `kubernetes` de la imagen para llegar con el token a la API de OpenShift por HTTPS en el puerto 6443. `oc` nunca se ejecuta en este flujo; la imagen puede traerlo solo para diagnóstico. Consulta la [cadena de ejecución del golden path](#capas).
+
+Asegura estos requisitos:
+
+- Red desde el nodo de ejecución de AAP hasta la API del clúster.
+- Confianza en la CA del clúster.
+- Token de una ServiceAccount con mínimo privilegio, solo en el namespace de destino.
+
 ## Inventario y prerrequisitos
 
 Prepara un execution environment con Ansible, oc y las colecciones necesarias, acceso HTTPS con CA confiable y credenciales de mínimo privilegio. En el inventario, cada alias de destino representa el acceso a una API y namespace; usa conexión local, no SSH a los nodos. Conserva solo referencias a credenciales. La [plantilla de inventario](inventario-plantilla.xlsx) incluye hojas de servidores y destinos Kubernetes; verifica el proceso de generación antes de usarla.
