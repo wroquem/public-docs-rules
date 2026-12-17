@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+
+<html lang="es-PE"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1" name="viewport">
+<title>Golden path de despliegue con Ansible</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1f2430;--mut:#505966;--line:#c9ced8;--acc:#244f99;--warn:#805800;--warnbg:#fff7e0;--code:#f2f4f7;--alt:#eef3fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header.top{background:var(--card);border-bottom:1px solid var(--line);padding:28px 20px 18px}.wrap{max-width:1120px;margin:0 auto;padding:0 20px}main.wrap{padding-bottom:60px}h1{font-size:28px}h2{font-size:23px;margin-top:46px;border-bottom:2px solid var(--acc)}h3{font-size:18px;margin-top:28px}h4{font-size:16px}a{color:var(--acc)}nav.toc,.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:14px 0}.note{background:var(--warnbg);border-left:4px solid var(--warn);padding:10px 14px}.info{background:var(--alt);border-left:4px solid var(--acc);padding:10px 14px}table{border-collapse:collapse;width:100%;background:var(--card);margin:12px 0}th,td{border:1px solid var(--line);padding:7px;text-align:left;vertical-align:top}th{background:#eef1f6}caption{text-align:left;font-weight:bold;padding:8px}code{background:var(--code);font-family:monospace}pre{background:#1f2430;color:#fff;padding:14px;overflow:auto}pre code{background:none;color:inherit}.wide,figure{overflow:auto}figure svg{display:block;min-width:760px;width:100%;height:auto}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.badge{display:inline-block;padding:3px 7px}footer{color:var(--mut);text-align:center}a:focus-visible,[tabindex]:focus-visible{outline:3px solid #111;outline-offset:2px}
+</style></head><body><header class="top"><div class="wrap"><h1>Golden path de despliegue con Ansible</h1>
+<p>Del rol atómico al Job Template: cómo se arman las capas, cómo viaja cada variable desde el JSON y cómo <code>strategy_deploy_k8s</code> cubre los tres escenarios con una sola estrategia. </p>
+</div></header><main class="wrap"><nav aria-label="Documentos relacionados"><a href="../../../index.html">Inicio</a> · <a href="../../openshift/buenas-practicas-despliegue-oc-api/index.html">OpenShift y API</a> · <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">Objetos YAML</a> · <a href="../../ansible/golden-path-deploy-k8s/index.html">Golden path Ansible</a> · <a href="index.md">Versión Markdown</a></nav><div class="note">Estado y límites. Usa esta guía como diseño de referencia. El flujo, Job Template, adaptador y backend de secretos requieren implementación y comprobación en el destino; los ejemplos no se han probado en un clúster real.</div>
+
+<h2>Qué es el golden path</h2><p>Usa este camino repetible para desplegar manifiestos: la herramienta de release o AAP lanza el playbook, que ejecuta <code>strategy_deploy_k8s</code>. La estrategia coordina el adaptador OpenShift de <code>k8s_ops</code> para conectar con la API, clasificar y aplicar objetos, verificar el rollout y recuperar ante fallos. También encadena <code>secrets_ops</code>, <code>file_ops</code>, <code>template_ops</code>, <code>k8s_ops</code> y <code>deploy_record</code> para gestionar secretos, artefactos, plantillas, operaciones y registro.</p><section id="capas"><h2>Las capas, de abajo hacia arriba</h2>
+<figure tabindex="0"><svg role="img" viewbox="0 0 1000 155" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Cadena de ejecución del golden path</title><rect fill="#eef3fb" height="155" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">Job Template → playbook deploy_k8s.yml → strategy_deploy_k8s</text><text fill="#1f2430" font-size="18" x="24" y="80">Estrategia → adaptador OpenShift → roles atómicos → API del clúster</text><text fill="#1f2430" font-size="18" x="24" y="115">Las variables viajan desde extra_vars e inventario a la estrategia y a cada operación.</text></svg><figcaption>Cadena de ejecución del golden path</figcaption></figure><p class="lead">Seis capas. Los roles atómicos hacen una sola cosa; la estrategia los encadena; el playbook solo llama a la estrategia; el Execution Environment trae las herramientas (no las variables); el Job Template junta todo y recibe el JSON; la herramienta de release lo lanza por la API de AAP.</p>
+<figure aria-label="Capas: del rol atómico al Job Template" class="viewer" data-h="1813" data-w="1640" id="v-capas" tabindex="0">
+<div class="vbar"><span class="vtitle">Capas: del rol atómico al Job Template</span>
+</div>
+<div class="vstage"><svg role="img" viewbox="0 0 1640 1813" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Capas: del rol atómico al Job Template</title>
+<defs>
+<filter height="124%" id="diag0-shadow" width="116%" x="-8%" y="-8%"><fedropshadow dx="0" dy="2" flood-color="#1A1814" flood-opacity="0.08" stddeviation="3.5"></fedropshadow></filter>
+<filter height="120%" id="diag0-shadowSoft" width="112%" x="-6%" y="-6%"><fedropshadow dx="0" dy="1" flood-color="#1A1814" flood-opacity="0.06" stddeviation="2"></fedropshadow></filter>
+</defs>
+<rect fill="#F3F0E8" height="100%" width="100%"></rect>
+<rect fill="#2563EB" height="26.0" rx="5" ry="5" width="26.0" x="56.0" y="38.0"></rect>
+<rect fill="#0F766E" height="26.0" opacity="0.95" rx="5" ry="5" width="26.0" x="66.9" y="48.9"></rect>
+<rect fill="none" height="26.0" rx="5" ry="5" stroke="#F3F0E8" stroke-width="1.5" width="26.0" x="66.9" y="48.9"></rect>
+<text fill="#6B645C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.14em" text-anchor="start" x="96.0" y="56.0">VISTA POR CAPAS</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="40" font-weight="700" text-anchor="start" x="56.0" y="102.0">Del rol atómico al Job Template</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" x="56.0" y="134.0">Se construye de abajo hacia arriba y se ejecuta de arriba hacia abajo. Cada capa solo conoce a la de abajo.</text>
+<rect fill="#F1F5F9" filter="url(#diag0-shadowSoft)" height="137.0" rx="18" ry="18" stroke="#CBD5E1" stroke-width="1.4" width="1400.0" x="120.0" y="160.0"></rect>
+<circle cx="164.0" cy="200.0" fill="#475569" r="24"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="26" font-weight="700" text-anchor="middle" x="164.0" y="209.0">6</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" x="208.0" y="200.0">Herramienta de release / API de AAP</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="208.0" y="226.0">Quien lanza el despliegue. Llama a la API de AAP y le envía un JSON con los atributos del cambio.</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="249.7" x="208.0" y="249.0"></rect>
+<text fill="#475569" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="218.0" y="266.6">POST …/job_templates/&lt;id&gt;/launch/</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="142.6" x="467.7" y="249.0"></rect>
+<text fill="#475569" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="477.7" y="266.6">JSON de extra_vars</text>
+<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="860.0" x2="860.0" y1="301.0" y2="326.0"></line>
+<polygon fill="#6B645C" points="860.0,337.0 854.0,326.0 866.0,326.0"></polygon>
+<rect fill="#FFFFFF" height="22.0" rx="11" ry="11" stroke="#6B645C" stroke-width="1" width="56.8" x="901.6" y="308.0"></rect>
+<text fill="#6B645C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" text-anchor="middle" x="930.0" y="323.0">llama a</text>
+<rect fill="#EEF0FB" filter="url(#diag0-shadowSoft)" height="137.0" rx="18" ry="18" stroke="#C7D2FE" stroke-width="1.4" width="1400.0" x="120.0" y="341.0"></rect>
+<circle cx="164.0" cy="381.0" fill="#4F46E5" r="24"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="26" font-weight="700" text-anchor="middle" x="164.0" y="390.0">5</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" x="208.0" y="381.0">Job Template en AAP</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="208.0" y="407.0">Une lo necesario para correr: qué playbook, en qué imagen, contra qué inventario y con qué credenciales. Recibe el JSON como extra_vars y lo guarda en el job.</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="78.1" x="208.0" y="430.0"></rect>
+<text fill="#4F46E5" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="218.0" y="447.6">Playbook</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="83.1" x="296.1" y="430.0"></rect>
+<text fill="#4F46E5" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="306.1" y="447.6">Inventario</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="102.6" x="389.2" y="430.0"></rect>
+<text fill="#4F46E5" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="399.2" y="447.6">Credenciales</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="164.7" x="501.8" y="430.0"></rect>
+<text fill="#4F46E5" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="511.8" y="447.6">Execution Environment</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="196.4" x="676.5" y="430.0"></rect>
+<text fill="#4F46E5" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="686.5" y="447.6">Survey / extra_vars al lanzar</text>
+<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="860.0" x2="860.0" y1="482.0" y2="507.0"></line>
+<polygon fill="#6B645C" points="860.0,518.0 854.0,507.0 866.0,507.0"></polygon>
+<rect fill="#FFFFFF" height="22.0" rx="11" ry="11" stroke="#6B645C" stroke-width="1" width="56.8" x="901.6" y="489.0"></rect>
+<text fill="#6B645C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" text-anchor="middle" x="930.0" y="504.0">llama a</text>
+<rect fill="#E6F6F1" filter="url(#diag0-shadowSoft)" height="137.0" rx="18" ry="18" stroke="#99E0CF" stroke-width="1.4" width="1400.0" x="120.0" y="522.0"></rect>
+<circle cx="164.0" cy="562.0" fill="#0F766E" r="24"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="26" font-weight="700" text-anchor="middle" x="164.0" y="571.0">4</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" x="208.0" y="562.0">Execution Environment (imagen de contenedor)</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="208.0" y="588.0">Donde corre el job. Aporta herramientas y colecciones, no variables. AAP monta el proyecto, el inventario, las credenciales y un archivo con las extra_vars.</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="99.3" x="208.0" y="611.0"></rect>
+<text fill="#0F766E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="218.0" y="628.5">ansible-core</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="123.6" x="317.3" y="611.0"></rect>
+<text fill="#0F766E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="327.3" y="628.5">kubernetes.core</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="93.7" x="450.9" y="611.0"></rect>
+<text fill="#0F766E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="460.9" y="628.5">oc / kubectl</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="308.3" x="554.6" y="611.0"></rect>
+<text fill="#0F766E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="564.6" y="628.5">colección del gestor de secretos</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="186.2" x="872.9" y="611.0"></rect>
+<text fill="#0F766E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="882.9" y="628.5">librería Python kubernetes</text>
+<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="860.0" x2="860.0" y1="663.0" y2="688.0"></line>
+<polygon fill="#6B645C" points="860.0,699.0 854.0,688.0 866.0,688.0"></polygon>
+<rect fill="#FFFFFF" height="22.0" rx="11" ry="11" stroke="#6B645C" stroke-width="1" width="56.8" x="901.6" y="670.0"></rect>
+<text fill="#6B645C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" text-anchor="middle" x="930.0" y="685.0">llama a</text>
+<rect fill="#E8F4FC" filter="url(#diag0-shadowSoft)" height="137.0" rx="18" ry="18" stroke="#A5D5F2" stroke-width="1.4" width="1400.0" x="120.0" y="703.0"></rect>
+<circle cx="164.0" cy="743.0" fill="#0284C7" r="24"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="26" font-weight="700" text-anchor="middle" x="164.0" y="752.0">3</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" x="208.0" y="743.0">Playbook  deploy_k8s.yml</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="208.0" y="769.0">No tiene lógica. Recibe el destino (el alias del inventario) y llama al rol de estrategia. Las extra_vars ya son globales en todo el run.</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="183.7" x="208.0" y="792.0"></rect>
+<text fill="#0284C7" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="218.0" y="809.5">hosts: "{{ target }}"</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="222.7" x="401.7" y="792.0"></rect>
+<text fill="#0284C7" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="411.7" y="809.5">roles: strategy_deploy_k8s</text>
+<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="860.0" x2="860.0" y1="844.0" y2="869.0"></line>
+<polygon fill="#6B645C" points="860.0,880.0 854.0,869.0 866.0,869.0"></polygon>
+<rect fill="#FFFFFF" height="22.0" rx="11" ry="11" stroke="#6B645C" stroke-width="1" width="56.8" x="901.6" y="851.0"></rect>
+<text fill="#6B645C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" text-anchor="middle" x="930.0" y="866.0">llama a</text>
+<rect fill="#FFFBEB" filter="url(#diag0-shadowSoft)" height="137.0" rx="18" ry="18" stroke="#FCD9A0" stroke-width="1.4" width="1400.0" x="120.0" y="884.0"></rect>
+<circle cx="164.0" cy="924.0" fill="#D97706" r="24"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="26" font-weight="700" text-anchor="middle" x="164.0" y="933.0">2</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" x="208.0" y="924.0">Rol de estrategia  strategy_deploy_k8s</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="208.0" y="950.0">Una sola estrategia para los tres escenarios. Encadena los roles atómicos: classify lee el kind, aplica en orden, reinicia solo si hace falta y espera el rollout. Si falla, revierte.</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="68.8" x="208.0" y="973.0"></rect>
+<text fill="#D97706" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="218.0" y="990.5">classify</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="198.3" x="286.8" y="973.0"></rect>
+<text fill="#D97706" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="296.8" y="990.5">orden por kind y namespace</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="164.1" x="495.2" y="973.0"></rect>
+<text fill="#D97706" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="505.2" y="990.5">block / rescue / always</text>
+<rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="108.4" x="669.3" y="973.0"></rect>
+<text fill="#D97706" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="679.3" y="990.5">rollout_restart</text>
+<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="860.0" x2="860.0" y1="1025.0" y2="1050.0"></line>
+<polygon fill="#6B645C" points="860.0,1061.0 854.0,1050.0 866.0,1050.0"></polygon>
+<rect fill="#FFFFFF" height="22.0" rx="11" ry="11" stroke="#6B645C" stroke-width="1" width="56.8" x="901.6" y="1032.0"></rect>
+<text fill="#6B645C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" text-anchor="middle" x="930.0" y="1047.0">llama a</text>
+<rect fill="#F3F6FF" filter="url(#diag0-shadowSoft)" height="668.0" rx="18" ry="18" stroke="#C7D6FA" stroke-width="1.4" width="1400.0" x="120.0" y="1065.0"></rect>
+<circle cx="164.0" cy="1105.0" fill="#2563EB" r="24"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="26" font-weight="700" text-anchor="middle" x="164.0" y="1114.0">1</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" x="208.0" y="1105.0">Roles atómicos</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" x="397.1" y="1105.0">Piezas pequeñas, una sola operación cada una. Solo se muestran las que usa la estrategia.</text>
+<rect fill="#FFFFFF" filter="url(#diag0-shadowSoft)" height="218.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="328.0" x="140.0" y="1127.0"></rect>
+<rect fill="#6D28D9" height="8.0" width="328.0" x="140.0" y="1127.0"></rect>
+<rect fill="#F3EDFF" height="26.0" rx="8" ry="8" width="112.5" x="154.0" y="1147.0"></rect>
+<text fill="#4C1D95" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="164.0" y="1164.9">secrets_ops</text>
+<rect fill="#F8F5FF" height="68.0" rx="9" ry="9" stroke="#F3EDFF" stroke-width="1" width="304.0" x="152.0" y="1193.0"></rect>
+<text fill="#4C1D95" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="162.0" y="1214.0">read</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="162.0" y="1233.0">Resuelve la credencial del repositorio de artefactos y el token del</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="162.0" y="1249.0">clúster, por su nombre.</text>
+<text fill="#92400E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="162.0" y="1309.0">Adaptador gestor de secretos</text>
+<rect fill="#FFFFFF" filter="url(#diag0-shadowSoft)" height="218.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="328.0" x="484.0" y="1127.0"></rect>
+<rect fill="#0284C7" height="8.0" width="328.0" x="484.0" y="1127.0"></rect>
+<rect fill="#E8F4FC" height="26.0" rx="8" ry="8" width="87.2" x="498.0" y="1147.0"></rect>
+<text fill="#0C4A6E" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="508.0" y="1164.9">file_ops</text>
+<rect fill="#F3F9FD" height="68.0" rx="9" ry="9" stroke="#E8F4FC" stroke-width="1" width="304.0" x="496.0" y="1193.0"></rect>
+<text fill="#0C4A6E" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="506.0" y="1214.0">download</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="506.0" y="1233.0">Baja el tar.gz de manifiestos, verifica el SHA-256 y</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="506.0" y="1249.0">lo descomprime.</text>
+<rect fill="#FFFFFF" filter="url(#diag0-shadowSoft)" height="218.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="328.0" x="828.0" y="1127.0"></rect>
+<rect fill="#0F766E" height="8.0" width="328.0" x="828.0" y="1127.0"></rect>
+<rect fill="#E6F6F1" height="26.0" rx="8" ry="8" width="120.9" x="842.0" y="1147.0"></rect>
+<text fill="#134E4A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="852.0" y="1164.9">template_ops</text>
+<rect fill="#F2FAF7" height="68.0" rx="9" ry="9" stroke="#E6F6F1" stroke-width="1" width="304.0" x="840.0" y="1193.0"></rect>
+<text fill="#134E4A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="850.0" y="1214.0">render</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="850.0" y="1233.0">Reemplaza los placeholders, si los hay</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="850.0" y="1249.0">(namespace, tag).</text>
+<rect fill="#FFFFFF" filter="url(#diag0-shadowSoft)" height="218.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="328.0" x="1172.0" y="1127.0"></rect>
+<rect fill="#57534E" height="8.0" width="328.0" x="1172.0" y="1127.0"></rect>
+<rect fill="#F1EEE8" height="26.0" rx="8" ry="8" width="129.3" x="1186.0" y="1147.0"></rect>
+<text fill="#44403C" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="1196.0" y="1164.9">deploy_record</text>
+<rect fill="#F7F5F1" height="52.0" rx="9" ry="9" stroke="#F1EEE8" stroke-width="1" width="304.0" x="1184.0" y="1193.0"></rect>
+<text fill="#44403C" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="1194.0" y="1214.0">start</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="1194.0" y="1233.0">Abre el registro.</text>
+<rect fill="#F7F5F1" height="52.0" rx="9" ry="9" stroke="#F1EEE8" stroke-width="1" width="304.0" x="1184.0" y="1253.0"></rect>
+<text fill="#44403C" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="1194.0" y="1274.0">finish</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" text-anchor="start" x="1194.0" y="1293.0">Cierra el registro (always).</text>
+<rect fill="#FFFFFF" filter="url(#diag0-shadowSoft)" height="360.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="1360.0" x="140.0" y="1363.0"></rect>
+<rect fill="#2563EB" height="8.0" width="1360.0" x="140.0" y="1363.0"></rect>
+<rect fill="#E7EFFF" height="26.0" rx="8" ry="8" width="78.8" x="154.0" y="1383.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="164.0" y="1400.9">k8s_ops</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="248.8" y="1401.0">Opera el clúster por API. classify y rollout_restart son piezas nuevas.</text>
+<rect fill="#F3F6FF" height="120.0" rx="10" ry="10" stroke="#E7EFFF" stroke-width="1" width="321.0" x="160.0" y="1425.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="172.0" y="1447.0">connect</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="172.0" y="1467.0">Sesión con el clúster y permisos en todos los</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="172.0" y="1484.0">namespaces del paquete.</text>
+<rect fill="#FDE68A" height="120.0" rx="10" ry="10" stroke="#92400E" stroke-width="1" width="321.0" x="493.0" y="1425.0"></rect>
+<text fill="#92400E" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="505.0" y="1447.0">classify</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="505.0" y="1467.0">Lee el kind, valida y agrupa por namespace.</text>
+<rect fill="#F3F6FF" height="120.0" rx="10" ry="10" stroke="#E7EFFF" stroke-width="1" width="321.0" x="826.0" y="1425.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="838.0" y="1447.0">info</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="838.0" y="1467.0">Guarda el estado actual, para revertir.</text>
+<rect fill="#F3F6FF" height="120.0" rx="10" ry="10" stroke="#E7EFFF" stroke-width="1" width="321.0" x="1159.0" y="1425.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="1171.0" y="1447.0">apply</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1171.0" y="1467.0">Aplica en orden config, service, workload y</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1171.0" y="1484.0">route.</text>
+<rect fill="#FDE68A" height="120.0" rx="10" ry="10" stroke="#92400E" stroke-width="1" width="321.0" x="160.0" y="1557.0"></rect>
+<text fill="#92400E" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="172.0" y="1579.0">rollout_restart</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="172.0" y="1599.0">Solo ConfigMap sin Deployment y flag true.</text>
+<rect fill="#F3F6FF" height="120.0" rx="10" ry="10" stroke="#E7EFFF" stroke-width="1" width="321.0" x="493.0" y="1557.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="505.0" y="1579.0">rollout_status</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="505.0" y="1599.0">Espera cada Deployment, si hubo carga o</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="505.0" y="1616.0">restart.</text>
+<rect fill="#F3F6FF" height="120.0" rx="10" ry="10" stroke="#E7EFFF" stroke-width="1" width="321.0" x="826.0" y="1557.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="838.0" y="1579.0">rollback</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="838.0" y="1599.0">Vuelve el Deployment a la imagen anterior.</text>
+<line stroke="#2563EB" stroke-linecap="round" stroke-width="3" x1="60.0" x2="60.0" y1="1713.0" y2="180.0"></line>
+<polygon fill="#2563EB" points="60,168 52,186 68,186"></polygon>
+<text fill="#2563EB" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="0.12em" text-anchor="middle" transform="translate(44,946.5) rotate(-90)">SE CONSTRUYE: DE ABAJO HACIA ARRIBA</text>
+<line stroke="#B45309" stroke-linecap="round" stroke-width="3" x1="1580.0" x2="1580.0" y1="180.0" y2="1713.0"></line>
+<polygon fill="#B45309" points="1580,1725 1572,1707 1588,1707"></polygon>
+<text fill="#B45309" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="0.12em" text-anchor="middle" transform="translate(1596,946.5) rotate(90)">SE EJECUTA: DE ARRIBA HACIA ABAJO</text>
+</svg>
+</div>
+<figcaption>Capas: del rol atómico al Job Template</figcaption></figure></section>
+<h2>Inventario y prerrequisitos</h2><p>Prepara un execution environment con Ansible, oc y las colecciones necesarias, acceso HTTPS con CA confiable y credenciales de mínimo privilegio. En el inventario, cada alias de destino representa el acceso a una API y namespace; usa conexión local, no SSH a los nodos. Conserva solo referencias a credenciales. La <a href="inventario-plantilla.xlsx">plantilla de inventario</a> incluye hojas de servidores y destinos Kubernetes; verifica el proceso de generación antes de usarla.</p><section id="json"><h2>El JSON del Job Template</h2>
+<p class="lead">La herramienta de release llama a <code>POST /api/v2/job_templates/&lt;id&gt;/launch/</code> y envía este JSON como <code>extra_vars</code>. Son las mismas variables, con los mismos nombres, que recibe el playbook y que se le pasan a <code>strategy_deploy_k8s</code>.</p>
+<h3>Atributos</h3>
+<div class="tw"><table><caption>Atributos</caption><thead><tr><th scope="col">Atributo</th><th scope="col">Obligatorio</th><th scope="col">Para qué sirve</th></tr></thead><tbody>
+<tr><td><code>target</code></td><td>Sí</td><td>Alias del host en el inventario. El playbook lo usa en <code>hosts:</code> para elegir el clúster.</td></tr>
+<tr><td><code>app_name</code></td><td>Sí</td><td>Nombre de la aplicación. Lo usa el registro del despliegue y, si hace falta, para identificar el Deployment a reiniciar.</td></tr>
+<tr><td><code>namespace</code></td><td>Sí</td><td>Namespace por defecto. Si un YAML trae su propio <code>metadata.namespace</code>, ese manda.</td></tr>
+<tr><td><code>artifact_url</code></td><td>Sí</td><td>URL del <code>tar.gz</code> de manifiestos en un repositorio de artefactos.</td></tr>
+<tr><td><code>artifact_sha256</code></td><td>Sí</td><td>Checksum SHA-256 del paquete. <code>file_ops.download</code> lo exige; si no coincide, el job falla antes de tocar el clúster.</td></tr>
+<tr><td><code>k8s_manifest_kinds</code></td><td>Sí</td><td>Tipos que el paquete debe traer. Si falta uno de los declarados o está fuera del catálogo, el job falla antes de tocar el clúster. Un tipo extra no declarado da una advertencia y se aplica.</td></tr>
+<tr><td><code>k8s_restart_after_config</code></td><td>No</td><td>Por defecto <code>false</code>. Solo importa en el escenario de solo ConfigMap. Cuando viene un Deployment, el rollout se da solo y el flag se ignora.</td></tr>
+</tbody></table></div>
+<p class="lead">El CI publica por separado la imagen en el registro de contenedores y el <code>tar.gz</code> de manifiestos en el repositorio de artefactos. La referencia de la imagen vive en el <code>deployment.yml</code>, con el tag que fijó el CI. Ansible nunca descarga la imagen: OpenShift la baja del registro al aplicar el Deployment.</p>
+<p>Entre escenarios, la única diferencia real en el JSON es el flag, y solo en el caso de solo ConfigMap. Lo que cambia de un escenario a otro es el contenido del paquete, que lo arma el CI. El resto del JSON (<code>target</code>, <code>app_name</code>, <code>namespace</code>, <code>artifact_url</code>, <code>artifact_sha256</code>) es el mismo patrón; solo cambian la URL y el hash de cada versión.</p>
+<div class="cols">
+<div><h3>Solo ConfigMap</h3><pre class="code" tabindex="0"><code class="language-json">{
+  "target": "ocp-dev-pagos",
+  "app_name": "ms-pagos",
+  "namespace": "pagos-dev",
+  "artifact_url": "https://artifacts.example.com/generic/ms-pagos/1.4.3/manifests.tar.gz",
+  "artifact_sha256": "c3d4e5f67890abcdef1234567890abcdef1234567890abcdef1234567890ab12",
+  "k8s_manifest_kinds": ["ConfigMap"],
+  "k8s_restart_after_config": true,
+  "strategy_deploy_k8s_restart_targets": [
+    {"kind": "Deployment", "name": "ms-pagos", "namespace": "pagos-dev"}
+  ]
+}</code></pre></div>
+<div><h3>Solo Deployment</h3><pre class="code" tabindex="0"><code class="language-json">{
+  "target": "ocp-dev-pagos",
+  "app_name": "ms-pagos",
+  "namespace": "pagos-dev",
+  "artifact_url": "https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz",
+  "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
+  "k8s_manifest_kinds": ["Deployment"]
+}</code></pre></div>
+<div><h3>ConfigMap y Deployment</h3><pre class="code" tabindex="0"><code class="language-json">{
+  "target": "ocp-dev-pagos",
+  "app_name": "ms-pagos",
+  "namespace": "pagos-dev",
+  "artifact_url": "https://artifacts.example.com/generic/ms-pagos/1.5.0/manifests.tar.gz",
+  "artifact_sha256": "e5f67890abcdef1234567890abcdef1234567890abcdef1234567890abcdef12",
+  "k8s_manifest_kinds": ["ConfigMap", "Deployment"]
+}</code></pre></div>
+</div>
+</section>
+<section id="mapeo"><h2>Cómo viaja cada variable, capa por capa</h2>
+<p class="lead">El ejemplo concreto es el escenario de <strong>solo Deployment</strong> de <code>ms-pagos</code> <code>1.4.2</code>, con <code>namespace: pagos-dev</code> y <code>target: ocp-dev-pagos</code>. En cada capa se muestra la <strong>clave y el valor</strong>. La variable solo cambia de nombre al llegar al rol atómico (el prefijo <code>file_ops_</code>, <code>k8s_ops_</code>, <code>deploy_record_</code>, <code>secrets_ops_</code> o <code>template_ops_</code>).</p>
+<p>En <strong>solo ConfigMap</strong> el JSON añade <code>k8s_restart_after_config: true</code> y <code>strategy_deploy_k8s_restart_targets</code>, y cambian <code>artifact_url</code> (<code>https://artifacts.example.com/generic/ms-pagos/1.4.3/manifests.tar.gz</code>) y <code>artifact_sha256</code>. En <strong>ConfigMap + Deployment</strong> solo cambian la URL (<code>https://artifacts.example.com/generic/ms-pagos/1.5.0/manifests.tar.gz</code>) y el hash. El flag no va.</p>
+<h3>Mapa de variables por capa</h3>
+<p class="lead">Los nombres atómicos salen de <code>argument_specs.yml</code> del laboratorio v2.13.0. Los marcados como son propuestos: <code>k8s_ops.classify</code>, <code>k8s_ops.rollout_restart</code>, el adaptador de gestor de secretos en <code>secrets_ops.read</code>, y el propio <code>strategy_deploy_k8s</code>. Una raya (—) significa que la variable no viaja por esa capa. El token nunca va en el JSON.</p>
+<div class="tw map"><table class="map"><caption>Mapa de variables por capa</caption><thead><tr><th scope="col">Variable</th><th scope="col">1. JSON del Job Template</th><th scope="col">2. AAP extra_vars</th><th scope="col">3. Execution Environment</th><th scope="col">4. Playbook deploy_k8s.yml</th><th scope="col">5. strategy_deploy_k8s</th><th scope="col">6. Rol atómico · paso</th></tr></thead><tbody><tr class="grp"><td colspan="8">Variables del JSON del Job Template</td></tr><tr><td class="var"><code>target</code><div class="orig">JSON (obligatorio)</div></td><td class=""><code>target: ocp-dev-pagos</code></td><td class=""><code>target: ocp-dev-pagos</code></td><td class=""><code>extra_vars.json
+target: ocp-dev-pagos</code></td><td class=""><code>hosts: "{{ target }}"
+→ host del inventario
+ocp-dev-pagos</code></td><td class=""><code>No entra a la estrategia.
+Solo elige el clúster.</code></td><td class=""><code>No aplica a un atómico.
+Resuelve el inventario.</code></td></tr><tr><td class="var"><code>app_name</code><div class="orig">JSON (obligatorio)</div></td><td class=""><code>app_name: ms-pagos</code></td><td class=""><code>app_name: ms-pagos</code></td><td class=""><code>extra_vars.json
+app_name: ms-pagos</code></td><td class=""><code>Sin vars: en el playbook.
+El rol lee app_name por su nombre.</code></td><td class=""><code>app_name: ms-pagos</code></td><td class=""><code>deploy_record.start / .finish
+deploy_record_app: ms-pagos
+pasos 3 y 12</code></td></tr><tr><td class="var"><code>namespace</code><div class="orig">JSON (obligatorio)</div></td><td class=""><code>namespace: pagos-dev</code></td><td class=""><code>namespace: pagos-dev</code></td><td class=""><code>extra_vars.json
+namespace: pagos-dev</code></td><td class=""><code>Sin vars: en el playbook.
+El rol lee namespace por su nombre.</code></td><td class=""><code>namespace: pagos-dev
+Default; gana metadata.namespace
+del YAML, si viene.</code></td><td class=""><code>k8s_ops.classify / info / apply /
+rollout_* / rollback
+k8s_ops_namespace: pagos-dev
+pasos 5, 7, 8, 9, 10 y 11</code></td></tr><tr><td class="var"><code>artifact_url</code><div class="orig">JSON (obligatorio)</div></td><td class=""><code>artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz</code></td><td class=""><code>artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz</code></td><td class=""><code>extra_vars.json
+artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz</code></td><td class=""><code>Sin vars: en el playbook.
+El rol lee artifact_url por su nombre.</code></td><td class=""><code>artifact_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz</code></td><td class=""><code>file_ops.download
+file_ops_url: https://artifacts.example.com/generic/ms-pagos/1.4.2/manifests.tar.gz
+paso 4</code></td></tr><tr><td class="var"><code>artifact_sha256</code><div class="orig">JSON (obligatorio)</div></td><td class=""><code>artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890</code></td><td class=""><code>artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890</code></td><td class=""><code>extra_vars.json
+artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890</code></td><td class=""><code>Sin vars: en el playbook.
+El rol lee artifact_sha256 por su nombre.</code></td><td class=""><code>artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890</code></td><td class=""><code>file_ops.download
+file_ops_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
+paso 4
+También: deploy_record_artifact_checksum
+pasos 3 y 12</code></td></tr><tr><td class="var"><code>k8s_manifest_kinds</code><div class="orig">JSON (obligatorio)</div></td><td class=""><code>k8s_manifest_kinds: ["Deployment"]
+Obligatorio en el JSON.</code></td><td class=""><code>extra_vars del Job Template.
+Obligatorio en el JSON.</code></td><td class=""><code>extra_vars.json:
+["Deployment"]</code></td><td class=""><code>Sin vars: en el playbook.
+El rol lee k8s_manifest_kinds por su nombre.</code></td><td class=""><code>k8s_manifest_kinds: ["Deployment"]</code></td><td class=""><code>k8s_ops.classify
+k8s_ops_kinds: ["Deployment"]
+(declaración: el paquete debe traer esos tipos)
+paso 5</code></td></tr><tr><td class="var"><code>k8s_restart_after_config</code><div class="orig">JSON (opcional)</div></td><td class=""><code>No viene en este ejemplo
+(solo Deployment).
+Default del rol: false
+En solo ConfigMap: true</code></td><td class=""><code>No es extra_vars en este job.
+Vale el default: false</code></td><td class=""><code>No está en extra_vars.json.
+El rol aplica false.</code></td><td class=""><code>Sin vars: en el playbook.
+El rol lee k8s_restart_after_config por su nombre.</code></td><td class=""><code>k8s_restart_after_config: false
+Con Deployment se ignora.
+Solo manda en solo ConfigMap.</code></td><td class=""><code>La estrategia lo evalúa en el paso 9.
+Si fuera true y solo ConfigMap:
+k8s_ops.rollout_restart</code></td></tr><tr class="grp"><td colspan="8">Variables del inventario (no van en el JSON)</td></tr><tr><td class="var"><code>ansible_connection</code><div class="orig">Inventario</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>host_vars/ocp-dev-pagos.yml
+ansible_connection: local</code></td><td class=""><code>El playbook corre en ocp-dev-pagos
+con conexión local
+(API del clúster, no SSH).</code></td><td class=""><code>La estrategia no la pisa.</code></td><td class=""><code>No es variable de un atómico.
+AAP/Ansible la usa al conectar.</code></td></tr><tr><td class="var"><code>cluster</code><div class="orig">Inventario</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>host_vars/ocp-dev-pagos.yml
+cluster: ocp-dev</code></td><td class=""><code>Disponible como host_vars
+del host ocp-dev-pagos.</code></td><td class=""><code>cluster: ocp-dev</code></td><td class=""><code>k8s_ops.connect
+k8s_ops_cluster: ocp-dev
+paso 2</code></td></tr><tr><td class="var"><code>strategy_deploy_k8s_api_url</code><div class="orig">Inventario</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>host_vars/ocp-dev-pagos.yml
+strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443</code></td><td class=""><code>Disponible como host_vars
+del host ocp-dev-pagos.</code></td><td class=""><code>strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443</code></td><td class=""><code>k8s_ops.connect
+k8s_ops_api_url: https://api.ocp-dev.example.com:6443
+paso 2</code></td></tr><tr><td class="var"><code>strategy_deploy_k8s_secrets</code><div class="orig">Inventario</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>host_vars/ocp-dev-pagos.yml
+strategy_deploy_k8s_secrets: [token]
+(solo el NOMBRE)</code></td><td class=""><code>El playbook no recibe el token.
+Solo el nombre de la credencial.</code></td><td class=""><code>strategy_deploy_k8s_secrets: [token]</code></td><td class=""><code>AAP o gestor de secretos resuelven el token.
+secrets_ops.read lo deja en el fact.
+Nunca viaja en el JSON.</code></td></tr><tr><td class="var"><code>strategy_deploy_k8s_ca_path</code><div class="orig">Inventario</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>group_vars/k8s_api.yml
+validate_certs: true (en connect)</code></td><td class=""><code>Disponible como group_vars
+del grupo k8s_api.</code></td><td class=""><code>validate_certs: true (en connect)</code></td><td class=""><code>k8s_ops.connect (y el resto de
+operaciones) usan validate_certs: true
+en el lab v2.13.0.
+No hay variable k8s_ops_* equivalente.</code></td></tr><tr class="grp"><td colspan="8">Credenciales (nunca van en el JSON ni en el repositorio)</td></tr><tr><td class="var"><code>strategy_deploy_k8s_secrets_backend</code><div class="orig">Estrategia / gestor de secretos</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>AAP monta la credencial en el EE
+(archivo o variable de entorno).
+No va en extra_vars.json.</code></td><td class=""><code>El playbook no declara el secreto.
+La estrategia llama a secrets_ops.read.</code></td><td class=""><code>strategy_deploy_k8s_secrets_backend: openbao
+</code></td><td class=""><code>secrets_ops.read
+strategy_deploy_k8s_secrets_backend: openbao
+paso 1</code></td></tr><tr><td class="var"><code>strategy_deploy_k8s_secrets_fallback</code><div class="orig">Estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>secrets_ops_fallback: []</code></td><td class=""><code>secrets_ops.read
+secrets_ops_fallback: []
+paso 1</code></td></tr><tr><td class="var"><code>strategy_deploy_k8s_secrets</code><div class="orig">Estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>secrets_ops_names:
+  [token]</code></td><td class=""><code>secrets_ops.read
+secrets_ops_names:
+  [token]
+paso 1</code></td></tr><tr><td class="var"><code>strategy_deploy_k8s_secrets_map</code><div class="orig">Estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>secrets_ops_map:
+  token: {path: apps/ocp-dev-pagos/serviceaccount#token}
+
+  </code></td><td class=""><code>secrets_ops.read
+Mismo mapa, paso 1.
+Los valores nunca se imprimen.</code></td></tr><tr><td class="var"><code>secrets_ops_fact</code><div class="orig">Estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>secrets_ops_fact: deploy_secrets</code></td><td class=""><code>secrets_ops.read
+secrets_ops_fact: deploy_secrets
+Salida: deploy_secrets.ocp_token, etc.
+paso 1</code></td></tr><tr><td class="var"><code>strategy_deploy_k8s_secrets_backend_options</code><div class="orig">Estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>secrets_ops_backend_options:
+  secrets_manager:
+    url: https://secrets.example.com
+    validate_certs: true</code></td><td class=""><code>secrets_ops.read
+Mismas opciones, paso 1.
+El token del gestor no va aquí.</code></td></tr><tr><td class="var"><code>ocp_token / k8s_ops_token</code><div class="orig">Credencial AAP / gestor de secretos</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>Llega al EE como archivo o
+variable de entorno, no en
+extra_vars.json.</code></td><td class=""><code>El playbook no la declara.</code></td><td class=""><code>k8s_ops_token: {{ deploy_secrets.ocp_token }}
+(secreto)</code></td><td class=""><code>k8s_ops.connect
+k8s_ops_auth: token
+k8s_ops_token: (secreto)
+paso 2</code></td></tr><tr class="grp"><td colspan="8">Variables que arma la estrategia (prefijos atómicos)</td></tr><tr><td class="var"><code>file_ops_dest</code><div class="orig">La elige la estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz</code></td><td class=""><code>file_ops.download
+file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz
+Descomprime en /tmp/strategy-deploy-k8s/ms-pagos
+paso 4</code></td></tr><tr><td class="var"><code>file_ops_paths / file_ops_patterns</code><div class="orig">classify usa file_ops.find</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos]
+file_ops_patterns: [*.yml, *.yaml]</code></td><td class=""><code>file_ops.find  (lo llama classify)
+file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos]
+file_ops_patterns: [*.yml, *.yaml]
+paso 5</code></td></tr><tr><td class="var"><code>k8s_ops_src</code><div class="orig">Lo arma classify</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos</code></td><td class=""><code>k8s_ops.classify
+k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos
+paso 5
+Después, apply puede usar
+k8s_ops_src o k8s_ops_definition
+con cada manifiesto, paso 8.</code></td></tr><tr><td class="var"><code>k8s_ops_classified</code><div class="orig">Salida de classify</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>Lo deja classify; la estrategia
+lo lee para apply, info y rollout.</code></td><td class=""><code>k8s_ops.classify
+k8s_ops_classified:
+  pagos-dev:
+    config: []
+    service: []
+    workload: [deployment.yml]
+    route: []
+paso 5 (salida)</code></td></tr><tr><td class="var"><code>template_ops_src / template_ops_dest</code><div class="orig">Si hay placeholders .j2</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>Si el paquete trae .j2:
+template_ops_src: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml.j2
+template_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml
+Si no hay placeholders, se omite el paso 6.</code></td><td class=""><code>template_ops.render
+template_ops_src / template_ops_dest
+como arriba, paso 6</code></td></tr><tr><td class="var"><code>k8s_ops_flavor / k8s_ops_auth</code><div class="orig">Default de la estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>k8s_ops_flavor: openshift
+k8s_ops_auth: token</code></td><td class=""><code>k8s_ops.connect
+k8s_ops_flavor: openshift
+k8s_ops_auth: token
+paso 2</code></td></tr><tr><td class="var"><code>k8s_ops_connection</code><div class="orig">Salida de k8s_ops.connect</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>Lo deja connect; se reusa en
+info, apply, rollout y rollback.</code></td><td class=""><code>k8s_ops.connect  (salida)
+k8s_ops_connection: (dict de sesión)
+Entrada de info, apply, rollout_restart,
+rollout_status y rollback
+pasos 2, 7, 8, 9, 10 y 11</code></td></tr><tr><td class="var"><code>k8s_ops_kind / k8s_ops_name / k8s_ops_save_as</code><div class="orig">Sale de k8s_ops_classified</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>k8s_ops_kind: Deployment
+k8s_ops_name: ms-pagos
+k8s_ops_save_as: k8s_app_anterior</code></td><td class=""><code>k8s_ops.info
+k8s_ops_kind: Deployment
+k8s_ops_name: ms-pagos
+k8s_ops_namespace: pagos-dev
+k8s_ops_save_as: k8s_app_anterior
+paso 7</code></td></tr><tr><td class="var"><code>k8s_ops_definition / k8s_ops_state</code><div class="orig">Sale de los manifiestos</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>k8s_ops_src o k8s_ops_definition:
+  /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml
+k8s_ops_state: present</code></td><td class=""><code>k8s_ops.apply
+k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml
+k8s_ops_namespace: pagos-dev
+k8s_ops_state: present
+k8s_ops_connection: (sesión)
+paso 8</code></td></tr><tr><td class="var"><code>k8s_ops_wait_timeout</code><div class="orig">Default de la estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>k8s_ops_wait_timeout: 600</code></td><td class=""><code>k8s_ops.rollout_status
+k8s_ops_name: ms-pagos
+k8s_ops_namespace: pagos-dev
+k8s_ops_wait_timeout: 600
+paso 10</code></td></tr><tr><td class="var"><code>k8s_ops.rollout_restart (vars)</code><div class="orig">Lo arma la estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>En este ejemplo (solo Deployment)
+NO se llama. Solo si hay ConfigMap
+sin Deployment y el flag es true.</code></td><td class=""><code>k8s_ops.rollout_restart
+k8s_ops_name: ms-pagos
+k8s_ops_namespace: pagos-dev
+k8s_ops_connection: (sesión)
+paso 9 (omitido aquí)</code></td></tr><tr><td class="var"><code>k8s_ops_container / k8s_ops_previous_image</code><div class="orig">Salida de k8s_ops.info</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>Las lee del fact k8s_app_anterior
+si el job entra en Rescue.</code></td><td class=""><code>k8s_ops.rollback
+k8s_ops_name: ms-pagos
+k8s_ops_namespace: pagos-dev
+k8s_ops_container: ms-pagos
+k8s_ops_previous_image:
+  (imagen anterior, la dejó info)
+paso 11 (solo si falla)</code></td></tr><tr class="grp"><td colspan="8">Registro del despliegue (deploy_record)</td></tr><tr><td class="var"><code>deploy_record_app</code><div class="orig">Desde app_name</div></td><td class=""><code>app_name: ms-pagos</code></td><td class=""><code>app_name: ms-pagos</code></td><td class=""><code>extra_vars.json
+app_name: ms-pagos</code></td><td class=""><code>Sin vars: en el playbook.
+El rol lee app_name por su nombre.</code></td><td class=""><code>app_name: ms-pagos
+→ deploy_record_app: ms-pagos</code></td><td class=""><code>deploy_record.start / .finish
+deploy_record_app: ms-pagos
+pasos 3 y 12</code></td></tr><tr><td class="var"><code>deploy_record_version</code><div class="orig">Versión del paquete (URL)</div></td><td class=""><code>No es un campo del JSON.
+Se deduce de la versión del paquete
+(1.4.2 en artifact_url).</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>El playbook no la declara.</code></td><td class=""><code>deploy_record_version: 1.4.2</code></td><td class=""><code>deploy_record.start / .finish
+deploy_record_version: 1.4.2
+pasos 3 y 12</code></td></tr><tr><td class="var"><code>deploy_record_artifact_checksum</code><div class="orig">Desde artifact_sha256</div></td><td class=""><code>artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890</code></td><td class=""><code>artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890</code></td><td class=""><code>extra_vars.json
+artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890</code></td><td class=""><code>Sin vars: en el playbook.
+El rol lee artifact_sha256 por su nombre.</code></td><td class=""><code>deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890</code></td><td class=""><code>deploy_record.start / .finish
+deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
+pasos 3 y 12</code></td></tr><tr><td class="var"><code>deploy_record_strategy / stack / environment</code><div class="orig">Defaults de la estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>deploy_record_strategy: strategy_deploy_k8s
+deploy_record_stack: openshift
+deploy_record_environment: dev</code></td><td class=""><code>deploy_record.start / .finish
+deploy_record_strategy: strategy_deploy_k8s
+deploy_record_stack: openshift
+deploy_record_environment: dev
+pasos 3 y 12</code></td></tr><tr><td class="var"><code>deploy_record_facts_dir / log_dir</code><div class="orig">Defaults de la estrategia</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>deploy_record_facts_dir: /etc/ansible/facts.d
+deploy_record_log_dir: /var/log/despliegues</code></td><td class=""><code>deploy_record.start / .finish
+deploy_record_facts_dir: /etc/ansible/facts.d
+deploy_record_log_dir: /var/log/despliegues
+pasos 3 y 12</code></td></tr><tr><td class="var"><code>deploy_record_result</code><div class="orig">Lo define el block / rescue</div></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class="na"><code>—</code></td><td class=""><code>ok si el block terminó bien;
+failed si entró al rescue.</code></td><td class=""><code>deploy_record.finish
+deploy_record_result: ok  (o failed)
+paso 12</code></td></tr></tbody></table></div>
+<p class="lead">Las rutas <code>deploy_record_facts_dir</code> y <code>deploy_record_log_dir</code> se detallan en <a href="#deploy-record-archivos">Qué escribe deploy_record</a>: la primera es el directorio estándar de custom facts de Ansible; la segunda es nuestra y se puede cambiar.</p>
+<h3>El playbook que recibe esas variables</h3>
+<p class="lead"><code>target</code> no entra a la estrategia: lo usa el playbook para elegir el clúster del inventario. El resto llega al rol con los mismos nombres, directamente desde las extra_vars: el playbook mínimo no declara <code>vars</code>. Las extra_vars son globales y pisan group_vars, host_vars y los valores del rol.</p>
+<div class="cols">
+<div><h3>deploy_k8s.yml</h3><pre class="code" tabindex="0"><code class="language-yaml"># deploy_k8s.yml
+- name: Desplegar manifiestos Kubernetes
+  hosts: "{{ target }}"
+  gather_facts: false
+  roles:
+    - strategy_deploy_k8s
+</code></pre></div>
+<div><h3>Cómo llegan las variables</h3><pre class="code" tabindex="0"><code class="language-yaml"># El playbook no define vars ni vars_files.
+# Las extra_vars del Job Template (JSON) y el inventario
+# (group_vars, host_vars) llegan al rol con su propio nombre.
+# Las extra_vars pisan a group_vars, host_vars y a los valores del rol.
+# Con gathering = explicit en ansible.cfg no hace falta gather_facts.
+</code></pre></div>
+</div>
+<p>Para ejecutarlo directamente, selecciona el inventario y el archivo de variables del entorno:</p><pre tabindex="0"><code>ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy_k8s.yml -e @vars/deploy-k8s/dev.yml</code></pre><p>En AAP, configura el Job Template con el playbook, inventario, credenciales y variables. El adaptador recibe la URL HTTPS y la autenticación desde el inventario y el gestor de secretos; devuelve una conexión usada para consultar, aplicar y verificar los objetos. El resultado de la estrategia se publica en <code>strategy_deploy_k8s_result</code>.</p><h3>Inventario: el alias y la conexión</h3>
+<p class="lead">El valor de <code>target</code> tiene que existir como host en el inventario. Ahí viven la URL de la API y el nombre de la credencial. El token no va en el inventario.</p>
+<pre class="code" tabindex="0"><code class="language-yaml"># inventories/dev/hosts.yml  (extracto)
+all:
+  children:
+    k8s_api:
+      hosts:
+        ocp-dev-pagos:
+
+# inventories/dev/host_vars/ocp-dev-pagos.yml
+ansible_connection: local
+strategy_deploy_k8s_cluster: ocp-dev
+strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443
+strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_secrets: [token]
+strategy_deploy_k8s_secrets_map:
+  token:
+    path: apps/ocp-dev-pagos/serviceaccount#token
+
+# inventories/dev/group_vars/k8s_api.yml
+ansible_connection: local
+strategy_deploy_k8s_flavor: openshift
+strategy_deploy_k8s_auth: token</code></pre>
+</section>
+<p>La prioridad crece desde los valores del rol, <code>group_vars</code> y <code>host_vars</code> hasta las <code>extra_vars</code>. Consulta el <a href="#mapeo">mapa de variables por capa</a> para sus orígenes y destinos.</p>
+<section id="estrategia"><h2>La estrategia, paso a paso</h2>
+<figure tabindex="0"><svg role="img" viewbox="0 0 1000 190" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Secuencia de despliegue y recuperación</title><rect fill="#eef3fb" height="190" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">Job Template → playbook → deploy_record.start → conexión y descarga</text><text fill="#1f2430" font-size="18" x="24" y="80">Clasificar y renderizar → aplicar → verificar rollout → deploy_record.finish: resultado</text><text fill="#1f2430" font-size="18" x="24" y="115">Si falla un paso: rescue → rollback cuando corresponda y exista revisión → verificar</text><text fill="#1f2430" font-size="18" x="24" y="150">Si falla la recuperación, registrar el fallo; always → cierre y limpieza.</text></svg><figcaption>Secuencia de despliegue y recuperación</figcaption></figure><p class="lead"><code>strategy_deploy_k8s</code> es la única estrategia para los tres escenarios. Las piezas marcadas como son <code>secrets_ops.read</code> (adaptador de gestor de secretos), <code>k8s_ops.classify</code>, <code>k8s_ops.rollout_restart</code> y el propio rol de estrategia.</p>
+<figure aria-label="strategy_deploy_k8s: flujo con block, rescue y always" class="viewer" data-h="2358" data-w="1400" id="v-estrategia" tabindex="0">
+<div class="vbar"><span class="vtitle">strategy_deploy_k8s: flujo con block, rescue y always</span>
+</div>
+<div class="vstage"><svg role="img" viewbox="0 0 1400 2358" width="100%" xmlns="http://www.w3.org/2000/svg"><title>strategy_deploy_k8s: flujo con block, rescue y always</title>
+<defs>
+<filter height="124%" id="diag3-shadow-4" width="116%" x="-8%" y="-8%"><fedropshadow dx="0" dy="2" flood-color="#1A1814" flood-opacity="0.08" stddeviation="3.5"></fedropshadow></filter>
+<filter height="120%" id="diag3-shadowSoft-4" width="112%" x="-6%" y="-6%"><fedropshadow dx="0" dy="1" flood-color="#1A1814" flood-opacity="0.06" stddeviation="2"></fedropshadow></filter>
+</defs>
+<rect fill="#F3F0E8" height="100%" width="100%"></rect>
+<rect fill="#FFFCF7" filter="url(#diag3-shadow-4)" height="2278.0" rx="24" ry="24" stroke="#E4DED4" stroke-width="1.2" width="1320.0" x="40.0" y="32.0"></rect>
+<path d="M64.0,32 h1272.0 a24,24 0 0 1 24,24 v4 h-1320.0 v-4 a24,24 0 0 1 24,-24 z" fill="#1E3A8A"></path>
+<rect fill="#2563EB" height="24.0" rx="5" ry="5" width="24.0" x="76.0" y="60.0"></rect>
+<rect fill="#0F766E" height="24.0" opacity="0.95" rx="5" ry="5" width="24.0" x="86.1" y="70.1"></rect>
+<rect fill="none" height="24.0" rx="5" ry="5" stroke="#F3F0E8" stroke-width="1.5" width="24.0" x="86.1" y="70.1"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.12em" text-anchor="start" x="112.0" y="78.0">ROL DE ESTRATEGIA  ·  OPENSHIFT</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="26" font-weight="600" text-anchor="start" x="76.0" y="124.0">k8s_restart_after_config</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" x="76.0" y="154.0">Una sola estrategia para los tres escenarios (solo ConfigMap, solo Deployment, o ambos). k8s_ops.classify lee el kind, agrupa por namespace y decide el orden, si</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" x="76.0" y="176.0">reinicia y qué espera. No hay una variable que declare el tipo.</text>
+<rect fill="#FFFBEB" height="370.0" rx="16" ry="16" stroke="#D97706" stroke-width="1.2" width="1272.0" x="64.0" y="216.0"></rect>
+<text fill="#78350F" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.12em" text-anchor="start" x="84.0" y="244.0">ENTRADA DE LA ESTRATEGIA</text>
+<rect fill="#FEF3C7" height="24.0" rx="6" ry="6" width="251.9" x="84.0" y="262.0"></rect>
+<text fill="#78350F" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="93.0" y="278.6">artifact_url / artifact_sha256</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" x="84.0" y="290.0">URL del tar.gz de manifiestos en el repositorio de artefactos y su SHA-256. file_ops.download los usa.</text>
+<rect fill="#FEF3C7" height="24.0" rx="6" ry="6" width="88.2" x="84.0" y="321.0"></rect>
+<text fill="#78350F" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="93.0" y="337.6">namespace</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" x="84.0" y="349.0">Valor por defecto. Si un YAML trae metadata.namespace, ese manda.</text>
+<rect fill="#FEF3C7" height="24.0" rx="6" ry="6" width="148.0" x="84.0" y="380.0"></rect>
+<text fill="#78350F" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="93.0" y="396.6">k8s_manifest_kinds</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" x="84.0" y="408.0">Obligatorio. Tipos que el paquete debe traer. Si falta uno o está fuera del catálogo, falla.</text>
+<rect fill="#FEF3C7" height="24.0" rx="6" ry="6" width="205.1" x="84.0" y="439.0"></rect>
+<text fill="#78350F" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="93.0" y="455.6">k8s_restart_after_config</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" x="84.0" y="467.0">Por defecto false. Solo importa cuando viene solo ConfigMap.</text>
+<rect fill="#FDE68A" height="62.0" rx="10" ry="10" width="1240.0" x="80.0" y="500.0"></rect>
+<text fill="#92400E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" x="92.0" y="520.0">No hay una variable de tipo. k8s_ops.classify lee el kind de cada YAML (también si un archivo trae varios documentos), valida la lista permitida (Secret, ConfigMap, Service, Deployment,</text>
+<text fill="#92400E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" x="92.0" y="539.0">StatefulSet, Route) y agrupa por namespace. Si el kind no está permitido, el job falla antes de tocar el clúster.</text>
+<rect fill="#EEF2FF" height="86.0" rx="14" ry="14" stroke="#C7D2FE" stroke-width="1" width="1272.0" x="64.0" y="602.0"></rect>
+<text fill="#3730A3" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.08em" text-anchor="start" x="84.0" y="630.0">ORDEN DE APPLY  ·  lo fija la estrategia, no el orden de los archivos</text>
+<rect fill="#6D28D9" height="26.0" rx="999" ry="999" width="68.9" x="84.0" y="646.0"></rect>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.0" font-weight="600" text-anchor="start" x="94.0" y="663.2">1  Secret</text>
+<rect fill="#0F766E" height="26.0" rx="999" ry="999" width="97.9" x="160.9" y="646.0"></rect>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.0" font-weight="600" text-anchor="start" x="170.9" y="663.2">2  ConfigMap</text>
+<rect fill="#0284C7" height="26.0" rx="999" ry="999" width="77.8" x="266.7" y="646.0"></rect>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.0" font-weight="600" text-anchor="start" x="276.7" y="663.2">3  Service</text>
+<rect fill="#1D4ED8" height="26.0" rx="999" ry="999" width="179.2" x="352.5" y="646.0"></rect>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.0" font-weight="600" text-anchor="start" x="362.5" y="663.2">4  Deployment / StatefulSet</text>
+<rect fill="#B45309" height="26.0" rx="999" ry="999" width="67.0" x="539.8" y="646.0"></rect>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.0" font-weight="600" text-anchor="start" x="549.8" y="663.2">5  Route</text>
+<text fill="#3730A3" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" text-anchor="end" x="1320.0" y="664.0">Rescue: el orden inverso</text>
+<rect fill="#EEF0FB" height="338.0" rx="18" ry="18" stroke="#C7D2FE" stroke-width="1.5" width="1272.0" x="64.0" y="704.0"></rect>
+<text fill="#3730A3" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="0.14em" text-anchor="start" x="86.0" y="732.0">PREPARACIÓN</text>
+<text fill="#3730A3" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" text-anchor="start" x="215.0" y="732.0">·  Antes del block</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="750.0"></rect>
+<rect fill="#6D28D9" height="80.0" width="8.0" x="86.0" y="750.0"></rect>
+<path d="M98.0,750.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#6D28D9"></path>
+<circle cx="122.0" cy="790.0" fill="#F3EDFF" r="14" stroke="#6D28D9" stroke-width="1.2"></circle>
+<text fill="#4C1D95" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="795.0">1</text>
+<rect fill="#F3EDFF" height="24.0" rx="7" ry="7" width="105.8" x="148.0" y="762.0"></rect>
+<text fill="#4C1D95" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="778.5">secrets_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="265.8" y="780.0">read</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="800.0">Trae la credencial del repositorio de artefactos y el token del clúster desde el gestor de secretos, por su nombre. El valor no se imprime.</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="840.0"></rect>
+<rect fill="#2563EB" height="80.0" width="8.0" x="86.0" y="840.0"></rect>
+<path d="M98.0,840.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#2563EB"></path>
+<circle cx="122.0" cy="880.0" fill="#E7EFFF" r="14" stroke="#2563EB" stroke-width="1.2"></circle>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="885.0">2</text>
+<rect fill="#E7EFFF" height="24.0" rx="7" ry="7" width="74.6" x="148.0" y="852.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="868.5">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="234.6" y="870.0">connect</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="890.0">Valida la conexión al clúster y los permisos en todos los namespaces del paquete. Si falta permiso, no se despliega.</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="930.0"></rect>
+<rect fill="#57534E" height="80.0" width="8.0" x="86.0" y="930.0"></rect>
+<path d="M98.0,930.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#57534E"></path>
+<circle cx="122.0" cy="970.0" fill="#F1EEE8" r="14" stroke="#57534E" stroke-width="1.2"></circle>
+<text fill="#44403C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="975.0">3</text>
+<rect fill="#F1EEE8" height="24.0" rx="7" ry="7" width="121.4" x="148.0" y="942.0"></rect>
+<text fill="#44403C" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="958.5">deploy_record</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="281.4" y="960.0">start</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="980.0">Abre el registro del despliegue (aplicación, versión, quién, cuándo) y lee el estado anterior.</text>
+<line stroke="#15803D" stroke-linecap="round" stroke-width="1.6" x1="700.0" x2="700.0" y1="1046.0" y2="1068.0"></line>
+<polygon fill="#15803D" points="694.0,1066.0 706.0,1066.0 700.0,1076.0"></polygon>
+<rect fill="#EAF6F0" height="738.0" rx="18" ry="18" stroke="#A7F3D0" stroke-width="1.5" width="1272.0" x="64.0" y="1080.0"></rect>
+<text fill="#166534" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="0.14em" text-anchor="start" x="86.0" y="1108.0">BLOCK</text>
+<text fill="#166534" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" text-anchor="start" x="155.8" y="1108.0">·  Camino feliz</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="100.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1126.0"></rect>
+<rect fill="#0284C7" height="100.0" width="8.0" x="86.0" y="1126.0"></rect>
+<path d="M98.0,1126.0 h-4.0 a12,12 0 0 0 -12,12 v76.0 a12,12 0 0 0 12,12 h4 z" fill="#0284C7"></path>
+<circle cx="122.0" cy="1176.0" fill="#E8F4FC" r="14" stroke="#0284C7" stroke-width="1.2"></circle>
+<text fill="#0C4A6E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="1181.0">4</text>
+<rect fill="#E8F4FC" height="24.0" rx="7" ry="7" width="82.4" x="148.0" y="1138.0"></rect>
+<text fill="#0C4A6E" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1154.5">file_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="242.4" y="1156.0">download</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1176.0">Baja el tar.gz de manifiestos desde artifact_url (repositorio de artefactos), verifica el SHA-256 y lo descomprime. Ansible no descarga la</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1196.0">imagen: OpenShift la baja del registro.</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="100.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1236.0"></rect>
+<rect fill="#2563EB" height="100.0" width="8.0" x="86.0" y="1236.0"></rect>
+<path d="M98.0,1236.0 h-4.0 a12,12 0 0 0 -12,12 v76.0 a12,12 0 0 0 12,12 h4 z" fill="#2563EB"></path>
+<circle cx="122.0" cy="1286.0" fill="#E7EFFF" r="14" stroke="#2563EB" stroke-width="1.2"></circle>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="1291.0">5</text>
+<rect fill="#E7EFFF" height="24.0" rx="7" ry="7" width="74.6" x="148.0" y="1248.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1264.5">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="234.6" y="1266.0">classify</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1286.0">Lista todos los YAML. Lee el kind de cada documento, también si un archivo trae varios separados por ---. Valida la lista</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1306.0">permitida y agrupa por namespace y por kind (config, service, workload, route). Si un tipo declarado falta o no es permitido, falla aquí, sin tocar el clúster.</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1346.0"></rect>
+<rect fill="#0F766E" height="80.0" width="8.0" x="86.0" y="1346.0"></rect>
+<path d="M98.0,1346.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#0F766E"></path>
+<circle cx="122.0" cy="1386.0" fill="#E6F6F1" r="14" stroke="#0F766E" stroke-width="1.2"></circle>
+<text fill="#134E4A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="1391.0">6</text>
+<rect fill="#E6F6F1" height="24.0" rx="7" ry="7" width="113.6" x="148.0" y="1358.0"></rect>
+<text fill="#134E4A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1374.5">template_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="273.6" y="1376.0">render</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1396.0">Reemplaza los placeholders, si los hay (namespace, tag). La referencia de la imagen ya viene en el Deployment, con el tag que fijó el CI.</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1436.0"></rect>
+<rect fill="#2563EB" height="80.0" width="8.0" x="86.0" y="1436.0"></rect>
+<path d="M98.0,1436.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#2563EB"></path>
+<circle cx="122.0" cy="1476.0" fill="#E7EFFF" r="14" stroke="#2563EB" stroke-width="1.2"></circle>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="1481.0">7</text>
+<rect fill="#E7EFFF" height="24.0" rx="7" ry="7" width="74.6" x="148.0" y="1448.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1464.5">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="234.6" y="1466.0">info</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1486.0">Lee y guarda el estado actual de cada objeto, para poder revertir si falla.</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1526.0"></rect>
+<rect fill="#2563EB" height="80.0" width="8.0" x="86.0" y="1526.0"></rect>
+<path d="M98.0,1526.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#2563EB"></path>
+<circle cx="122.0" cy="1566.0" fill="#E7EFFF" r="14" stroke="#2563EB" stroke-width="1.2"></circle>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="1571.0">8</text>
+<rect fill="#E7EFFF" height="24.0" rx="7" ry="7" width="74.6" x="148.0" y="1538.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1554.5">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="234.6" y="1556.0">apply</text>
+<rect fill="#E7EFFF" height="20.0" rx="999" ry="999" width="133.1" x="300.6" y="1540.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" text-anchor="start" x="308.6" y="1553.8">por namespace y kind</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1576.0">Aplica en orden fijo dentro de cada namespace: Secret y ConfigMap, luego Service, después Deployment o StatefulSet, y al final Route.</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1616.0"></rect>
+<rect fill="#2563EB" height="80.0" width="8.0" x="86.0" y="1616.0"></rect>
+<path d="M98.0,1616.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#2563EB"></path>
+<circle cx="122.0" cy="1656.0" fill="#E7EFFF" r="14" stroke="#2563EB" stroke-width="1.2"></circle>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="1661.0">9</text>
+<rect fill="#E7EFFF" height="24.0" rx="7" ry="7" width="74.6" x="148.0" y="1628.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1644.5">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="234.6" y="1646.0">rollout_restart</text>
+<rect fill="#E7EFFF" height="20.0" rx="999" ry="999" width="84.5" x="473.9" y="1630.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" text-anchor="start" x="481.9" y="1643.8">solo si aplica</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1666.0">Solo si vino ConfigMap sin Deployment y k8s_restart_after_config es true. Si no, este paso no corre.</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1706.0"></rect>
+<rect fill="#2563EB" height="80.0" width="8.0" x="86.0" y="1706.0"></rect>
+<path d="M98.0,1706.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#2563EB"></path>
+<circle cx="122.0" cy="1746.0" fill="#E7EFFF" r="14" stroke="#2563EB" stroke-width="1.2"></circle>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="1751.0">10</text>
+<rect fill="#E7EFFF" height="24.0" rx="7" ry="7" width="74.6" x="148.0" y="1718.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1734.5">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="234.6" y="1736.0">rollout_status</text>
+<rect fill="#E7EFFF" height="20.0" rx="999" ry="999" width="169.2" x="397.7" y="1720.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" text-anchor="start" x="405.7" y="1733.8">si hubo Deployment o restart</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1756.0">Espera a que cada Deployment (o StatefulSet) quede listo. Si no hubo carga de trabajo ni restart, este paso no corre.</text>
+<line stroke="#C2410C" stroke-linecap="round" stroke-width="1.6" x1="700.0" x2="700.0" y1="1822.0" y2="1844.0"></line>
+<polygon fill="#C2410C" points="694.0,1842.0 706.0,1842.0 700.0,1852.0"></polygon>
+<text fill="#C2410C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" text-anchor="start" x="714.0" y="1842.0">si falla</text>
+<rect fill="#FBF1E6" height="158.0" rx="18" ry="18" stroke="#FDBA74" stroke-width="1.5" width="1272.0" x="64.0" y="1856.0"></rect>
+<text fill="#9A3412" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="0.14em" text-anchor="start" x="86.0" y="1884.0">RESCUE</text>
+<text fill="#9A3412" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" text-anchor="start" x="165.1" y="1884.0">·  Si algo falla</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="1902.0"></rect>
+<rect fill="#D97706" height="80.0" width="8.0" x="86.0" y="1902.0"></rect>
+<path d="M98.0,1902.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#D97706"></path>
+<circle cx="122.0" cy="1942.0" fill="#FEF3C7" r="14" stroke="#D97706" stroke-width="1.2"></circle>
+<text fill="#78350F" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="1947.0">11</text>
+<rect fill="#FEF3C7" height="24.0" rx="7" ry="7" width="98.0" x="148.0" y="1914.0"></rect>
+<text fill="#78350F" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="1930.5">estrategia</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="258.0" y="1932.0">restaurar</text>
+<rect fill="#FEF3C7" height="20.0" rx="999" ry="999" width="89.0" x="367.1" y="1916.0"></rect>
+<text fill="#78350F" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" text-anchor="start" x="375.1" y="1929.8">orden inverso</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="1952.0">Revierte en orden inverso: k8s_ops.rollback del Deployment y k8s_ops.apply del estado guardado en el paso 7 para el resto.</text>
+<line stroke="#57534E" stroke-linecap="round" stroke-width="1.6" x1="700.0" x2="700.0" y1="2018.0" y2="2040.0"></line>
+<polygon fill="#57534E" points="694.0,2038.0 706.0,2038.0 700.0,2048.0"></polygon>
+<text fill="#57534E" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" text-anchor="start" x="714.0" y="2038.0">siempre</text>
+<rect fill="#F0EEE9" height="158.0" rx="18" ry="18" stroke="#D6D3D1" stroke-width="1.5" width="1272.0" x="64.0" y="2052.0"></rect>
+<text fill="#44403C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="0.14em" text-anchor="start" x="86.0" y="2080.0">ALWAYS</text>
+<text fill="#44403C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" text-anchor="start" x="168.9" y="2080.0">·  Siempre, al terminar</text>
+<rect fill="#FFFFFF" filter="url(#diag3-shadowSoft-4)" height="80.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="1228.0" x="86.0" y="2098.0"></rect>
+<rect fill="#57534E" height="80.0" width="8.0" x="86.0" y="2098.0"></rect>
+<path d="M98.0,2098.0 h-4.0 a12,12 0 0 0 -12,12 v56.0 a12,12 0 0 0 12,12 h4 z" fill="#57534E"></path>
+<circle cx="122.0" cy="2138.0" fill="#F1EEE8" r="14" stroke="#57534E" stroke-width="1.2"></circle>
+<text fill="#44403C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle" x="122.0" y="2143.0">12</text>
+<rect fill="#F1EEE8" height="24.0" rx="7" ry="7" width="121.4" x="148.0" y="2110.0"></rect>
+<text fill="#44403C" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="158.0" y="2126.6">deploy_record</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" text-anchor="start" x="281.4" y="2128.0">finish</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="148.0" y="2148.0">Cierra el registro con OK o FALLÓ. No guarda secretos.</text>
+<line stroke="#E4DED4" stroke-linecap="round" stroke-width="1" x1="76.0" x2="1324.0" y1="2228.0" y2="2228.0"></line>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="76.0" y="2252.0">connect va en la preparación, fuera del block: si no hay sesión, no se aplica nada y no hay que hacer rollback. classify falla antes de tocar el clúster si aparece un kind no permitido.</text>
+</svg>
+</div>
+<figcaption>strategy_deploy_k8s: flujo con block, rescue y always</figcaption></figure>
+<ol class="steps">
+<li><code>secrets_ops.read</code> (adaptador): trae el token del clúster y, si hace falta, la credencial del repositorio de artefactos.</li>
+<li><code>k8s_ops.connect</code>: valida la conexión al clúster y los permisos en todos los namespaces del paquete.</li>
+<li><code>deploy_record.start</code>: abre el registro del despliegue y lee el fact local de la versión anterior.</li>
+<li><code>file_ops.download</code>: baja el <code>tar.gz</code>, verifica el SHA-256 y lo descomprime.</li>
+<li><code>k8s_ops.classify</code> : lista los YAML con <code>file_ops.find</code>, lee el <code>kind</code> de cada documento (también si un archivo trae varios separados por <code>---</code>), valida que sea permitido (Secret, ConfigMap, Service, Deployment, StatefulSet, Route) y los agrupa por namespace y por kind (config, service, workload, route). Si un tipo declarado falta o no es permitido, falla aquí, sin tocar el clúster.</li>
+<li><code>template_ops.render</code>: reemplaza placeholders, si los hay (namespace, tag).</li>
+<li><code>k8s_ops.info</code>: guarda el estado actual de cada objeto, para poder revertir.</li>
+<li><code>k8s_ops.apply</code>: aplica en orden config, service, workload y route, dentro de cada namespace.</li>
+<li><code>k8s_ops.rollout_restart</code> : solo si vino ConfigMap sin Deployment y el flag está en <code>true</code>.</li>
+<li><code>k8s_ops.rollout_status</code>: espera cada Deployment, si hubo Deployment o restart.</li>
+<li><strong>Rescue.</strong> Revierte en orden inverso: <code>k8s_ops.rollback</code> del Deployment y <code>k8s_ops.apply</code> del estado guardado en el paso 7 para el resto.</li>
+<li><strong>Always.</strong> <code>deploy_record.finish</code> cierra el registro con OK o FALLÓ. Escribe el fact local y una línea en el log, si corresponde.</li>
+</ol>
+<h3 id="deploy-record-archivos">Qué escribe deploy_record</h3>
+<p class="lead">El rol deja constancia en <strong>dos archivos</strong>. Solo <code>finish</code> (paso 12) escribe, y solo si cambió la versión, el resultado no fue <code>ok</code> o no había registro anterior: una segunda corrida idéntica no genera cambios. <code>start</code> (paso 3) no escribe: lee el fact local para saber la versión anterior.</p>
+<div class="filecards">
+<div class="filecard">
+<span class="badge ansible">Estándar de Ansible</span>
+<h3>Fact local</h3>
+<p class="path"><code>/etc/ansible/facts.d/deploy_ms-pagos.fact</code></p>
+<ul>
+<li>La carpeta <code>/etc/ansible/facts.d</code> es el directorio estándar de custom facts locales de Ansible. El formato JSON es el que Ansible acepta para esos archivos <code>.fact</code>.</li>
+<li>Ansible lo lee solo durante <code>gather_facts</code> y lo expone como <code>ansible_local.deploy_ms-pagos</code>. <code>start</code> también lo lee de forma directa, así funciona aunque el playbook tenga <code>gather_facts: false</code>.</li>
+<li>El contenido lo definimos nosotros: <code>version</code> (la versión activa), <code>estado_nodo</code> y <code>artifact_checksum</code>.</li>
+<li><code>finish</code> lo escribe; <code>start</code> lo lee en el siguiente despliegue.</li>
+<li>La ruta se configura con <code>deploy_record_facts_dir</code>.</li>
+</ul>
+</div>
+<div class="filecard">
+<span class="badge custom">Nuestro (no es de Ansible)</span>
+<h3>Log de despliegues</h3>
+<p class="path"><code>/var/log/despliegues/ms-pagos.log</code></p>
+<ul>
+<li>Este archivo no es de Ansible: el nombre y la ruta los definimos nosotros y se pueden cambiar (<code>deploy_record_log_dir</code>).</li>
+<li>Cada despliegue agrega una línea JSON con la versión intentada, el resultado (<code>ok</code>, <code>fallido</code> o <code>rollback</code>), la fecha y los orígenes de los secretos (nunca los valores).</li>
+<li>De forma opcional envía esa misma línea a un colector (<code>deploy_record_ship_url</code>).</li>
+<li>Rota por tamaño: <code>deploy_record_log_max_bytes</code> y <code>deploy_record_log_keep</code>.</li>
+</ul>
+</div>
+</div>
+</section>
+<section id="escenarios"><h2>Los tres escenarios, lado a lado</h2>
+<figure tabindex="0"><svg role="img" viewbox="0 0 1000 225" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Decisión según manifiestos</title><rect fill="#eef3fb" height="225" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">¿Qué contiene el paquete?</text><text fill="#1f2430" font-size="18" x="24" y="80">Solo ConfigMap → aplicar → reiniciar el Deployment solo si se solicita</text><text fill="#1f2430" font-size="18" x="24" y="115">Solo Deployment → aplicar → verificar rollout</text><text fill="#1f2430" font-size="18" x="24" y="150">Ambos → aplicar ConfigMap y Deployment → verificar rollout</text><text fill="#1f2430" font-size="18" x="24" y="185">Si falla la validación, detener antes de aplicar; ante fallo posterior, evaluar rollback.</text></svg><figcaption>Decisión según manifiestos</figcaption></figure><p class="lead">Lo que cambia es el contenido del paquete (lo arma el CI). La única diferencia en el JSON es <code>k8s_restart_after_config</code>, y solo importa cuando viene solo ConfigMap.</p>
+<figure aria-label="Tres escenarios de strategy_deploy_k8s" class="viewer" data-h="1137" data-w="2480" id="v-escenarios" tabindex="0">
+<div class="vbar"><span class="vtitle">Tres escenarios de strategy_deploy_k8s</span>
+</div>
+<div class="vstage"><svg role="img" viewbox="0 0 2480 1137" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Tres escenarios de strategy_deploy_k8s</title>
+<defs>
+<filter height="124%" id="diag4-shadow-5" width="116%" x="-8%" y="-8%"><fedropshadow dx="0" dy="2" flood-color="#1A1814" flood-opacity="0.08" stddeviation="3.5"></fedropshadow></filter>
+<filter height="120%" id="diag4-shadowSoft-5" width="112%" x="-6%" y="-6%"><fedropshadow dx="0" dy="1" flood-color="#1A1814" flood-opacity="0.06" stddeviation="2"></fedropshadow></filter>
+</defs>
+<rect fill="#F3F0E8" height="100%" width="100%"></rect>
+<rect fill="#2563EB" height="26.0" rx="5" ry="5" width="26.0" x="56.0" y="36.0"></rect>
+<rect fill="#0F766E" height="26.0" opacity="0.95" rx="5" ry="5" width="26.0" x="66.9" y="46.9"></rect>
+<rect fill="none" height="26.0" rx="5" ry="5" stroke="#F3F0E8" stroke-width="1.5" width="26.0" x="66.9" y="46.9"></rect>
+<text fill="#6B645C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.14em" text-anchor="start" x="96.0" y="54.0">UNA ESTRATEGIA, TRES CASOS</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="40" font-weight="700" text-anchor="start" x="56.0" y="100.0">Los tres escenarios de strategy_deploy_k8s</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" x="56.0" y="132.0">Lo que cambia entre escenarios es el contenido del paquete (lo arma el CI). La única diferencia en el JSON es k8s_restart_after_config, y solo importa cuando viene solo ConfigMap. classify lee el kind y decide sola. No hace falta una variable de tipo.</text>
+<rect fill="#EEF0FB" height="96.0" rx="16" ry="16" stroke="#C7D2FE" stroke-width="1" width="2368.0" x="56.0" y="200.0"></rect>
+<text fill="#3730A3" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.12em" text-anchor="start" x="80.0" y="228.0">LOS TRES CASOS COMPARTEN</text>
+<text fill="#3730A3" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="80.0" y="256.0">Preparación</text>
+<rect fill="#F3EDFF" height="24.0" rx="7" ry="7" width="147.7" x="190.0" y="238.0"></rect>
+<text fill="#4C1D95" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="12" font-weight="600" text-anchor="start" x="199.0" y="254.2">secrets_ops · read</text>
+<rect fill="#E7EFFF" height="24.0" rx="7" ry="7" width="140.5" x="345.7" y="238.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="12" font-weight="600" text-anchor="start" x="354.7" y="254.2">k8s_ops · connect</text>
+<rect fill="#F1EEE8" height="24.0" rx="7" ry="7" width="169.3" x="494.1" y="238.0"></rect>
+<text fill="#44403C" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="12" font-weight="600" text-anchor="start" x="503.1" y="254.2">deploy_record · start</text>
+<text fill="#44403C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="80.0" y="284.0">Always</text>
+<rect fill="#F1EEE8" height="24.0" rx="7" ry="7" width="176.5" x="190.0" y="266.0"></rect>
+<text fill="#44403C" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="12" font-weight="600" text-anchor="start" x="199.0" y="282.2">deploy_record · finish</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" text-anchor="end" x="2400.0" y="258.0">Lo que cambia está en el block y en el rescue.</text>
+<rect fill="#FFFCF7" filter="url(#diag4-shadow-5)" height="697.0" rx="20" ry="20" stroke="#E4DED4" stroke-width="1.2" width="770.7" x="56.0" y="320.0"></rect>
+<path d="M76.0,320.0 h730.7 a20,20 0 0 1 20,20 v4 h-770.7 v-4 a20,20 0 0 1 20,-20 z" fill="#1E3A8A"></path>
+<rect fill="#1E3A8A" height="22.0" rx="999" ry="999" width="58.3" x="76.0" y="352.0"></rect>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" text-anchor="start" x="86.0" y="366.9">Caso A</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" x="76.0" y="388.0">Solo el Deployment</text>
+<rect fill="#F8F5EF" height="100.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="730.7" x="76.0" y="404.0"></rect>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="88.0" y="426.0">paquete</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="88.0" y="444.0">deployment.yml (kind: Deployment)</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="88.0" y="469.0">flag</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="88.0" y="487.0">no se envía (no aplica)</text>
+<rect fill="#EAF6F0" height="190.0" rx="14" ry="14" stroke="#A7F3D0" stroke-width="1.2" width="730.7" x="76.0" y="516.0"></rect>
+<text fill="#166534" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.12em" text-anchor="start" x="90.0" y="538.0">BLOCK</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="84.0" y="548.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="84.0" y="548.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="96.0" y="556.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="103.0" y="569.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="164.2" y="571.0">apply</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="96.0" y="586.0">Paso 8. Aplica el Deployment. La imagen y el tag ya vienen en el YAML, fijados por el CI.</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="84.0" y="623.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="84.0" y="623.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="96.0" y="631.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="103.0" y="644.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="164.2" y="646.0">rollout_status</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="96.0" y="661.0">Paso 10. Espera a que las réplicas queden listas. El rollout ocurre porque cambió la carga de trabajo.</text>
+<rect fill="#FBF1E6" height="115.0" rx="14" ry="14" stroke="#FDBA74" stroke-width="1.2" width="730.7" x="76.0" y="718.0"></rect>
+<text fill="#9A3412" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.12em" text-anchor="start" x="90.0" y="740.0">RESCUE</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="84.0" y="750.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="84.0" y="750.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="96.0" y="758.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="103.0" y="771.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="164.2" y="773.0">rollback</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="96.0" y="788.0">Paso 11. Vuelve el contenedor a la imagen anterior, por digest, la que se guardó con info.</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="76.0" y="983.0">No hace falta restart: el Deployment ya entra en rollout al aplicarse. El flag se ignora.</text>
+<rect fill="#FFFCF7" filter="url(#diag4-shadow-5)" height="697.0" rx="20" ry="20" stroke="#E4DED4" stroke-width="1.2" width="770.7" x="854.7" y="320.0"></rect>
+<path d="M874.7,320.0 h730.7 a20,20 0 0 1 20,20 v4 h-770.7 v-4 a20,20 0 0 1 20,-20 z" fill="#0F766E"></path>
+<rect fill="#0F766E" height="22.0" rx="999" ry="999" width="57.3" x="874.7" y="352.0"></rect>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" text-anchor="start" x="884.7" y="366.9">Caso B</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" x="874.7" y="388.0">Solo el ConfigMap</text>
+<rect fill="#F8F5EF" height="100.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="730.7" x="874.7" y="404.0"></rect>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="886.7" y="426.0">paquete</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="886.7" y="444.0">configmap.yml (kind: ConfigMap)</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="886.7" y="469.0">k8s_restart_after_config</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="886.7" y="487.0">true</text>
+<rect fill="#EAF6F0" height="265.0" rx="14" ry="14" stroke="#A7F3D0" stroke-width="1.2" width="730.7" x="874.7" y="516.0"></rect>
+<text fill="#166534" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.12em" text-anchor="start" x="888.7" y="538.0">BLOCK</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="882.7" y="548.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="882.7" y="548.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="894.7" y="556.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="901.7" y="569.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="962.8" y="571.0">apply</text>
+<rect fill="#E7EFFF" height="18.0" rx="999" ry="999" width="44.6" x="1012.9" y="557.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" text-anchor="start" x="1018.9" y="569.5">paso 8</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="894.7" y="586.0">Aplica el ConfigMap.</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="882.7" y="623.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="882.7" y="623.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="894.7" y="631.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="901.7" y="644.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="962.8" y="646.0">rollout_restart</text>
+<rect fill="#E7EFFF" height="18.0" rx="999" ry="999" width="129.0" x="1096.9" y="632.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" text-anchor="start" x="1102.9" y="644.5">paso 9 · si el flag es true</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="894.7" y="661.0">Los pods no leen solos el ConfigMap nuevo. Se reinicia el Deployment ya existente.</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="882.7" y="698.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="882.7" y="698.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="894.7" y="706.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="901.7" y="719.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="962.8" y="721.0">rollout_status</text>
+<rect fill="#E7EFFF" height="18.0" rx="999" ry="999" width="49.0" x="1088.5" y="707.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" text-anchor="start" x="1094.5" y="719.5">paso 10</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="894.7" y="736.0">Espera a que el Deployment reiniciado quede listo.</text>
+<rect fill="#FBF1E6" height="115.0" rx="14" ry="14" stroke="#FDBA74" stroke-width="1.2" width="730.7" x="874.7" y="793.0"></rect>
+<text fill="#9A3412" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.12em" text-anchor="start" x="888.7" y="815.0">RESCUE</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="882.7" y="825.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="882.7" y="825.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="894.7" y="833.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="901.7" y="846.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="962.8" y="848.0">apply</text>
+<rect fill="#E7EFFF" height="18.0" rx="999" ry="999" width="85.5" x="1012.9" y="834.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" text-anchor="start" x="1018.9" y="846.5">estado anterior</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="894.7" y="863.0">Paso 11. Reaplica el ConfigMap que se guardó con info.</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="874.7" y="983.0">Sin el flag en true, la config queda aplicada y los pods la toman cuando se reinicien.</text>
+<rect fill="#FFFCF7" filter="url(#diag4-shadow-5)" height="697.0" rx="20" ry="20" stroke="#E4DED4" stroke-width="1.2" width="770.7" x="1653.3" y="320.0"></rect>
+<path d="M1673.3,320.0 h730.7 a20,20 0 0 1 20,20 v4 h-770.7 v-4 a20,20 0 0 1 20,-20 z" fill="#9A3412"></path>
+<rect fill="#9A3412" height="22.0" rx="999" ry="999" width="58.2" x="1673.3" y="352.0"></rect>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" text-anchor="start" x="1683.3" y="366.9">Caso C</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" x="1673.3" y="388.0">ConfigMap y Deployment</text>
+<rect fill="#F8F5EF" height="100.0" rx="12" ry="12" stroke="#E4DED4" stroke-width="1" width="730.7" x="1673.3" y="404.0"></rect>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="1685.3" y="426.0">paquete</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1685.3" y="444.0">configmap.yml y deployment.yml</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="1685.3" y="469.0">flag</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1685.3" y="487.0">no se envía (no aplica)</text>
+<rect fill="#EAF6F0" height="265.0" rx="14" ry="14" stroke="#A7F3D0" stroke-width="1.2" width="730.7" x="1673.3" y="516.0"></rect>
+<text fill="#166534" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.12em" text-anchor="start" x="1687.3" y="538.0">BLOCK</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="1681.3" y="548.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="1681.3" y="548.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="1693.3" y="556.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="1700.3" y="569.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="1761.5" y="571.0">apply</text>
+<rect fill="#E7EFFF" height="18.0" rx="999" ry="999" width="123.8" x="1811.5" y="557.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" text-anchor="start" x="1817.5" y="569.5">paso 8 · config primero</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1693.3" y="586.0">Aplica primero el ConfigMap, para que los pods nuevos arranquen ya con ella.</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="1681.3" y="623.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="1681.3" y="623.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="1693.3" y="631.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="1700.3" y="644.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="1761.5" y="646.0">apply</text>
+<rect fill="#E7EFFF" height="18.0" rx="999" ry="999" width="125.3" x="1811.5" y="632.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" text-anchor="start" x="1817.5" y="644.5">después el Deployment</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1693.3" y="661.0">Aplica el Deployment. El rollout ocurre solo: no hace falta restart.</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="1681.3" y="698.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="1681.3" y="698.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="1693.3" y="706.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="1700.3" y="719.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="1761.5" y="721.0">rollout_status</text>
+<rect fill="#E7EFFF" height="18.0" rx="999" ry="999" width="49.0" x="1887.2" y="707.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" text-anchor="start" x="1893.2" y="719.5">paso 10</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1693.3" y="736.0">Espera a que el Deployment quede listo.</text>
+<rect fill="#FBF1E6" height="190.0" rx="14" ry="14" stroke="#FDBA74" stroke-width="1.2" width="730.7" x="1673.3" y="793.0"></rect>
+<text fill="#9A3412" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.12em" text-anchor="start" x="1687.3" y="815.0">RESCUE</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="1681.3" y="825.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="1681.3" y="825.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="1693.3" y="833.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="1700.3" y="846.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="1761.5" y="848.0">rollback</text>
+<rect fill="#E7EFFF" height="18.0" rx="999" ry="999" width="121.6" x="1836.7" y="834.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" text-anchor="start" x="1842.7" y="846.5">primero el Deployment</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1693.3" y="863.0">Paso 11, orden inverso: primero vuelve la carga de trabajo a la imagen anterior.</text>
+<rect fill="#FFFFFF" height="67.0" rx="10" ry="10" stroke="#E4DED4" stroke-width="1" width="714.7" x="1681.3" y="900.0"></rect>
+<rect fill="#2563EB" height="67.0" width="6.0" x="1681.3" y="900.0"></rect>
+<rect fill="#E7EFFF" height="20.0" rx="6" ry="6" width="60.2" x="1693.3" y="908.0"></rect>
+<text fill="#1E3A8A" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="11" font-weight="600" text-anchor="start" x="1700.3" y="921.9">k8s_ops</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="14" font-weight="600" text-anchor="start" x="1761.5" y="923.0">apply</text>
+<rect fill="#E7EFFF" height="18.0" rx="999" ry="999" width="106.2" x="1811.5" y="909.0"></rect>
+<text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" text-anchor="start" x="1817.5" y="921.5">luego el ConfigMap</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1693.3" y="938.0">Reaplica el ConfigMap anterior, guardado con info.</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="1673.3" y="983.0">El orden lo fija classify, aunque los archivos vengan en otro orden. El flag se ignora.</text>
+</svg>
+</div>
+<figcaption>Tres escenarios de strategy_deploy_k8s</figcaption></figure>
+<div class="tw"><table><caption>6. Los tres escenarios, lado a lado</caption><thead><tr><th scope="col">Escenario</th><th scope="col">Contenido del paquete</th><th scope="col">JSON</th><th scope="col">Pasos del block que corren</th></tr></thead><tbody>
+<tr><td>Solo Deployment</td><td><code>deployment.yml</code></td><td>Sin flag</td><td>8 y 10. El cambio de imagen dispara el rollout solo.</td></tr>
+<tr><td>Solo ConfigMap</td><td><code>configmap.yml</code></td><td><code>k8s_manifest_kinds: ["ConfigMap"]</code>, <code>k8s_restart_after_config: true</code> y <code>strategy_deploy_k8s_restart_targets</code></td><td>8, luego 9 si el flag está en <code>true</code>, luego 10.</td></tr>
+<tr><td>ConfigMap y Deployment</td><td>Los dos</td><td>Sin flag</td><td>8 (config primero) y 10, sin restart.</td></tr>
+</tbody></table></div>
+</section>
+
+
+
+<section id="namespaces"><h2>Varios microservicios y varios namespaces</h2>
+<p class="lead">La misma estrategia soporta un paquete con manifiestos de varios microservicios, incluso en namespaces distintos. <code>namespace</code> en el JSON es el valor por defecto; el <code>metadata.namespace</code> de un YAML gana. Recomendación: un job por microservicio cuando son independientes, y un solo job cuando el release va coordinado.</p>
+<figure aria-label="Varios microservicios y varios namespaces" class="viewer" data-h="820" data-w="1680" id="v-namespaces" tabindex="0">
+<div class="vbar"><span class="vtitle">Varios microservicios y varios namespaces</span>
+</div>
+<div class="vstage"><svg role="img" viewbox="0 0 1680 820" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Varios microservicios y varios namespaces</title>
+<defs>
+<filter height="124%" id="diag8-shadow-9" width="116%" x="-8%" y="-8%"><fedropshadow dx="0" dy="2" flood-color="#1A1814" flood-opacity="0.08" stddeviation="3.5"></fedropshadow></filter>
+<filter height="120%" id="diag8-shadowSoft-9" width="112%" x="-6%" y="-6%"><fedropshadow dx="0" dy="1" flood-color="#1A1814" flood-opacity="0.06" stddeviation="2"></fedropshadow></filter>
+</defs>
+<rect fill="#F3F0E8" height="100%" width="100%"></rect>
+<rect fill="#2563EB" height="26.0" rx="5" ry="5" width="26.0" x="56.0" y="38.0"></rect>
+<rect fill="#0F766E" height="26.0" opacity="0.95" rx="5" ry="5" width="26.0" x="66.9" y="48.9"></rect>
+<rect fill="none" height="26.0" rx="5" ry="5" stroke="#F3F0E8" stroke-width="1.5" width="26.0" x="66.9" y="48.9"></rect>
+<text fill="#6B645C" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.14em" text-anchor="start" x="96.0" y="56.0">VARIOS MICROSERVICIOS</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="40" font-weight="700" text-anchor="start" x="56.0" y="102.0">Un job, varios namespaces</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" x="56.0" y="134.0">namespace en el JSON es el valor por defecto. Si un YAML trae su propio metadata.namespace, ese manda. classify agrupa por namespace y por kind; el apply sigue el mismo orden dentro de cada</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" x="56.0" y="158.0">uno.</text>
+<rect fill="#EEF0FB" filter="url(#diag8-shadowSoft-9)" height="260.0" rx="16" ry="16" stroke="#C7D2FE" stroke-width="1.4" width="361.0" x="64.0" y="220.0"></rect>
+<circle cx="96.0" cy="256.0" fill="#4F46E5" r="18"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" x="96.0" y="262.0">1</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" x="122.0" y="262.0">JSON del Job Template</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="298.0">namespace: "pagos-dev" · valor por defecto</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="319.0">para los YAML que no lo traen.</text>
+<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="429.0" x2="446.0" y1="350.0" y2="350.0"></line>
+<polygon fill="#6B645C" points="457.0,350.0 446.0,356.0 446.0,344.0"></polygon>
+<rect fill="#E6F6F1" filter="url(#diag8-shadowSoft-9)" height="260.0" rx="16" ry="16" stroke="#99E0CF" stroke-width="1.4" width="361.0" x="461.0" y="220.0"></rect>
+<circle cx="493.0" cy="256.0" fill="#0F766E" r="18"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" x="493.0" y="262.0">2</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" x="519.0" y="262.0">YAML con metadata.namespace</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="481.0" y="298.0">Si el manifiesto declara su namespace, ese</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="481.0" y="319.0">gana sobre el JSON.</text>
+<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="826.0" x2="843.0" y1="350.0" y2="350.0"></line>
+<polygon fill="#6B645C" points="854.0,350.0 843.0,356.0 843.0,344.0"></polygon>
+<rect fill="#FFFBEB" filter="url(#diag8-shadowSoft-9)" height="260.0" rx="16" ry="16" stroke="#FCD9A0" stroke-width="1.4" width="361.0" x="858.0" y="220.0"></rect>
+<circle cx="890.0" cy="256.0" fill="#D97706" r="18"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" x="890.0" y="262.0">3</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" x="916.0" y="262.0">classify  ·  agrupa</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="878.0" y="298.0">Arma k8s_ops_classified por namespace y</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="878.0" y="319.0">por kind: config, service, workload, route.</text>
+<line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="1223.0" x2="1240.0" y1="350.0" y2="350.0"></line>
+<polygon fill="#6B645C" points="1251.0,350.0 1240.0,356.0 1240.0,344.0"></polygon>
+<rect fill="#F3F6FF" filter="url(#diag8-shadowSoft-9)" height="260.0" rx="16" ry="16" stroke="#C7D6FA" stroke-width="1.4" width="361.0" x="1255.0" y="220.0"></rect>
+<circle cx="1287.0" cy="256.0" fill="#2563EB" r="18"></circle>
+<text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" x="1287.0" y="262.0">4</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" x="1313.0" y="262.0">apply y rollout</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1275.0" y="298.0">Mismo orden (config → service → workload</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1275.0" y="319.0">→ route) dentro de cada namespace.</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1275.0" y="340.0">rollout_status espera cada Deployment por</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1275.0" y="361.0">separado.</text>
+<rect fill="#FFFFFF" filter="url(#diag8-shadowSoft-9)" height="230.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="501.3" x="64.0" y="520.0"></rect>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="700" text-anchor="start" x="84.0" y="552.0">Permisos</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="580.0">La credencial del clúster necesita permisos en todos los</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="601.0">namespaces del paquete. k8s_ops.connect lo valida antes de</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="84.0" y="622.0">aplicar nada.</text>
+<rect fill="#FFFFFF" filter="url(#diag8-shadowSoft-9)" height="230.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="501.3" x="589.3" y="520.0"></rect>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="700" text-anchor="start" x="609.3" y="552.0">Si fallan</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="609.3" y="580.0">Si un Deployment falla, el rescue revierte todos los objetos que</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="609.3" y="601.0">se aplicaron en ese job, en orden inverso.</text>
+<rect fill="#FFFFFF" filter="url(#diag8-shadowSoft-9)" height="230.0" rx="14" ry="14" stroke="#E4DED4" stroke-width="1" width="501.3" x="1114.7" y="520.0"></rect>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="700" text-anchor="start" x="1134.7" y="552.0">Cuándo usarlo</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1134.7" y="580.0">Úsalo para microservicios que se liberan juntos (un release</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1134.7" y="601.0">coordinado). Si son independientes, es mejor un job por</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1134.7" y="622.0">microservicio: la falla de uno no revierte a los demás y el registro</text>
+<text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="1134.7" y="643.0">queda limpio por aplicación.</text>
+</svg>
+</div>
+<figcaption>Varios microservicios y varios namespaces</figcaption></figure>
+</section>
+<h2>Comprobación y renovación del token</h2><ul>
+<li><code>k8s_ops/token_check</code> pregunta al clúster si el token funciona y lee su vencimiento. Estados: <code>ok</code>, <code>por_vencer</code>, <code>vencido</code>, <code>inoperativo</code>.</li>
+<li>Si está <code>por_vencer</code>: exige un gestor de origen (<code>secrets_ops_sources.token</code>) y <code>token_serviceaccount.namespace</code> y <code>name</code>. Pide un token nuevo con <b>TokenRequest</b> (<code>k8s_ops/token_renew</code>), lo vuelve a comprobar, exige que venza después del anterior, lo <b>guarda en el gestor de origen</b> (<code>secrets_ops/write</code>) y lo usa.</li>
+<li>Si está <code>vencido</code> o <code>inoperativo</code>, falla: no se puede renovar con él.</li>
+<li>En modo <code>--check</code> solo se comprueba y no se renueva. Un token opaco que funciona sigue con un aviso (no tiene vencimiento legible).</li>
+</ul><h2>Recuperación ante fallos</h2><ol>
+<li>Guarda la tarea y el mensaje del fallo.</li>
+<li>Revierte los objetos aplicados <b>en orden inverso</b> (<code>revert_guarded.yml</code> → <code>revert.yml</code>): si el objeto existía antes, reaplica su estado previo limpio; si era nuevo, lo borra. Se usa <code>k8s_ops/apply</code> con <code>k8s_ops_force_conflicts: true</code>.</li>
+<li>Resultado: <code>rollback</code> si se restauró todo; <code>rollback_fallido</code> si algún objeto no se pudo restaurar. Si no se había aplicado nada, queda <code>fallido</code>.</li>
+<li>Termina con <code>fail</code> indicando tarea, mensaje y resultado. Si falló <b>antes</b> de conectar (por ejemplo, al validar o al clasificar) no hay objetos que revertir.</li>
+</ol><h2>Cierre de la ejecución</h2><ol>
+<li>Publica <code>strategy_deploy_k8s_result</code>.</li>
+<li>Borra el directorio temporal (<code>file_ops/delete</code>). Si la limpieza falla solo avisa.</li>
+<li>Cierra el registro (<code>deploy_record/finish</code>) y suelta el lock (<code>lock_ops/release</code>). Si el cierre falla, igual suelta el lock y falla.</li>
+</ol><h2>Gestión de secretos con CyberArk</h2><div class="note">Estado: el adaptador CyberArk requiere implementación y validación antes de su uso.</div><h3>1 Idea en una frase</h3><p><b>Leer</b> se hace por el <b>CCP</b> (Central Credential Provider). <b>Escribir</b> se hace por la <b>API REST de PVWA</b>, porque el CCP solo lee. Escribir hace falta para guardar el token renovado de Kubernetes.</p><div class="two">
+<div class="box"><b>Lectura (CCP)</b><ul>
+<li>Módulo oficial <code>cyberark.pas.cyberark_credential</code> (colección <code>cyberark.pas</code> 1.0.40, versión fijada).</li>
+<li>Autenticación de la aplicación: <b>AppID</b>, más las restricciones que configure CyberArk (máquinas, usuario del SO y, recomendado, <b>certificado de cliente / mTLS</b>).</li>
+<li>Consulta exacta: <code>Safe=…;Folder=…;Object=…</code>. El valor del secreto es el <code>Content</code> de la cuenta.</li>
+</ul></div>
+<div class="box"><b>Escritura (PVWA)</b><ol>
+<li>Iniciar sesión: <code>cyberark.pas.cyberark_authentication</code> (<code>auth_type</code> = <code>cyberark</code>, <code>ldap</code> o <code>radius</code>).</li>
+<li>Buscar la cuenta con <code>ansible.builtin.uri</code> (exige <b>exactamente una</b> coincidencia).</li>
+<li>Actualizar con <code>cyberark.pas.cyberark_account</code> (<code>new_secret</code>).</li>
+<li><b>Cerrar sesión siempre</b> (logoff en <code>always</code>).</li>
+<li><b>Nunca crea cuentas:</b> si la cuenta no existe, falla.</li>
+</ol></div>
+</div><p>Se usa <b>una cuenta de CyberArk por cada clave</b>: una cuenta guarda un solo secreto. Así, escribir una clave nunca toca a sus vecinas.</p><h3>2 Opciones del backend (<code>secrets_ops_backend_options.cyberark</code>)</h3><div class="wide" tabindex="0"><table><caption>Tabla: Opciones del backend ( secrets_ops_backend_options.cyberark )</caption><thead><tr><th scope="col">Opción</th><th scope="col">Para</th><th scope="col">¿Obligatoria?</th><th scope="col">Qué es</th><th scope="col">Regla</th></tr></thead><tbody>
+<tr><td><code>ccp_url</code></td><td>Lectura</td><td>Sí (lectura)</td><td>URL del CCP</td><td>Empieza con <code>https://</code> (solo se admite <code>http://127.0.0.1</code> para pruebas).</td></tr>
+<tr><td><code>app_id</code></td><td>Lectura</td><td>Sí (lectura)</td><td>AppID autorizado en el Safe (no es secreto)</td><td>Patrón <code>^[A-Za-z0-9_.-]+$</code>.</td></tr>
+<tr><td><code>validate_certs</code></td><td>Lectura y escritura</td><td>Sí (ambas)</td><td>Verificar el certificado TLS</td><td>Booleano obligatorio, sin default escondido.</td></tr>
+<tr><td><code>timeout</code></td><td>Lectura y escritura</td><td>Sí (ambas)</td><td>Tiempo de espera en segundos</td><td>Entero de 1 a 300. En lectura se usa como <code>connection_timeout</code> del CCP.</td></tr>
+<tr><td><code>client_cert</code></td><td>Lectura</td><td>No</td><td>Ruta del certificado de cliente para mTLS (archivo)</td><td>Va junto con <code>client_key</code>; ruta absoluta. Si se declara y falta el archivo, la lectura falla.</td></tr>
+<tr><td><code>client_key</code></td><td>Lectura</td><td>No</td><td>Ruta de la clave del certificado de cliente</td><td>Igual que <code>client_cert</code>.</td></tr>
+<tr><td><code>reason</code></td><td>Lectura</td><td>No</td><td>Texto de motivo que se envía al CCP</td><td>Texto libre sin <code>;</code>.</td></tr>
+<tr><td><code>pvwa_url</code></td><td>Escritura</td><td>Sí (escritura)</td><td>URL de PVWA</td><td>Igual que <code>ccp_url</code> en cuanto a HTTPS.</td></tr>
+<tr><td><code>username_env</code></td><td>Escritura</td><td>Sí (escritura)</td><td><b>Nombre</b> de la variable de entorno que trae el usuario de PVWA</td><td>Patrón <code>^[A-Z_][A-Z0-9_]*$</code>. Es el nombre de la variable, no el usuario.</td></tr>
+<tr><td><code>password_env</code></td><td>Escritura</td><td>Sí (escritura)</td><td><b>Nombre</b> de la variable de entorno que trae la contraseña de PVWA</td><td>Igual. La contraseña llega por el entorno, nunca en el YAML.</td></tr>
+<tr><td><code>auth_type</code></td><td>Escritura</td><td>No</td><td>Método de login en PVWA</td><td><code>cyberark</code>, <code>ldap</code> o <code>radius</code>. Si se omite: <code>cyberark</code>. Sin Windows integrado ni certificado para PVWA.</td></tr>
+<tr><td><code>concurrent_session</code></td><td>Escritura</td><td>No</td><td>Permite sesión concurrente</td><td>Booleano; si se omite: <code>false</code>.</td></tr>
+</tbody></table></div><ul>
+<li><code>read</code> exige <code>ccp_url</code>, <code>app_id</code>, <code>validate_certs</code> y <code>timeout</code>. <code>write</code> exige <code>pvwa_url</code>, <code>username_env</code>, <code>password_env</code>, <code>validate_certs</code> y <code>timeout</code>.</li>
+<li>Ninguna opción lleva valores secretos. La CA corporativa se instala en el almacén de confianza del control node o se usa <code>SSL_CERT_FILE</code> del entorno (los módulos no tienen <code>ca_path</code>).</li>
+<li>No hay reintentos dentro del adaptador. Un gestor caído pasa al respaldo en lectura; en escritura falla (no hay cadena de respaldo).</li>
+</ul><h3>3 Formato del mapa: <code>Safe[/Folder]#Object</code></h3><p>Cada entrada de <code>secrets_map</code> tiene <code>path</code> y, si hace falta, <code>backends.cyberark</code>. Para CyberArk la ubicación es <code>Safe[/Folder]#Object</code>. <code>Folder</code> es opcional y por defecto es <code>Root</code>.</p><pre tabindex="0"><code># EJEMPLOS de ubicación (ficticios)
+SAFE-EJEMPLO#ocp-deploy-token            # Safe = SAFE-EJEMPLO, Folder = Root, Object = ocp-deploy-token
+SAFE-EJEMPLO/Root#ocp-deploy-token       # igual, con la carpeta escrita
+SAFE-EJEMPLO/Carpeta/Sub#ocp-deploy-token # carpetas anidadas</code></pre><ul>
+<li><code>Object</code> = lo que va después de <code>#</code>. Si la ruta no tiene <code>/</code>: <code>Safe</code> = la ruta y <code>Folder</code> = <code>Root</code>. Si tiene <code>/</code>: el primer segmento es el Safe y el resto la carpeta.</li>
+<li>Safe, Folder y Object solo pueden usar los caracteres del patrón: sin espacios, <code>;</code>, <code>+</code>, <code>&amp;</code> ni <code>%</code>.</li>
+<li><code>Safe</code> o <code>Folder</code> vacíos (por ejemplo <code>APP/</code> o <code>/X</code>) son inválidos.</li>
+</ul><h3>4 Qué pasa con los errores (resumen del diseño)</h3><div class="wide" tabindex="0"><table><caption>Tabla: Qué pasa con los errores (resumen del diseño)</caption><thead><tr><th scope="col">Situación</th><th scope="col">Lectura (CCP)</th><th scope="col">Escritura (PVWA)</th></tr></thead><tbody>
+<tr><td>Encontrado (200 con <code>Content</code>)</td><td>Se resuelve</td><td>Se actualiza</td></tr>
+<tr><td>No existe (404)</td><td>Queda pendiente y sigue al siguiente gestor</td><td>Falla: la cuenta no existe o falta <i>List Accounts</i>. No se crea.</td></tr>
+<tr><td>Caído (sin conexión, timeout, 5xx)</td><td>Pasa al gestor de respaldo</td><td>Falla (no hay respaldo)</td></tr>
+<tr><td>Credencial, AppID, certificado o permiso inválido (400, 401, 403)</td><td>Falla en el acto, no pasa al respaldo</td><td>Falla</td></tr>
+</tbody></table></div><p class="mut">Detalle completo de códigos y mensajes en la especificación (secciones 7 a 9).</p><h3>5 Variables de entorno que se necesitan</h3><div class="wide" tabindex="0"><table><caption>Tabla: Variables de entorno que se necesitan</caption><thead><tr><th scope="col">Variable de entorno</th><th scope="col">Contenido</th><th scope="col">Cuándo</th></tr></thead><tbody>
+<tr><td>(ninguna para leer)</td><td>La lectura por CCP se autentica con AppID y certificado de cliente, sin usuario ni clave.</td><td>Lectura</td></tr>
+<tr><td>La que nombre <code>username_env</code>, p. ej. <code>CYBERARK_PVWA_USERNAME</code></td><td>Usuario de PVWA (valor ficticio: <code>usuario-ficticio</code>)</td><td>Escritura (renovación del token)</td></tr>
+<tr><td>La que nombre <code>password_env</code>, p. ej. <code>CYBERARK_PVWA_AUTH</code></td><td>Contraseña de PVWA (valor ficticio: <code>&lt;PASSWORD&gt;</code>)</td><td>Escritura (renovación del token)</td></tr>
+</tbody></table></div><p class="mut">Los nombres de ejemplo son los de la especificación; la especificación no fija nombres obligatorios. Llegan como <b>variables de entorno</b> inyectadas por la credencial del Job Template; nunca en el YAML ni en el JSON.</p><h3>6 Checklist: qué pedirle al equipo de CyberArk</h3><ul>
+<li>☐ URL del <b>CCP</b> y URL de <b>PVWA</b> (HTTPS), y la <b>CA corporativa</b> para instalarla en el control node o EE.</li>
+<li>☐ <b>AppID</b> creado y autorizado en el Safe, con el permiso <i>Retrieve</i>; restricciones por máquina, usuario del SO y certificado de cliente.</li>
+<li>☐ <b>Certificado de cliente</b> (y su clave) para mTLS, si se usa.</li>
+<li>☐ <b>Safe</b> y <b>nombres de los objetos</b> (uno por clave: token, CA…).</li>
+<li>☐ <b>Usuario de aplicación</b> en PVWA (tipo <code>cyberark</code>, <code>ldap</code> o <code>radius</code>) con <b>permisos mínimos</b>: <i>List Accounts</i> y <i>Update password value</i> en los Safes usados. Nada más.</li>
+<li>☐ <b>CPM desactivado</b> en las cuentas usadas como secretos de aplicación (ver Requisito: CPM desactivado).</li>
+<li>☐ Red: el control node o EE debe alcanzar el CCP y PVWA por HTTPS.</li>
+</ul><h3>7 Requisito: CPM desactivado</h3><div class="note"><b>CPM</b> es el Central Policy Manager de CyberArk, que rota contraseñas automáticamente. Si rota el token de Kubernetes por su cuenta, el valor guardado dejaría de servir. Por eso <b>las cuentas del token deben tener la gestión automática del CPM desactivada</b>. El token lo renueva la propia estrategia cuando está por vencer.</div><p class="mut">Otras notas del diseño: PVWA recorta espacios al inicio y al final del valor al actualizarlo, por lo que el adaptador rechaza valores con esos espacios. Todo lo que toca valores o credenciales lleva <code>no_log: true</code>.</p><footer class="page">Documentación pública de diseño. Todos los nombres, URL y valores son de ejemplo. Sin secretos.</footer></main></body></html>
