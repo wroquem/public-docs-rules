@@ -3,11 +3,469 @@
 <html lang="es-PE"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1" name="viewport"><title>Buenas prácticas de despliegue en OpenShift con oc mediante la API</title><style>
 :root{--bg:#f7f8fa;--card:#fff;--ink:#1f2430;--mut:#505966;--line:#c9ced8;--acc:#244f99;--warn:#805800;--warnbg:#fff7e0;--code:#f2f4f7;--alt:#eef3fb}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header.top{background:var(--card);border-bottom:1px solid var(--line);padding:28px 20px 18px}.wrap{max-width:1120px;margin:0 auto;padding:0 20px}main.wrap{padding-bottom:60px}h1{font-size:28px}h2{font-size:23px;margin-top:46px;border-bottom:2px solid var(--acc)}h3{font-size:18px;margin-top:28px}h4{font-size:16px}a{color:var(--acc)}nav.toc,.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:14px 0}.note{background:var(--warnbg);border-left:4px solid var(--warn);padding:10px 14px}.info{background:var(--alt);border-left:4px solid var(--acc);padding:10px 14px}table{border-collapse:collapse;width:100%;background:var(--card);margin:12px 0}th,td{border:1px solid var(--line);padding:7px;text-align:left;vertical-align:top}th{background:#eef1f6}caption{text-align:left;font-weight:bold;padding:8px}code{background:var(--code);font-family:monospace}pre{background:#1f2430;color:#fff;padding:14px;overflow:auto}pre code{background:none;color:inherit}.wide,figure{overflow:auto}figure svg{display:block;min-width:760px;width:100%;height:auto}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.badge{display:inline-block;padding:3px 7px}footer{color:var(--mut);text-align:center}a:focus-visible,[tabindex]:focus-visible{outline:3px solid #111;outline-offset:2px}
-</style></head><body><header class="top"><div class="wrap"><h1>Buenas prácticas de despliegue en OpenShift con oc mediante la API</h1></div></header><main class="wrap"><nav aria-label="Documentos relacionados"><a href="../../../index.html">Inicio</a> · <a href="../../openshift/buenas-practicas-despliegue-oc-api/index.html">OpenShift y API</a> · <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">Objetos YAML</a> · <a href="../../ansible/golden-path-deploy-k8s/index.html">Golden path Ansible</a> · <a href="index.md">Versión Markdown</a></nav><div class="note"><strong>Estado y límites.</strong> Aplica estas recomendaciones tras validar permisos, versiones y resultados en tu entorno. Los ejemplos no se han probado en un clúster real; la automatización y la integración dependen de la implementación de destino.</div><nav aria-label="Navegación 1" class="toc"><strong>Índice</strong><ol><li><a href="#autenticacion">Autenticación con ServiceAccount</a></li><li><a href="#rbac">RBAC de mínimo privilegio</a></li><li><a href="#declarativo">Manifiestos declarativos y server-side apply</a></li><li><a href="#rollout">Verificación y rollback</a></li><li><a href="#sondas">Sondas de salud</a></li><li><a href="#recursos">Requests y limits</a></li><li><a href="#imagenes">Imágenes por digest</a></li><li><a href="#secretos">Secrets fuera de Git</a></li><li><a href="#idempotencia">Idempotencia</a></li><li><a href="#objetos">Tipos de objetos YAML</a></li><li><a href="#flujo">Flujo recomendado</a></li><li><a href="#referencias">Referencias</a></li></ol></nav><h2 id="autenticacion">Autenticación con ServiceAccount</h2><p>Usa una ServiceAccount dedicada por automatización; no utilices credenciales personales. Solicita tokens de duración limitada y audiencia adecuada; el servidor puede ajustar la duración. Protege la entrega y rotación mediante un gestor de secretos y verifica la CA TLS. El emisor necesita permiso para crear TokenRequest; el token obtenido es el de la ServiceAccount solicitada.</p><pre tabindex="0"><code>oc create token desplegador -n pagos-dev --duration=1h
+</style></head><body><header class="top"><div class="wrap"><h1>Buenas prácticas de despliegue en OpenShift con oc mediante la API</h1></div></header><main class="wrap"><nav aria-label="Documentos relacionados"><a href="../../../index.html">Inicio</a> · <a href="../../openshift/buenas-practicas-despliegue-oc-api/index.html">OpenShift y API</a> · <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">Objetos YAML</a> · <a href="../../ansible/golden-path-deploy-k8s/index.html">Golden path Ansible</a> · <a href="index.md">Versión Markdown</a></nav><div class="note"><strong>Estado y límites.</strong> Aplica estas recomendaciones tras validar permisos, versiones y resultados en tu entorno. Los ejemplos no se han probado en un clúster real; la automatización y la integración dependen de la implementación de destino.</div><nav aria-label="Navegación 1" class="toc"><strong>Índice</strong><ol><li><a href="#autenticacion">Autenticación con ServiceAccount</a></li><li><a href="#rbac">RBAC de mínimo privilegio</a></li><li><a href="#declarativo">Manifiestos declarativos y server-side apply</a></li><li><a href="#manifiestos">Qué manifiesto aplicar: ejemplos y combinaciones</a></li><li><a href="#rollout">Verificación y rollback</a></li><li><a href="#sondas">Sondas de salud</a></li><li><a href="#recursos">Requests y limits</a></li><li><a href="#imagenes">Imágenes por digest</a></li><li><a href="#secretos">Secrets fuera de Git</a></li><li><a href="#idempotencia">Idempotencia</a></li><li><a href="#objetos">Tipos de objetos YAML</a></li><li><a href="#flujo">Flujo recomendado</a></li><li><a href="#referencias">Referencias</a></li></ol></nav><h2 id="autenticacion">Autenticación con ServiceAccount</h2><p>Usa una ServiceAccount dedicada por automatización; no utilices credenciales personales. Solicita tokens de duración limitada y audiencia adecuada; el servidor puede ajustar la duración. Protege la entrega y rotación mediante un gestor de secretos y verifica la CA TLS. El emisor necesita permiso para crear TokenRequest; el token obtenido es el de la ServiceAccount solicitada.</p><pre tabindex="0"><code>oc create token desplegador -n pagos-dev --duration=1h
 oc login --token=&lt;TOKEN&gt; --server=https://api.ocp-dev.example.com:6443
 curl --cacert ca.crt -H 'Authorization: Bearer &lt;TOKEN&gt;' -H 'Content-Type: application/json' -X POST 'https://api.ocp-dev.example.com:6443/api/v1/namespaces/pagos-dev/serviceaccounts/desplegador/token' --data '{"apiVersion":"authentication.k8s.io/v1","kind":"TokenRequest","spec":{"expirationSeconds":3600}}'</code></pre><p>La cabecera de esta solicitud representa el token del emisor autorizado, no el token aún por emitir. No registres el resultado.</p><p>Fuente: <a href="https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/">Kubernetes: Managing Service Accounts</a>, <a href="https://kubernetes.io/docs/reference/kubernetes-api/authentication-resources/token-request-v1/">Kubernetes API: TokenRequest v1</a>, <a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/cli_tools/openshift-cli-oc">OpenShift: OpenShift CLI (oc)</a>, <a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/using-service-accounts-in-applications">OpenShift: Using service accounts in applications</a>, <a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/bound-service-account-tokens">OpenShift: Bound service account tokens</a>.</p><h2 id="rbac">RBAC de mínimo privilegio</h2><p>Concede solo verbos y recursos necesarios mediante Role y RoleBinding en cada namespace. Los ClusterRole predeterminados view, edit y admin pueden vincularse al namespace; revisa sus permisos antes de usarlos: edit permite acceso a Secrets. Comprueba cada operación con la identidad efectiva.</p><pre tabindex="0"><code>oc auth can-i patch deployments -n pagos-dev
 curl --cacert ca.crt -H 'Authorization: Bearer &lt;TOKEN&gt;' -H 'Content-Type: application/json' -X POST 'https://api.ocp-dev.example.com:6443/apis/authorization.k8s.io/v1/selfsubjectaccessreviews' --data '{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"namespace":"pagos-dev","verb":"patch","group":"apps","resource":"deployments"}}}'</code></pre><p>Consulta los ejemplos de <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html#role">Role y RoleBinding</a> en el catálogo.</p><p>Fuente: <a href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">Kubernetes: Using RBAC Authorization</a>, <a href="https://kubernetes.io/docs/reference/using-api/api-concepts/">Kubernetes: Kubernetes API Concepts</a>, <a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/using-rbac">OpenShift: Using RBAC to define and apply permissions</a>.</p><h2 id="declarativo">Manifiestos declarativos y server-side apply</h2><p>Declara el estado deseado y aplica con un gestor de campos estable. Investiga los conflictos de propiedad; no fuerces cambios de otros gestores sin una decisión explícita. La ruta PATCH identifica el objeto y el namespace debe coincidir con el manifiesto.</p><pre tabindex="0"><code>oc apply --server-side --field-manager=entrega-pagos -n pagos-dev -f deployment.yaml
-curl --cacert ca.crt -H 'Authorization: Bearer &lt;TOKEN&gt;' -H 'Content-Type: application/apply-patch+yaml' -X PATCH 'https://api.ocp-dev.example.com:6443/apis/apps/v1/namespaces/pagos-dev/deployments/ms-pagos?fieldManager=entrega-pagos' --data-binary @deployment.yaml</code></pre><p>Fuente: <a href="https://kubernetes.io/docs/reference/using-api/server-side-apply/">Kubernetes: Server-Side Apply</a>, <a href="https://kubernetes.io/docs/reference/using-api/api-concepts/">Kubernetes: Kubernetes API Concepts</a>, <a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/deployments">OpenShift: Deployments</a>.</p><h2 id="rollout">Verificación y rollback</h2><p>Espera el rollout y falla ante timeout; inspecciona condiciones y eventos. Conserva la revisión y el digest anterior. El historial depende de ReplicaSets conservados; vuelve a una revisión conocida y verifica el resultado. La API no ofrece una operación única equivalente a undo: consulta revisiones y aplica de nuevo el manifiesto anterior completo.</p><pre tabindex="0"><code>oc rollout status deployment/ms-pagos -n pagos-dev --timeout=5m
+curl --cacert ca.crt -H 'Authorization: Bearer &lt;TOKEN&gt;' -H 'Content-Type: application/apply-patch+yaml' -X PATCH 'https://api.ocp-dev.example.com:6443/apis/apps/v1/namespaces/pagos-dev/deployments/ms-pagos?fieldManager=entrega-pagos' --data-binary @deployment.yaml</code></pre><p>Fuente: <a href="https://kubernetes.io/docs/reference/using-api/server-side-apply/">Kubernetes: Server-Side Apply</a>, <a href="https://kubernetes.io/docs/reference/using-api/api-concepts/">Kubernetes: Kubernetes API Concepts</a>, <a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/deployments">OpenShift: Deployments</a>.</p><p><a id="manifiestos"></a></p>
+<h2>Qué manifiesto aplicar: ejemplos y combinaciones</h2>
+<p><code>oc apply -f</code> envía objetos declarados en un archivo, varios archivos, un YAML con documentos separados por <code>---</code> o los archivos de un directorio. Cada documento declara un recurso: elige los tipos según la configuración, ejecución y exposición que necesita la aplicación. Los ejemplos son alternativas; no apliques todos sobre los mismos nombres sin revisar sus diferencias.</p>
+<table><caption>Escenarios de manifiestos y aplicación</caption>
+<thead>
+<tr>
+<th>Escenario</th>
+<th>Objetos incluidos</th>
+<th>Archivos</th>
+<th>Comando oc</th>
+<th>Cuándo usarlo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Solo Deployment</td>
+<td>Deployment</td>
+<td>deployment.yaml</td>
+<td><code>oc apply -f deployment.yaml</code></td>
+<td>Ejecutar una carga independiente.</td>
+</tr>
+<tr>
+<td>Solo ConfigMap</td>
+<td>ConfigMap</td>
+<td>configmap.yaml</td>
+<td><code>oc apply -f configmap.yaml</code></td>
+<td>Gestionar configuración no sensible.</td>
+</tr>
+<tr>
+<td>Solo Service</td>
+<td>Service</td>
+<td>service.yaml</td>
+<td><code>oc apply -f service.yaml</code></td>
+<td>Exponer pods existentes internamente.</td>
+</tr>
+<tr>
+<td>Configuración y carga</td>
+<td>ConfigMap, Deployment</td>
+<td>configmap.yaml, deployment-config.yaml</td>
+<td><code>oc apply -f configmap.yaml -f deployment-config.yaml</code></td>
+<td>Inyectar configuración en la carga.</td>
+</tr>
+<tr>
+<td>Publicación</td>
+<td>Deployment, Service, Route</td>
+<td>publicacion.yaml</td>
+<td><code>oc apply -f publicacion.yaml</code></td>
+<td>Publicar una aplicación en OpenShift.</td>
+</tr>
+<tr>
+<td>Aplicación completa</td>
+<td>ServiceAccount, ConfigMap, Secret, PVC, Deployment, Service, Route</td>
+<td>paquete.yaml</td>
+<td><code>oc apply -f paquete.yaml</code></td>
+<td>Preparar una aplicación con identidad, configuración y almacenamiento.</td>
+</tr>
+</tbody>
+</table>
+<p>Prepara primero el Project o namespace <code>pagos-dev</code> y los permisos necesarios. Aplica ServiceAccount, ConfigMap y Secret; después PVC, Deployment, Service y finalmente Route. No dependas del orden de archivos ni de documentos de un único <code>apply</code>: cuando una dependencia deba existir antes, aplica por etapas y espera su disponibilidad; los controladores reconcilian las referencias pendientes. Para PVC con enlace <code>WaitForFirstConsumer</code>, no esperes a <code>Bound</code> antes de crear el Deployment, pues el planificador necesita un pod consumidor.</p>
+<p>Las etiquetas <code>app.kubernetes.io/name</code> y <code>app.kubernetes.io/instance</code> coinciden en <code>metadata.labels</code>, <code>spec.selector.matchLabels</code> y <code>spec.template.metadata.labels</code> del Deployment; el selector del Service coincide con las etiquetas del pod. La Route apunta al Service por <code>spec.to.name</code>, no por etiquetas. Conserva estos selectores estables y usa otras etiquetas recomendadas <code>app.kubernetes.io/*</code> para metadatos adicionales.</p>
+<p>En OpenShift publica mediante Route; Ingress también está admitido y el controlador de Ingress de OpenShift crea una Route correspondiente. La imagen debe aceptar UID arbitrario, escribir solo en rutas con permisos adecuados y escuchar en un puerto no privilegiado. Los contextos mostrados son compatibles con la SCC <code>restricted-v2</code>: <code>runAsNonRoot</code>, sin <code>runAsUser</code> fijo, sin escalada de privilegios, sin capacidades y con seccomp <code>RuntimeDefault</code>. La admisión depende de la configuración del clúster. Sustituye <code>&lt;DIGEST&gt;</code> por el SHA-256 real de 64 caracteres, ajusta sondas, recursos, rutas, host y capacidad a la aplicación y verifica que el registro sea accesible.</p>
+<h3>Solo Deployment</h3>
+<p>Guarda como <code>deployment.yaml</code> para ejecutar una carga que no necesita configuración externa. <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html#deployment">Deployment en el catálogo</a>.</p>
+<pre tabindex="0"><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ms-pagos
+      app.kubernetes.io/instance: pagos-dev
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ms-pagos
+        app.kubernetes.io/instance: pagos-dev
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ms-pagos
+          image: registry.example.com/pagos/ms-pagos@sha256:&lt;DIGEST&gt;
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+</code></pre>
+<pre tabindex="0"><code class="language-bash">oc apply -f deployment.yaml
+oc rollout status deployment/ms-pagos -n pagos-dev --timeout=5m
+oc get deployment ms-pagos -n pagos-dev
+oc describe deployment ms-pagos -n pagos-dev
+</code></pre>
+<h3>Solo ConfigMap</h3>
+<p>Guarda como <code>configmap.yaml</code> para administrar configuración no sensible de forma independiente. <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html#configmap">ConfigMap en el catálogo</a>.</p>
+<pre tabindex="0"><code class="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ms-pagos-config
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+data:
+  LOG_LEVEL: info
+</code></pre>
+<pre tabindex="0"><code class="language-bash">oc apply -f configmap.yaml
+oc get configmap ms-pagos-config -n pagos-dev
+oc describe configmap ms-pagos-config -n pagos-dev
+</code></pre>
+<h3>Solo Service</h3>
+<p>Guarda como <code>service.yaml</code> para dar una dirección interna estable a pods existentes con las etiquetas y el puerto <code>http</code> indicados. <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html#service">Service en el catálogo</a>.</p>
+<pre tabindex="0"><code class="language-yaml">apiVersion: v1
+kind: Service
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+spec:
+  selector:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+</code></pre>
+<pre tabindex="0"><code class="language-bash">oc apply -f service.yaml
+oc get service ms-pagos -n pagos-dev
+oc describe service ms-pagos -n pagos-dev
+</code></pre>
+<h3>ConfigMap y Deployment</h3>
+<p>Guarda el ConfigMap anterior como <code>configmap.yaml</code> y el siguiente Deployment como <code>deployment-config.yaml</code>. <code>envFrom</code> copia sus claves al entorno al iniciar el contenedor; tras cambiar el ConfigMap, despliega de nuevo los pods para consumir los valores. Los archivos separados facilitan gestionar configuración y carga por separado.</p>
+<pre tabindex="0"><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ms-pagos
+      app.kubernetes.io/instance: pagos-dev
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ms-pagos
+        app.kubernetes.io/instance: pagos-dev
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ms-pagos
+          image: registry.example.com/pagos/ms-pagos@sha256:&lt;DIGEST&gt;
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: ms-pagos-config
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+</code></pre>
+<p>Aplica primero la configuración y después ambos archivos para declarar el conjunto:</p>
+<pre tabindex="0"><code class="language-bash">oc apply -f configmap.yaml
+oc apply -f configmap.yaml -f deployment-config.yaml
+oc rollout status deployment/ms-pagos -n pagos-dev --timeout=5m
+oc get configmap,deployments -n pagos-dev
+oc describe deployment ms-pagos -n pagos-dev
+</code></pre>
+<h3>Deployment, Service y Route</h3>
+<p>Guarda los tres documentos siguientes como <code>publicacion.yaml</code>. El multidocumento agrupa recursos de una publicación; para una primera instalación con dependencias estrictas, separa y aplica por etapas como se indica arriba.</p>
+<pre tabindex="0"><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ms-pagos
+      app.kubernetes.io/instance: pagos-dev
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ms-pagos
+        app.kubernetes.io/instance: pagos-dev
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ms-pagos
+          image: registry.example.com/pagos/ms-pagos@sha256:&lt;DIGEST&gt;
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+spec:
+  selector:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+spec:
+  host: pagos.example.com
+  to:
+    kind: Service
+    name: ms-pagos
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+</code></pre>
+<pre tabindex="0"><code class="language-bash">oc apply -f publicacion.yaml
+oc rollout status deployment/ms-pagos -n pagos-dev --timeout=5m
+oc get deployment,service -n pagos-dev
+oc get route ms-pagos -n pagos-dev
+oc describe route ms-pagos -n pagos-dev
+</code></pre>
+<h3>Paquete completo de aplicación</h3>
+<p>Guarda como <code>paquete.yaml</code>. El Secret contiene únicamente un marcador: genera el archivo efectivo en un entorno protegido a partir de un gestor de secretos, sin guardar valores reales en Git ni mostrarlos en registros. Sustituye <code>&lt;DB_PASSWORD&gt;</code> antes de aplicar. El PVC usa la StorageClass predeterminada; verifica su disponibilidad, permisos de escritura y capacidad. Este ejemplo usa una réplica y estrategia Recreate para un volumen ReadWriteOnce; evalúa la disponibilidad y el acceso concurrente antes de escalar. La aplicación debe admitir las variables y la ruta de volumen indicadas.</p>
+<pre tabindex="0"><code class="language-yaml">apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ms-pagos-config
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+data:
+  LOG_LEVEL: info
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ms-pagos-secret
+  namespace: pagos-dev
+type: Opaque
+stringData:
+  DB_PASSWORD: &quot;&lt;DB_PASSWORD&gt;&quot;
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ms-pagos-datos
+  namespace: pagos-dev
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ms-pagos
+      app.kubernetes.io/instance: pagos-dev
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ms-pagos
+        app.kubernetes.io/instance: pagos-dev
+    spec:
+      serviceAccountName: ms-pagos
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ms-pagos
+          image: registry.example.com/pagos/ms-pagos@sha256:&lt;DIGEST&gt;
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: ms-pagos-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ms-pagos-secret
+                  key: DB_PASSWORD
+          volumeMounts:
+            - name: datos
+              mountPath: /var/lib/pagos
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+      volumes:
+        - name: datos
+          persistentVolumeClaim:
+            claimName: ms-pagos-datos
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+spec:
+  selector:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: ms-pagos
+  namespace: pagos-dev
+  labels:
+    app.kubernetes.io/name: ms-pagos
+    app.kubernetes.io/instance: pagos-dev
+spec:
+  host: pagos.example.com
+  to:
+    kind: Service
+    name: ms-pagos
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+</code></pre>
+<p>Para la primera instalación separa estos documentos por etapas: <code>identidad-config.yaml</code> (ServiceAccount, ConfigMap y Secret), <code>pvc.yaml</code>, <code>deployment.yaml</code>, <code>service.yaml</code> y <code>route.yaml</code>. Aplica cada etapa en ese orden. En reaplicaciones, el archivo agrupado es útil si las dependencias ya existen y los controladores pueden reconciliarlas:</p>
+<pre tabindex="0"><code class="language-bash">oc apply -f identidad-config.yaml
+oc apply -f pvc.yaml
+oc apply -f deployment.yaml
+oc apply -f service.yaml
+oc apply -f route.yaml
+oc rollout status deployment/ms-pagos -n pagos-dev --timeout=5m
+oc get deployment,service,pvc -n pagos-dev
+oc get route ms-pagos -n pagos-dev
+oc describe deployment ms-pagos -n pagos-dev
+</code></pre>
+<h3>Directorios, Kustomize y validación</h3>
+<p>Para un directorio plano con archivos YAML de una misma etapa usa <code>oc apply -f etapa/</code>; añade <code>--recursive</code> para incluir subdirectorios. Agrupa las etapas en directorios distintos y aplícalas por orden; no guardes en ellos manifiestos alternativos para los mismos objetos.</p>
+<pre tabindex="0"><code class="language-bash">oc apply -f etapa/
+oc apply -f etapa/ --recursive
+</code></pre>
+<p>Kustomize permite componer recursos y variantes. Por ejemplo, guarda este <code>kustomization.yaml</code> en <code>publicacion/</code> junto a <code>deployment.yaml</code>, <code>service.yaml</code> y <code>route.yaml</code> de la publicación anterior. Úsalo cuando las dependencias ya estén preparadas o aplica antes las etapas necesarias.</p>
+<pre tabindex="0"><code class="language-yaml">apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml
+  - route.yaml
+</code></pre>
+<pre tabindex="0"><code class="language-bash">oc apply -k publicacion/
+</code></pre>
+<p>Antes de cada etapa, valida en el servidor y revisa los cambios; <code>oc diff</code> devuelve código 1 si encuentra diferencias. Usa el mismo gestor estable al validar y aplicar con server-side apply. No ejecutes <code>diff</code> sobre Secrets reales en una salida o registro accesible: puede revelar valores.</p>
+<pre tabindex="0"><code class="language-bash">oc apply --server-side --field-manager=entrega-pagos --dry-run=server -f deployment.yaml
+oc diff --server-side --field-manager=entrega-pagos -f deployment.yaml
+oc apply --server-side --field-manager=entrega-pagos -f deployment.yaml
+oc rollout status deployment/ms-pagos -n pagos-dev --timeout=5m
+</code></pre><h2 id="rollout">Verificación y rollback</h2><p>Espera el rollout y falla ante timeout; inspecciona condiciones y eventos. Conserva la revisión y el digest anterior. El historial depende de ReplicaSets conservados; vuelve a una revisión conocida y verifica el resultado. La API no ofrece una operación única equivalente a undo: consulta revisiones y aplica de nuevo el manifiesto anterior completo.</p><pre tabindex="0"><code>oc rollout status deployment/ms-pagos -n pagos-dev --timeout=5m
 oc rollout history deployment/ms-pagos -n pagos-dev
 oc rollout undo deployment/ms-pagos -n pagos-dev --to-revision=2
 oc rollout status deployment/ms-pagos -n pagos-dev --timeout=5m
@@ -30,4 +488,4 @@ curl --cacert ca.crt -H 'Authorization: Bearer &lt;TOKEN&gt;' 'https://api.ocp-d
 curl --cacert ca.crt -H 'Authorization: Bearer &lt;TOKEN&gt;' 'https://api.ocp-dev.example.com:6443/apis/apps/v1/namespaces/pagos-dev/deployments/ms-pagos'</code></pre><pre tabindex="0"><code>image: registry.example.com/pagos/ms-pagos@sha256:&lt;DIGEST&gt;</code></pre><p>Fuente: <a href="https://kubernetes.io/docs/concepts/containers/images/">Kubernetes: Images</a>.</p><h2 id="secretos">Secrets fuera de Git</h2><p>No guardes valores de Secrets ni tokens en Git, logs o manifiestos versionados. Base64 no cifra. Usa un gestor de secretos y entrega los valores por un canal seguro; en configuración versionada conserva solo nombres de referencias. Restringe lectura y configura cifrado en reposo según el clúster.</p><pre tabindex="0"><code>oc get secret credencial-pagos -n pagos-dev -o name
 curl --cacert ca.crt -H 'Authorization: Bearer &lt;TOKEN&gt;' 'https://api.ocp-dev.example.com:6443/api/v1/namespaces/pagos-dev/secrets/credencial-pagos'</code></pre><p>La respuesta REST contiene datos sensibles: no la muestres ni registres en producción.</p><p>Fuente: <a href="https://kubernetes.io/docs/concepts/configuration/secret/">Kubernetes: Secrets</a>, <a href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">Kubernetes: Using RBAC Authorization</a>.</p><h2 id="idempotencia">Idempotencia</h2><p>Reaplica el mismo estado deseado con nombres y gestor estables; evita generar nombres variables y reinicios incondicionales. Apply converge los campos declarados, pero controladores, valores por defecto y cambios concurrentes pueden modificar el resultado. Verifica diferencias y conflictos antes de actuar.</p><pre tabindex="0"><code>oc diff --server-side --field-manager=entrega-pagos -n pagos-dev -f deployment.yaml
 oc apply --server-side --field-manager=entrega-pagos -n pagos-dev -f deployment.yaml
-curl --cacert ca.crt -H 'Authorization: Bearer &lt;TOKEN&gt;' -H 'Content-Type: application/apply-patch+yaml' -X PATCH 'https://api.ocp-dev.example.com:6443/apis/apps/v1/namespaces/pagos-dev/deployments/ms-pagos?fieldManager=entrega-pagos&amp;dryRun=All' --data-binary @deployment.yaml</code></pre><p>El dry-run valida y devuelve el resultado previsto sin persistirlo; compáralo con el objeto actual. No equivale a una comparación textual de oc diff.</p><p>Fuente: <a href="https://kubernetes.io/docs/reference/using-api/server-side-apply/">Kubernetes: Server-Side Apply</a>, <a href="https://kubernetes.io/docs/reference/using-api/api-concepts/">Kubernetes: Kubernetes API Concepts</a>.</p><h2 id="objetos">Tipos de objetos YAML</h2><p>Consulta el <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">catálogo de objetos y su aplicación</a> para descubrir los recursos, su ámbito y ejemplos mínimos.</p><h2 id="flujo">Flujo recomendado</h2><ol><li>Confirma destino, versión, CA, namespace, permisos y capacidad; prepara una ServiceAccount y token limitado.</li><li>Obtén credenciales por nombre desde el gestor sin registrar valores; verifica permisos con can-i.</li><li>Valida manifiestos, sondas, recursos, digest y compatibilidad; conserva manifiesto y digest anteriores.</li><li>Revisa diferencias y conflictos. Aplica primero configuración y referencias a Secrets ya gestionados, luego Service, workload y finalmente Route; espera las dependencias necesarias.</li><li>Espera el rollout, comprueba disponibilidad y salud; registra versión y resultado sin secretos.</li><li>Ante fallo, restaura una revisión conocida o aplica el manifiesto anterior con su digest; verifica de nuevo el rollout y documenta el resultado.</li></ol><h2 id="referencias">Referencias</h2><ul><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/namespace-v1/">Kubernetes API: Namespace</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/apps/deployment-v1/">Kubernetes API: Deployment</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/apps/stateful-set-v1/">Kubernetes API: StatefulSet</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/apps/daemon-set-v1/">Kubernetes API: DaemonSet</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/batch/job-v1/">Kubernetes API: Job</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/batch/cron-job-v1/">Kubernetes API: CronJob</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/">Kubernetes API: Pod</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/service-v1/">Kubernetes API: Service</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/config-map-v1/">Kubernetes API: ConfigMap</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/secret-v1/">Kubernetes API: Secret</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/persistent-volume-claim-v1/">Kubernetes API: PersistentVolumeClaim</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/service-account-v1/">Kubernetes API: ServiceAccount</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/rbac/role-v1/">Kubernetes API: Role</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/rbac/role-binding-v1/">Kubernetes API: RoleBinding</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/rbac/cluster-role-v1/">Kubernetes API: ClusterRole</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/networking/network-policy-v1/">Kubernetes API: NetworkPolicy</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/autoscaling/horizontal-pod-autoscaler-v2/">Kubernetes API: HorizontalPodAutoscaler</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/policy/pod-disruption-budget-v1/">Kubernetes API: PodDisruptionBudget</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/resource-quota-v1/">Kubernetes API: ResourceQuota</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/limit-range-v1/">Kubernetes API: LimitRange</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/using-service-accounts-in-applications">OpenShift: Using service accounts in applications</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/bound-service-account-tokens">OpenShift: Bound service account tokens</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/using-rbac">OpenShift: Using RBAC to define and apply permissions</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/deployments">OpenShift: Deployments</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/application-health">OpenShift: Application health</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/quotas">OpenShift: Quotas</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/managing-security-context-constraints">OpenShift: Managing security context constraints</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/networking/routes">OpenShift: Routes</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/projects">OpenShift: Projects</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/templates">OpenShift: Templates</a></li><li><a href="https://kubernetes.io/docs/reference/using-api/api-concepts/">Kubernetes: Kubernetes API Concepts</a></li><li><a href="https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/">Kubernetes: Managing Service Accounts</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/authentication-resources/token-request-v1/">Kubernetes API: TokenRequest v1</a></li><li><a href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">Kubernetes: Using RBAC Authorization</a></li><li><a href="https://kubernetes.io/docs/reference/using-api/server-side-apply/">Kubernetes: Server-Side Apply</a></li><li><a href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">Kubernetes: Deployments</a></li><li><a href="https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/">Kubernetes: Configure Liveness, Readiness and Startup Probes</a></li><li><a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/">Kubernetes: Resource Management for Pods and Containers</a></li><li><a href="https://kubernetes.io/docs/concepts/containers/images/">Kubernetes: Images</a></li><li><a href="https://kubernetes.io/docs/concepts/configuration/secret/">Kubernetes: Secrets</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/">Kubernetes API Reference</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/rest_api_index">OpenShift: REST API index</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/cli_tools/openshift-cli-oc">OpenShift: OpenShift CLI (oc)</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/deployments">OpenShift: Deployments</a></li></ul><footer>Datos de ejemplo ficticios. Última revisión: 2026-12-17.</footer></main></body></html>
+curl --cacert ca.crt -H 'Authorization: Bearer &lt;TOKEN&gt;' -H 'Content-Type: application/apply-patch+yaml' -X PATCH 'https://api.ocp-dev.example.com:6443/apis/apps/v1/namespaces/pagos-dev/deployments/ms-pagos?fieldManager=entrega-pagos&amp;dryRun=All' --data-binary @deployment.yaml</code></pre><p>El dry-run valida y devuelve el resultado previsto sin persistirlo; compáralo con el objeto actual. No equivale a una comparación textual de oc diff.</p><p>Fuente: <a href="https://kubernetes.io/docs/reference/using-api/server-side-apply/">Kubernetes: Server-Side Apply</a>, <a href="https://kubernetes.io/docs/reference/using-api/api-concepts/">Kubernetes: Kubernetes API Concepts</a>.</p><h2 id="objetos">Tipos de objetos YAML</h2><p>Consulta el <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">catálogo de objetos y su aplicación</a> para descubrir los recursos, su ámbito y ejemplos mínimos.</p><h2 id="flujo">Flujo recomendado</h2><ol><li>Confirma destino, versión, CA, namespace, permisos y capacidad; prepara una ServiceAccount y token limitado.</li><li>Obtén credenciales por nombre desde el gestor sin registrar valores; verifica permisos con can-i.</li><li>Valida manifiestos, sondas, recursos, digest y compatibilidad; conserva manifiesto y digest anteriores.</li><li>Revisa diferencias y conflictos. Aplica ServiceAccount, configuración y referencias a Secrets ya gestionados; después PVC, Deployment, Service y Route; espera las dependencias necesarias.</li><li>Espera el rollout, comprueba disponibilidad y salud; registra versión y resultado sin secretos.</li><li>Ante fallo, restaura una revisión conocida o aplica el manifiesto anterior con su digest; verifica de nuevo el rollout y documenta el resultado.</li></ol><h2 id="referencias">Referencias</h2><ul><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/namespace-v1/">Kubernetes API: Namespace</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/apps/deployment-v1/">Kubernetes API: Deployment</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/apps/stateful-set-v1/">Kubernetes API: StatefulSet</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/apps/daemon-set-v1/">Kubernetes API: DaemonSet</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/batch/job-v1/">Kubernetes API: Job</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/batch/cron-job-v1/">Kubernetes API: CronJob</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/">Kubernetes API: Pod</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/service-v1/">Kubernetes API: Service</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/config-map-v1/">Kubernetes API: ConfigMap</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/secret-v1/">Kubernetes API: Secret</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/persistent-volume-claim-v1/">Kubernetes API: PersistentVolumeClaim</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/service-account-v1/">Kubernetes API: ServiceAccount</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/rbac/role-v1/">Kubernetes API: Role</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/rbac/role-binding-v1/">Kubernetes API: RoleBinding</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/rbac/cluster-role-v1/">Kubernetes API: ClusterRole</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/networking/network-policy-v1/">Kubernetes API: NetworkPolicy</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/autoscaling/horizontal-pod-autoscaler-v2/">Kubernetes API: HorizontalPodAutoscaler</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/policy/pod-disruption-budget-v1/">Kubernetes API: PodDisruptionBudget</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/resource-quota-v1/">Kubernetes API: ResourceQuota</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/core/limit-range-v1/">Kubernetes API: LimitRange</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/using-service-accounts-in-applications">OpenShift: Using service accounts in applications</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/bound-service-account-tokens">OpenShift: Bound service account tokens</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/using-rbac">OpenShift: Using RBAC to define and apply permissions</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/deployments">OpenShift: Deployments</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/application-health">OpenShift: Application health</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/quotas">OpenShift: Quotas</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/authentication_and_authorization/managing-security-context-constraints">OpenShift: Managing security context constraints</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/networking/routes">OpenShift: Routes</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/projects">OpenShift: Projects</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/templates">OpenShift: Templates</a></li><li><a href="https://kubernetes.io/docs/reference/using-api/api-concepts/">Kubernetes: Kubernetes API Concepts</a></li><li><a href="https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/">Kubernetes: Managing Service Accounts</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/authentication-resources/token-request-v1/">Kubernetes API: TokenRequest v1</a></li><li><a href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">Kubernetes: Using RBAC Authorization</a></li><li><a href="https://kubernetes.io/docs/reference/using-api/server-side-apply/">Kubernetes: Server-Side Apply</a></li><li><a href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">Kubernetes: Deployments</a></li><li><a href="https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/">Kubernetes: Configure Liveness, Readiness and Startup Probes</a></li><li><a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/">Kubernetes: Resource Management for Pods and Containers</a></li><li><a href="https://kubernetes.io/docs/concepts/containers/images/">Kubernetes: Images</a></li><li><a href="https://kubernetes.io/docs/concepts/configuration/secret/">Kubernetes: Secrets</a></li><li><a href="https://kubernetes.io/docs/reference/kubernetes-api/">Kubernetes API Reference</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/rest_api_index">OpenShift: REST API index</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/cli_tools/openshift-cli-oc">OpenShift: OpenShift CLI (oc)</a></li><li><a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/building_applications/deployments">OpenShift: Deployments</a></li></ul><footer>Datos de ejemplo ficticios. Última revisión: 2026-12-17.</footer></main></body></html>

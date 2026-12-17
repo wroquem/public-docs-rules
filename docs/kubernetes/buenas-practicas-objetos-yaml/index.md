@@ -6,7 +6,7 @@
 
 ## Aplicación y validación
 
-Aplica el estado deseado de forma declarativa y reutiliza nombres y gestor de campos estables. Investiga los conflictos de propiedad de server-side apply antes de resolverlos. Ordena las dependencias: Namespace o Project; ServiceAccount y RBAC; Secrets y ConfigMaps; almacenamiento; Services; workloads; y Route. Ajusta el orden a las dependencias y políticas del clúster.
+Aplica el estado deseado de forma declarativa y reutiliza nombres y gestor de campos estables. Investiga los conflictos de propiedad de server-side apply antes de resolverlos. Ordena las dependencias: Namespace o Project; ServiceAccount y RBAC; Secrets y ConfigMaps; almacenamiento; workloads; Services; y Route. Ajusta el orden a las dependencias y políticas del clúster.
 
 ```bash
 oc apply --dry-run=client -f manifiestos/
@@ -18,6 +18,8 @@ oc apply --server-side --field-manager=entrega -f manifiestos/
 ```
 
 La validación cliente y kubeconform no sustituyen la validación del servidor; incorpora esquemas de CRD y recursos de OpenShift compatibles. Revisa el resultado de `oc diff` antes de aplicar. Un mismo manifiesto aplicado repetidamente debe converger; evita reinicios incondicionales. Fija imágenes por digest y conserva Secrets fuera de Git. Consulta las reglas y ejemplos de [autenticación, RBAC, rollout, sondas y recursos](../../openshift/buenas-practicas-despliegue-oc-api/index.md).
+
+Consulta los [ejemplos de manifiestos y combinaciones con oc](../../openshift/buenas-practicas-despliegue-oc-api/index.md#manifiestos).
 
 ## Etiquetas y anotaciones
 
