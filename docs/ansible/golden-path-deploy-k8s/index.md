@@ -36,10 +36,10 @@ flowchart TD
   D -->|"llama a"| E["2. strategy_deploy_k8s<br/>1. Preflight; classify, orden por kind y namespace<br/>block / rescue / always, rollout_restart"]
   E -->|"llama a"| F["1. Roles atómicos"]
   F --> G["2. secrets_ops.read: resuelve credenciales por nombre<br/>Adaptador gestor de secretos"]
-  F --> H["4. file_ops.download / download_auth: descarga y verifica SHA-256; 5. archive_ops.extract extrae; 15. file_ops.delete"]
-  F --> I["6. render_manifests (opc.); 7. classify: valida manifiestos finales"]
+  F --> H["file_ops: 4. download (default) / download_auth (opc.); 15. delete"]
+  F --> I["archive_ops: 5. extract"]
   F --> J["3. deploy_record.start / 15. finish: abre y cierra el registro"]
-  F --> K["k8s_ops: 8. connect, 7. classify, 9. dry-run server-side, 10. info, 11. apply,<br/>12. rollout_restart, 13. rollout_status, 14. rollback / apply<br/>Opera el clúster por API"]
+  F --> K["k8s_ops: 6. render_manifests (opc.), 7. classify, 8. connect, 9. dry-run server-side, 10. info, 11. apply,<br/>12. rollout_restart, 13. rollout_status, 14. rollback / apply<br/>Opera el clúster por API"]
 ```
 
 <a id="api-vs-oc"></a>
@@ -116,45 +116,31 @@ El ejemplo concreto es el despliegue de `ms-pagos` `1.4.2`, con `namespace: pago
 
 ```mermaid
 flowchart TD
-  JT["1. Job Template / AAP extra_vars JSON<br/>target; app_name; namespace; artifact_url; artifact_sha256<br/>k8s_manifest_kinds: obligatorios<br/>strategy_deploy_k8s_render_manifests: false; k8s_restart_after_config: false (opcionales)"]
-  INV["2. Inventario: host_vars / group_vars<br/>ansible_connection: local; cluster; strategy_deploy_k8s_cluster<br/>strategy_deploy_k8s_api_url; strategy_deploy_k8s_environment<br/>strategy_deploy_k8s_flavor; strategy_deploy_k8s_auth; strategy_deploy_k8s_ca_path<br/>strategy_deploy_k8s_secrets: [ocp_token, nexus_repo]<br/>strategy_deploy_k8s_secrets_map: ocp_token → Safe=OCP-DEV;Object=sa-deploy-pagos<br/>nexus_repo → Safe=ARTIFACTS;Object=nexus-ro-ms-pagos; fields: [username, password]"]
-  EE["3. Execution Environment / credenciales AAP<br/>AAP inyecta AppID y, si aplica, certificado y clave de cliente para CyberArk → paso 2<br/>https_proxy; no_proxy; SSL_CERT_FILE / CA corporativa; Helm v3 si se renderiza"]
-  PB["4. Playbook deploy_k8s.yml<br/>hosts: {{ target }}; sin vars locales; pasa extra_vars e inventario a la estrategia"]
-  ST["5. strategy_deploy_k8s: defaults y ensamblado<br/>strategy_deploy_k8s_secrets_backend: cyberark; strategy_deploy_k8s_secrets_fallback: []<br/>strategy_deploy_k8s_secrets_backend_options → secrets_ops_backend_options<br/>file_ops_dest; file_ops_paths; file_ops_patterns; k8s_ops_src; k8s_ops_wait_timeout: 600<br/>strategy_deploy_k8s_result: salida de la estrategia"]
-  S1["1. Preflight (tarea de la estrategia)<br/>target; app_name; namespace; artifact_url; artifact_sha256; k8s_manifest_kinds: obligatorios<br/>secrets_ops_backend_options.cyberark.ccp_url y artifact_url: host:443<br/>strategy_deploy_k8s_api_url: host:6443; usa el puerto explícito si existe<br/>Salida: continúa o falla indicando el parámetro o host:puerto"]
-  S2["2. secrets_ops.read<br/>Credencial AAP de CyberArk; secrets_ops_backend: cyberark; secrets_ops_fallback: []<br/>strategy_deploy_k8s_secrets → secrets_ops_names: [ocp_token, nexus_repo]<br/>strategy_deploy_k8s_secrets_map → secrets_ops_map: paths y fields del inventario<br/>secrets_ops_backend_options.cyberark: ccp_url, app_id, validate_certs, timeout<br/>Opcionales: client_cert, client_key, reason; secrets_ops_warn_before_days: 7<br/>secrets_ops_fact: deploy_secrets → deploy_secrets.ocp_token y deploy_secrets.nexus_repo<br/>Salidas: ERR_SECRET_MISSING; ERR_SECRET_EXPIRED; WARN_SECRET_EXPIRING; expiry_unknown<br/>WARN_SECRET_EXPIRING → deploy_record.start (paso 3)"]
-  S3["3 y 15. deploy_record.start / finish<br/>app_name → deploy_record_app; artifact_url → deploy_record_version<br/>artifact_sha256 → deploy_record_artifact_checksum; deploy_record_strategy; deploy_record_stack<br/>strategy_deploy_k8s_environment → deploy_record_environment<br/>deploy_record_facts_dir; deploy_record_log_dir; deploy_record_ship_url<br/>deploy_record_log_max_bytes; deploy_record_log_keep; aviso WARN_SECRET_EXPIRING<br/>finish: deploy_record_result: ok / failed"]
-  S4["4. file_ops.download / download_auth<br/>artifact_url → file_ops_url; artifact_sha256 → file_ops_checksum; file_ops_dest<br/>deploy_secrets.nexus_repo.username → file_ops_url_username<br/>deploy_secrets.nexus_repo.password → file_ops_url_password"]
-  S5["5. archive_ops.extract<br/>file_ops_dest → paquete extraído en extraido/"]
-  S6["6. k8s_ops.render_manifests (opcional)<br/>strategy_deploy_k8s_render_manifests: false por defecto; true habilita el paso<br/>k8s_ops_chart_ref: charts/k8s-app/; k8s_ops_values_files: values.yaml + values-&lt;env&gt;.yaml<br/>strategy_deploy_k8s_environment → values-&lt;env&gt;.yaml; k8s_ops_release_values: {} por defecto<br/>app_name → k8s_ops_release_name; namespace → k8s_ops_release_namespace<br/>k8s_ops_render_dir → renderizado/; salida: k8s_ops_render_checksums"]
-  S7["7. k8s_ops.classify / file_ops.find<br/>k8s_ops_src: extraido/ o renderizado/; k8s_manifest_kinds → k8s_ops_kinds<br/>namespace → k8s_ops_namespace; k8s_ops_reject_jinja: true<br/>file_ops_paths; file_ops_patterns; salida: k8s_ops_classified"]
-  S8["8. k8s_ops.connect<br/>cluster, o strategy_deploy_k8s_cluster si falta cluster → k8s_ops_cluster<br/>strategy_deploy_k8s_api_url → k8s_ops_api_url; strategy_deploy_k8s_flavor → k8s_ops_flavor<br/>strategy_deploy_k8s_auth → k8s_ops_auth; deploy_secrets.ocp_token → k8s_ops_token<br/>validate_certs: true; salida: k8s_ops_connection"]
-  S9["9. Dry-run server-side<br/>k8s_ops_connection; k8s_ops_classified; k8s_ops_namespace"]
-  S10["10. k8s_ops.info<br/>k8s_ops_connection; k8s_ops_classified; k8s_ops_namespace; k8s_ops_kind; k8s_ops_name<br/>k8s_ops_save_as: k8s_app_anterior; salida: k8s_app_anterior"]
-  S11["11. k8s_ops.apply<br/>k8s_ops_connection; k8s_ops_classified; k8s_ops_namespace<br/>k8s_ops_src o k8s_ops_definition; k8s_ops_state: present"]
-  S12["12. k8s_ops.rollout_restart (condicional)<br/>k8s_restart_after_config; k8s_ops_connection; k8s_ops_name; k8s_ops_namespace"]
-  S13["13. k8s_ops.rollout_status<br/>k8s_ops_connection; k8s_ops_name; k8s_ops_namespace; k8s_ops_wait_timeout: 600"]
-  S14["14. k8s_ops.rollback (si falla)<br/>k8s_ops_connection; k8s_ops_name; k8s_ops_namespace<br/>k8s_app_anterior → k8s_ops_container / k8s_ops_previous_image<br/>reversión con k8s_ops.apply: k8s_ops_force_conflicts: true"]
-  S15["15. file_ops.delete (always)<br/>file_ops_dest y extraido/ → limpieza; deploy_record.finish cierra el registro"]
-  JT --> PB
-  INV --> PB
-  EE --> PB
-  PB --> ST
-  ST --> S1
-  ST --> S2
-  ST --> S3
-  ST --> S4
-  ST --> S5
-  ST --> S6
-  ST --> S7
-  ST --> S8
-  ST --> S9
-  ST --> S10
-  ST --> S11
-  ST --> S12
-  ST --> S13
-  ST --> S14
-  ST --> S15
+  N0["<b>Fuente A — JSON del Job Template (extra_vars)</b><br/><b>Las únicas variables que envía el release</b><br/><b>Obligatorias</b><br/><code>target: &quot;ocp-dev-pagos&quot;</code><br/><code>app_name: &quot;ms-pagos&quot;</code><br/><code>namespace: &quot;pagos-dev&quot;</code><br/><code>artifact_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>artifact_sha256: &quot;e5f6...cdef&quot;</code><br/><code>k8s_manifest_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><b>Opcionales</b><br/><code>strategy_deploy_k8s_render_manifests: false</code><br/><code>k8s_restart_after_config: false</code>"]
+  N1["<b>Fuente B — Inventario AAP</b><br/><b>Se carga automáticamente al elegir target</b><br/><b>host_vars/ocp-dev-pagos.yml</b><br/><code>ansible_connection: local</code><br/><code>strategy_deploy_k8s_cluster: &quot;ocp-dev&quot;</code><br/><code>strategy_deploy_k8s_api_url: &quot;https://api.ocp-dev...:6443&quot;</code><br/><code>strategy_deploy_k8s_environment: &quot;dev&quot;</code><br/><code>strategy_deploy_k8s_secrets:</code><br/><code>&nbsp;&nbsp;- ocp_token</code><br/><b>Agrega nexus_repo solo si el repositorio exige autenticación</b><br/><code>&nbsp;&nbsp;- nexus_repo (opc.)</code><br/><code>strategy_deploy_k8s_secrets_map:</code><br/><code>&nbsp;&nbsp;ocp_token.path: &quot;Safe=OCP-DEV;Object=sa-deploy-pagos&quot;</code><br/><code>&nbsp;&nbsp;nexus_repo.path: &quot;Safe=OCP-DEV;Object=nexus-repo&quot; (opc.)</code><br/><code>strategy_deploy_k8s_secrets_backend_options:</code><br/><code>&nbsp;&nbsp;cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</code><br/><b>group_vars/k8s_api.yml</b><br/><code>strategy_deploy_k8s_flavor: &quot;openshift&quot;</code><br/><code>strategy_deploy_k8s_auth: &quot;token&quot;</code><br/><code>strategy_deploy_k8s_ca_path: &quot;/etc/pki/ca-trust/corporate-ca.pem&quot;</code><br/><code>validate_certs: true</code>"]
+  N2["<b>Fuente C — Credenciales AAP y Execution Environment</b><br/><b>Montadas en el contenedor; nunca en Git ni en el JSON</b><br/><b>CYBERARK_APP_ID (credencial AAP)</b><br/><b>Certificado y clave de cliente mTLS CyberArk (archivos montados por AAP)</b><br/><b>CA corporativa (imagen del EE)</b><br/><code>SSL_CERT_FILE: &quot;/etc/pki/ca-trust/corporate-ca.pem&quot;</code><br/><b>Proxy, si se utiliza</b><br/><code>https_proxy: &quot;http://proxy.example.com:8080&quot;</code><br/><code>no_proxy: &quot;localhost&quot;</code><br/><b>Helm v3 (imagen del EE, para renderizar)</b>"]
+  N3["<b>Playbook deploy_k8s.yml</b><br/><b>Sin vars: locales; elige el host con target y pasa todo a la estrategia.</b><br/><code>hosts: &quot;{{ target }}&quot;</code>"]
+  N4["<b>strategy_deploy_k8s — defaults/main.yml + variables ensambladas</b><br/><b>Defaults y valores derivados del JSON y del inventario</b><br/><code>strategy_deploy_k8s_secrets_backend: &quot;cyberark&quot;</code><br/><code>strategy_deploy_k8s_secrets_fallback: []</code><br/><code>secrets_ops_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_fallback: []</code><br/><code>secrets_ops_names: [ocp_token]</code><br/><code>secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</code><br/><code>secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</code><br/><code>secrets_ops_fact: &quot;deploy_secrets&quot;</code><br/><code>secrets_ops_warn_before_days: 7</code><br/><code>file_ops_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>file_ops_checksum: &quot;e5f6...cdef&quot;</code><br/><code>file_ops_dest: &quot;/tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz&quot;</code><br/><code>file_ops_paths: &quot;extraido/&quot;</code><br/><code>file_ops_patterns: &quot;*.yaml&quot;</code><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_reject_jinja: true</code><br/><code>k8s_ops_wait_timeout: 600</code><br/><code>deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</code><br/><code>deploy_record_stack: &quot;openshift&quot;</code><br/><code>deploy_record_facts_dir: &quot;/etc/ansible/facts.d&quot;</code><br/><code>deploy_record_log_dir: &quot;/var/log/despliegues&quot;</code>"]
+  N5["<b>1. Preflight (tarea de la estrategia)</b><br/><b>Entradas</b><br/><code>target: &quot;ocp-dev-pagos&quot;</code><br/><code>app_name: &quot;ms-pagos&quot;</code><br/><code>namespace: &quot;pagos-dev&quot;</code><br/><code>artifact_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>artifact_sha256: &quot;e5f6...cdef&quot;</code><br/><code>k8s_manifest_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><code>strategy_deploy_k8s_api_url: &quot;https://api.ocp-dev...:6443&quot;</code><br/><code>secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com:443&quot;</code><br/><b>Salida</b><br/><b>Continúa o falla indicando el parámetro o host:puerto.</b>"]
+  N6["<b>2. secrets_ops.read</b><br/><b>Entradas</b><br/><code>secrets_ops_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_names: &quot;strategy_deploy_k8s_secrets&quot;</code><br/><code>secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</code><br/><code>secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</code><br/><code>secrets_ops_fallback: []</code><br/><code>secrets_ops_fact: &quot;deploy_secrets&quot;</code><br/><code>secrets_ops_warn_before_days: 7</code><br/><b>Opciones CyberArk</b><br/><code>secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</code><br/><code>secrets_ops_backend_options.cyberark.app_id: &quot;CYBERARK_APP_ID&quot;</code><br/><code>secrets_ops_backend_options.cyberark.validate_certs: true</code><br/><code>secrets_ops_backend_options.cyberark.timeout: 30</code><br/><code>secrets_ops_backend_options.cyberark.client_cert: &quot;/run/secrets/client.crt&quot; (opc.)</code><br/><code>secrets_ops_backend_options.cyberark.client_key: &quot;/run/secrets/client.key&quot; (opc.)</code><br/><code>secrets_ops_backend_options.cyberark.reason: &quot;despliegue&quot; (opc.)</code><br/><b>Salida</b><br/><code>deploy_secrets.ocp_token: &quot;&lt;token&gt;&quot;</code><br/><b>Opcional si el repositorio exige autenticación</b><br/><code>deploy_secrets.nexus_repo.username: &quot;&lt;usuario&gt;&quot;</code><br/><code>deploy_secrets.nexus_repo.password: &quot;&lt;contraseña&gt;&quot;</code><br/><b>ERR_SECRET_MISSING</b><br/><b>ERR_SECRET_EXPIRED</b><br/><b>WARN_SECRET_EXPIRING</b><br/><b>expiry_unknown</b>"]
+  N7["<b>3 y 15. deploy_record.start / finish</b><br/><b>Entradas</b><br/><code>deploy_record_app: &quot;ms-pagos&quot;</code><br/><code>deploy_record_version: &quot;1.4.2&quot;</code><br/><code>deploy_record_artifact_checksum: &quot;e5f6...cdef&quot;</code><br/><code>deploy_record_environment: &quot;dev&quot;</code><br/><code>deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</code><br/><code>deploy_record_stack: &quot;openshift&quot;</code><br/><code>deploy_record_facts_dir: &quot;/etc/ansible/facts.d&quot;</code><br/><code>deploy_record_log_dir: &quot;/var/log/despliegues&quot;</code><br/><code>deploy_record_ship_url: &quot;https://logs.example.com&quot; (opc.)</code><br/><code>deploy_record_log_max_bytes: 10485760</code><br/><code>deploy_record_log_keep: 5</code><br/><code>deploy_record_result: &quot;ok&quot;</code><br/><b>Salida</b><br/><b>Registro de inicio y resultado; incluye el aviso de vencimiento.</b>"]
+  N8["<b>4. file_ops.download (default) / 5. archive_ops.extract / 15. file_ops.delete</b><br/><b>Entradas</b><br/><code>file_ops_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>file_ops_checksum: &quot;e5f6...cdef&quot;</code><br/><code>file_ops_dest: &quot;/tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz&quot;</code><br/><b>download_auth (opc.): credenciales desde deploy_secrets.nexus_repo</b><br/><code>file_ops_url_username: &quot;deploy_secrets.nexus_repo.username&quot; (opc.)</code><br/><code>file_ops_url_password: &quot;deploy_secrets.nexus_repo.password&quot; (opc.)</code><br/><b>Salida</b><br/><b>extraido/ (paso 5); limpieza en el paso 15.</b>"]
+  N9["<b>6. k8s_ops.render_manifests (opc.)</b><br/><b>Entradas</b><br/><code>strategy_deploy_k8s_render_manifests: false</code><br/><code>k8s_ops_chart_ref: &quot;charts/k8s-app/&quot;</code><br/><code>k8s_ops_values_files:</code><br/><code>&nbsp;&nbsp;- &quot;values.yaml&quot;</code><br/><code>&nbsp;&nbsp;- &quot;values-dev.yaml&quot;</code><br/><code>k8s_ops_release_values: {}</code><br/><code>k8s_ops_release_name: &quot;ms-pagos&quot;</code><br/><code>k8s_ops_release_namespace: &quot;pagos-dev&quot;</code><br/><code>k8s_ops_render_dir: &quot;renderizado/&quot;</code><br/><b>Salida</b><br/><code>k8s_ops_render_checksums: &quot;checksums de renderizado/&quot;</code>"]
+  N10["<b>7. k8s_ops.classify / file_ops.find</b><br/><b>Entradas</b><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><code>k8s_ops_namespace: &quot;pagos-dev&quot;</code><br/><code>k8s_ops_reject_jinja: true</code><br/><code>file_ops_paths: &quot;extraido/&quot;</code><br/><code>file_ops_patterns: &quot;*.yaml&quot;</code><br/><b>Salida</b><br/><code>k8s_ops_classified: &quot;manifiestos clasificados&quot;</code>"]
+  N11["<b>8. k8s_ops.connect</b><br/><b>Entradas</b><br/><code>k8s_ops_cluster: &quot;ocp-dev&quot;</code><br/><code>k8s_ops_api_url: &quot;https://api.ocp-dev...:6443&quot;</code><br/><code>k8s_ops_flavor: &quot;openshift&quot;</code><br/><code>k8s_ops_auth: &quot;token&quot;</code><br/><code>k8s_ops_token: &quot;deploy_secrets.ocp_token&quot;</code><br/><code>validate_certs: true</code><br/><b>Salida</b><br/><code>k8s_ops_connection: &quot;conexión al clúster&quot;</code>"]
+  N12["<b>9. dry-run / 10. info / 11. apply / 12. rollout_restart / 13. rollout_status / 14. rollback</b><br/><b>Entradas</b><br/><code>k8s_ops_connection: &quot;conexión al clúster&quot;</code><br/><code>k8s_ops_classified: &quot;manifiestos clasificados&quot;</code><br/><code>k8s_ops_namespace: &quot;pagos-dev&quot;</code><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_state: &quot;present&quot;</code><br/><code>k8s_ops_wait_timeout: 600</code><br/><code>k8s_ops_kind: &quot;Deployment&quot;</code><br/><code>k8s_ops_name: &quot;ms-pagos&quot;</code><br/><code>k8s_ops_save_as: &quot;k8s_app_anterior&quot;</code><br/><code>k8s_ops_definition: &quot;manifiesto&quot;</code><br/><code>k8s_restart_after_config: false</code><br/><code>k8s_ops_container: &quot;ms-pagos&quot;</code><br/><code>k8s_ops_previous_image: &quot;imagen anterior&quot;</code><br/><code>k8s_ops_force_conflicts: true</code><br/><b>Salida</b><br/><code>k8s_app_anterior: &quot;estado anterior&quot;</code><br/><code>strategy_deploy_k8s_result: &quot;ok&quot;</code>"]
+  N0 --> N3
+  N1 --> N3
+  N2 --> N3
+  N3 --> N4
+  N4 --> N5
+  N5 --> N6
+  N6 --> N7
+  N7 --> N8
+  N8 --> N9
+  N9 --> N10
+  N10 --> N11
+  N11 --> N12
 ```
 
 En el paso 8, `k8s_ops.connect` usa el token que `secrets_ops.read` dejó en `deploy_secrets` en el paso 2.
@@ -179,13 +165,13 @@ Los nombres atómicos salen de `argument_specs.yml` del laboratorio v2.13.0. Los
 | `ansible_connection` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml ansible_connection: local` | `El playbook corre en ocp-dev-pagos con conexión local (API del clúster, no SSH).` | `La estrategia no la pisa.` | `No es variable de un atómico. AAP/Ansible la usa al conectar.` |
 | `cluster` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml cluster: ocp-dev` | `Disponible como host_vars del host ocp-dev-pagos.` | `cluster: ocp-dev` | `k8s_ops.connect k8s_ops_cluster: ocp-dev paso 8` |
 | `strategy_deploy_k8s_api_url` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `Disponible como host_vars del host ocp-dev-pagos.` | `strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `k8s_ops.connect k8s_ops_api_url: https://api.ocp-dev.example.com:6443 paso 8` |
-| `strategy_deploy_k8s_secrets` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_secrets: [ocp_token, nexus_repo] (solo los nombres)` | `El playbook recibe los nombres, sin valores secretos.` | `strategy_deploy_k8s_secrets: [ocp_token, nexus_repo]` | `secrets_ops.read recibe secrets_ops_names en el paso 2 y resuelve ambas credenciales.` |
+| `strategy_deploy_k8s_secrets` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_secrets: [ocp_token] (por defecto; nexus_repo opcional)` | `El playbook recibe los nombres, sin valores secretos.` | `strategy_deploy_k8s_secrets: [ocp_token]` | `secrets_ops.read recibe secrets_ops_names en el paso 2 y resuelve ocp_token y, si se declara, nexus_repo.` |
 | `strategy_deploy_k8s_ca_path` Inventario | `—` | `—` | `group_vars/k8s_api.yml validate_certs: true (en connect)` | `Disponible como group_vars del grupo k8s_api.` | `validate_certs: true (en connect)` | `k8s_ops.connect (y el resto de operaciones) usan validate_certs: true en el lab v2.13.0. No hay variable k8s_ops_* equivalente.` |
 | Credenciales (nunca van en el JSON ni en el repositorio) | | | | | | |
 | `strategy_deploy_k8s_secrets_backend` Estrategia / gestor de secretos | `—` | `—` | `AAP monta la credencial en el EE (archivo o variable de entorno). No va en extra_vars.json.` | `El playbook no declara el secreto. La estrategia llama a secrets_ops.read.` | `strategy_deploy_k8s_secrets_backend: cyberark` | `secrets_ops.read strategy_deploy_k8s_secrets_backend: cyberark paso 2` |
 | `strategy_deploy_k8s_secrets_fallback` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_fallback: []` | `secrets_ops.read secrets_ops_fallback: [] paso 2` |
-| `strategy_deploy_k8s_secrets` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_names: [ocp_token, nexus_repo]` | `secrets_ops.read secrets_ops_names: [ocp_token, nexus_repo] paso 2` |
-| `strategy_deploy_k8s_secrets_map` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_map: ocp_token: {path: Safe=OCP-DEV;Object=sa-deploy-pagos}; nexus_repo: {path: Safe=ARTIFACTS;Object=nexus-ro-ms-pagos, fields: [username, password]}` | `secrets_ops.read Mismo mapa, paso 2. Los valores nunca se imprimen.` |
+| `strategy_deploy_k8s_secrets` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_names: [ocp_token]` | `secrets_ops.read secrets_ops_names: [ocp_token] paso 2` |
+| `strategy_deploy_k8s_secrets_map` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_map: ocp_token: {path: Safe=OCP-DEV;Object=sa-deploy-pagos} (nexus_repo opcional)` | `secrets_ops.read Mismo mapa, paso 2. Los valores nunca se imprimen.` |
 | `secrets_ops_fact` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_fact: deploy_secrets` | `secrets_ops.read secrets_ops_fact: deploy_secrets Salida: deploy_secrets.ocp_token y deploy_secrets.nexus_repo, paso 2` |
 | `strategy_deploy_k8s_secrets_backend_options` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_backend_options: cyberark: ccp_url: https://secrets.example.com validate_certs: true` | `secrets_ops.read Mismas opciones, paso 2. El token del gestor no va aquí.` |
 | `ocp_token / k8s_ops_token` Credencial AAP / gestor de secretos | `—` | `—` | `CyberArk devuelve el token a secrets_ops.read; AAP inyecta la autenticación de CyberArk.` | `El playbook no la declara.` | `k8s_ops_token: {{ deploy_secrets.ocp_token }} (secreto)` | `k8s_ops.connect k8s_ops_auth: token k8s_ops_token: (secreto) paso 8` |
@@ -280,13 +266,10 @@ ansible_connection: local
 strategy_deploy_k8s_cluster: ocp-dev
 strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443
 strategy_deploy_k8s_environment: dev
-strategy_deploy_k8s_secrets: [ocp_token, nexus_repo]
+strategy_deploy_k8s_secrets: [ocp_token]
 strategy_deploy_k8s_secrets_map:
   ocp_token:
     path: Safe=OCP-DEV;Object=sa-deploy-pagos
-  nexus_repo:
-    path: Safe=ARTIFACTS;Object=nexus-ro-ms-pagos
-    fields: [username, password]
 
 # inventories/dev/group_vars/k8s_api.yml
 ansible_connection: local
@@ -335,7 +318,7 @@ flowchart TD
 | 1 | Preflight | Valida los parámetros obligatorios del JSON y comprueba con timeouts cortos la conectividad desde el Execution Environment a la bóveda y al repositorio (host:443) y a la API (host:6443). Consulta [Preflight de conectividad](#preflight-conectividad). | Falla rápido indicando el parámetro o host:puerto, sin tocar la bóveda ni cargar credenciales. |
 | 2 | `secrets_ops.read` | Lee en bloque todas las credenciales declaradas y valida faltantes y vencimiento. | Falla rápido antes de descargar o tocar el destino. |
 | 3 | `deploy_record.start` | Abre el registro y lee la versión anterior del fact local. | Detiene la ejecución; no se aplicó nada y no hay que revertir. |
-| 4 | `file_ops.download` / `file_ops.download_auth` | Descarga el tar.gz con `download` o, si el repositorio exige autenticación, con `download_auth`; verifica SHA-256. Consulta [Descarga de artefactos](#descarga-artefactos). | Pasa a rescue. |
+| 4 | `file_ops.download` / `file_ops.download_auth` | Por defecto, descarga sin credenciales con `file_ops.download`, usando solo `artifact_url` y `artifact_sha256`. Si el repositorio exige autenticación, usa `file_ops.download_auth` con `deploy_secrets.nexus_repo`. Consulta [Descarga de artefactos](#descarga-artefactos). | Pasa a rescue. |
 | 5 | `archive_ops.extract` | Extrae el tar.gz en `extraido/`. | Pasa a rescue. |
 | 6 | `k8s_ops.render_manifests` (opcional) | Solo con `strategy_deploy_k8s_render_manifests: true`, renderiza el Golden Chart `charts/k8s-app/` con `values.yaml` + `values-<env>.yaml` mediante `kubernetes.core.helm_template` y escribe los YAML finales en `renderizado/`. Con `false` (default) se omite y classify lee `extraido/`. Consulta [Renderizado opcional con Helm](#render-helm). | Pasa a rescue. |
 | 7 | `k8s_ops.classify` | Antes de conectar al clúster, lee `extraido/` o `renderizado/` según el flag y, con `k8s_ops_reject_jinja: true`, lista los YAML con `file_ops.find`, rechaza marcadores Jinja (`{{`, `{%`, `{#`) y archivos que no son UTF-8 válido, exige YAML legible con metadatos válidos, valida kinds declarados y permitidos (Secret, ConfigMap, Service, Deployment, StatefulSet y Route), `apiVersion`, `name` y `namespace`, rechaza duplicados y placeholders sin resolver (`${...}`, `<...>`), y agrupa por namespace y kind. Consulta [Validación completa de manifiestos](#validacion-manifiestos). | Si falla cualquier comprobación, pasa a rescue antes de conectar al clúster. |
@@ -441,7 +424,7 @@ Descarga el paquete desde `artifact_url` con el rol atómico `file_ops`. La entr
 
 En `download_auth`, la credencial llega desde `deploy_secrets.nexus_repo`; nunca va en el JSON ni en el repositorio. Toda tarea que recibe la credencial lleva `no_log: true`. Si el SHA-256 no coincide, el job falla antes de extraer el paquete.
 
-En entornos empresariales con Nexus o JFrog, el acceso anónimo suele estar deshabilitado; por eso el golden path usa `download_auth`.
+Por defecto, usa `file_ops.download` sin credenciales, con `artifact_url` y `artifact_sha256`. Si Nexus o JFrog exige autenticación, agrega `nexus_repo` a `strategy_deploy_k8s_secrets` y `strategy_deploy_k8s_secrets_map`; `secrets_ops.read` resuelve esa credencial junto con `ocp_token` en el paso 2 y el paso 4 usa `file_ops.download_auth`.
 
 <a id="conectividad"></a>
 ## Conectividad desde el Execution Environment
@@ -702,6 +685,8 @@ Estado: el adaptador CyberArk requiere implementación y validación antes de su
 
 <a id="lectura-varias-credenciales"></a>
 ### Lectura de varias credenciales en una sola llamada
+
+Agrega `nexus_repo` solo cuando el repositorio exige autenticación; por defecto declara únicamente `ocp_token`.
 
 Cuando una estrategia de K8s, servidores, bases de datos o APIs requiere credenciales en más de un paso, declara todas en `strategy_deploy_k8s_secrets` y su mapa `strategy_deploy_k8s_secrets_map`. Resuélvelas en una única llamada a `secrets_ops.read` en el paso 2, con `no_log: true`, que deja un único fact en memoria `deploy_secrets`. Cada paso posterior consume solo su clave; no vuelve a llamar a la bóveda, salvo el reintento único de lectura fresca ante rechazo de autenticación. Si una credencial falta, carece de permiso o venció, el job falla en el paso 2 antes de descargar o tocar el destino.
 
