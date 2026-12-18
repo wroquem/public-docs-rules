@@ -14,8 +14,6 @@ argument_specs:
           Gestor principal, el primero de la cadena. Cada valor es un archivo tasks/backends/<backend>.yml; para
           sumar un gestor se crea su archivo y se agrega aquí, sin tocar ninguna estrategia.
         choices:
-          - infisical
-          - openbao
           - cyberark
       secrets_ops_fallback:
         type: list
@@ -26,8 +24,6 @@ argument_specs:
           clave. Lista vacía = sin fallback. Sin repetidos ni el gestor principal. Una credencial inválida o un
           permiso denegado nunca pasa al siguiente: falla en el acto.
         choices:
-          - infisical
-          - openbao
           - cyberark
       secrets_ops_names:
         type: list
@@ -40,11 +36,7 @@ argument_specs:
         type: dict
         required: true
         description: >-
-          Contrato declarativo: nombre estándar -> ubicación. Cada entrada lleva path (ruta#clave común a todos
-          los gestores, por ejemplo lab/python-api/db#password) y, si un gestor guarda el secreto en otra
-          ubicación, backends (gestor -> ruta#clave). Formato de la ubicación ^[A-Za-z0-9][A-Za-z0-9/_.-]*#[A-Za-z0-9_.-]+$
-          (en OpenBao, ruta del motor KV v2; en
-          Infisical, la carpeta del ambiente y el nombre del secreto).
+          Mapa de nombres a consultas CCP CyberArk y ubicaciones alternativas CyberArk.
       secrets_ops_fact:
         type: str
         required: true
@@ -53,16 +45,10 @@ argument_specs:
         type: dict
         required: true
         description: >-
-          Opciones de cada gestor, indexadas por nombre de gestor; deben estar las de todos los gestores de la
-          cadena y las valida el archivo de cada backend. validate_certs es obligatorio en los gestores HTTP.
-          openbao: url (^https?://), token_file (ruta absoluta en el control node, fuera del repo), mount (motor
-          KV v2), validate_certs y timeout (segundos por petición). infisical: url
-          (^https?://), environment (slug del ambiente), project_id_env, client_id_env y client_secret_env
-          (nombres de las variables de entorno del control node con el ID del proyecto y la Machine Identity de
-          Universal Auth), validate_certs y timeout.
+          Opciones de conexión CyberArk, incluida la verificación TLS.
       secrets_ops_warn_before_days:
         type: int
-        required: false
+        required: true
         description: Días de anticipación para avisar vencimientos.
   write:
     short_description: Escribe secretos por nombre estándar en un gestor sin mostrar valores.
@@ -73,7 +59,7 @@ argument_specs:
         type: str
         required: true
         description: Gestor de destino admitido para la escritura.
-        choices: [infisical, openbao, cyberark]
+        choices: [cyberark]
       secrets_ops_backend_options:
         type: dict
         required: true
@@ -82,8 +68,7 @@ argument_specs:
         type: dict
         required: true
         description: >-
-          Mapa nombre a path y backends opcionales por gestor. Ubicación con patrón
-          ^[A-Za-z0-9][A-Za-z0-9/_.-]*#[A-Za-z0-9_.-]+$.
+          Mapa de nombres a consultas CCP CyberArk.
       secrets_ops_names:
         type: list
         elements: str

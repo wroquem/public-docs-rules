@@ -40,6 +40,7 @@
     apply:
       no_log: true
   vars:
+    secrets_ops_warn_before_days: "{{ strategy_deploy_k8s_secrets_warn_before_days }}"
     secrets_ops_backend: "{{ strategy_deploy_k8s_secrets_backend }}"
     secrets_ops_fallback: "{{ strategy_deploy_k8s_secrets_fallback }}"
     secrets_ops_backend_options: "{{ strategy_deploy_k8s_secrets_backend_options }}"
@@ -141,10 +142,10 @@
       rescue:
         - name: Strategy_deploy_k8s | Propagar fallos distintos de rechazo de autenticación
           ansible.builtin.fail:
-            msg: "{{ ansible_failed_result.msg | default('Error de descarga autenticada') }}"
+            msg: "{{ (ansible_failed_result.msg if 'msg' in ansible_failed_result else 'Error de descarga autenticada') }}"
           when: >-
-            (ansible_failed_result.status_code | default(-1) | int not in [401, 403]) and
-            (ansible_failed_result.msg | default('') is not search('HTTP Error (401|403)'))
+            ('status_code' not in ansible_failed_result or ansible_failed_result.status_code | int not in [401, 403]) and
+            ('msg' not in ansible_failed_result or ansible_failed_result.msg is not search('HTTP Error (401|403)'))
         - name: Strategy_deploy_k8s | Leer nuevamente jfrog_repo
           ansible.builtin.include_role:
             name: secrets_ops
@@ -152,6 +153,7 @@
             apply:
               no_log: true
           vars:
+            secrets_ops_warn_before_days: "{{ strategy_deploy_k8s_secrets_warn_before_days }}"
             secrets_ops_backend: "{{ strategy_deploy_k8s_secrets_backend }}"
             secrets_ops_fallback: "{{ strategy_deploy_k8s_secrets_fallback }}"
             secrets_ops_backend_options: "{{ strategy_deploy_k8s_secrets_backend_options }}"
@@ -178,9 +180,9 @@
               ansible.builtin.fail:
                 msg: >-
                   {{ 'ERR_AUTH_REJECTED: jfrog_repo rechazado por el repositorio'
-                  if (ansible_failed_result.status_code | default(-1) | int in [401, 403] or
-                  ansible_failed_result.msg | default('') is search('HTTP Error (401|403)'))
-                  else ansible_failed_result.msg | default('Error de descarga autenticada') }}
+                  if (('status_code' in ansible_failed_result and ansible_failed_result.status_code | int in [401, 403]) or
+                  ('msg' in ansible_failed_result and ansible_failed_result.msg is search('HTTP Error (401|403)')))
+                  else (ansible_failed_result.msg if 'msg' in ansible_failed_result else 'Error de descarga autenticada') }}
     - name: Strategy_deploy_k8s | Extraer artefacto
       ansible.builtin.include_role:
         name: archive_ops
@@ -252,7 +254,7 @@
           (__strategy_deploy_k8s_access).get(item.namespace,
           {'workload': []}).workload + [item]})}) }}
       loop: "{{ (strategy_deploy_k8s_restart_targets if strategy_deploy_k8s_restart_targets is defined else []) }}"
-      when: (k8s_restart_after_config if k8s_restart_after_config is defined else false) | bool
+      when: k8s_restart_after_config | bool
     - name: Strategy_deploy_k8s | Comprobar permisos
       ansible.builtin.include_role:
         name: k8s_ops
@@ -278,7 +280,7 @@
       loop_control:
         loop_var: __target
         label: "{{ __target.namespace }}/{{ __target.name }}"
-      when: (k8s_restart_after_config if k8s_restart_after_config is defined else false) | bool
+      when: k8s_restart_after_config | bool
     - name: Strategy_deploy_k8s | Aplicar objetos preparados
       ansible.builtin.include_tasks: object.yml
       loop: "{{ __strategy_deploy_k8s_prepared }}"
@@ -296,7 +298,7 @@
       ansible.builtin.debug:
         msg: No hay cargas declaradas para reiniciar tras el cambio de configuración.
       when:
-        - (k8s_restart_after_config if k8s_restart_after_config is defined else false) | bool
+        - k8s_restart_after_config | bool
         - __strategy_deploy_k8s_config_changed | length > 0
         - not __strategy_deploy_k8s_workload_changed | bool
         - __strategy_deploy_k8s_restart_candidates | selectattr('namespace', 'in', __strategy_deploy_k8s_config_changed) | list | length == 0
@@ -307,7 +309,7 @@
         loop_var: __target
         label: "{{ __target.namespace }}/{{ __target.name }}"
       when:
-        - (k8s_restart_after_config if k8s_restart_after_config is defined else false) | bool
+        - k8s_restart_after_config | bool
         - not __strategy_deploy_k8s_workload_changed | bool
         - __target.namespace in __strategy_deploy_k8s_config_changed
     - name: Strategy_deploy_k8s | Esperar cargas

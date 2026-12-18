@@ -37,3 +37,6 @@ strategy_deploy_k8s_token_duration: 2592000
 strategy_deploy_k8s_token_serviceaccount:
   namespace: demo
   name: despliegue
+
+k8s_restart_after_config: false
+strategy_deploy_k8s_secrets_warn_before_days: 7

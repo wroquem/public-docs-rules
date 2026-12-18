@@ -2,7 +2,7 @@
 - name: Secrets_ops | Inspeccionar vencimiento en memoria
   ansible.builtin.set_fact:
     __secrets_ops_expiry: >-
-      {{ __secrets_ops_values[__secrets_ops_name] | secret_expiry_status(secrets_ops_warn_before_days | default(0) | int) }}
+      {{ __secrets_ops_values[__secrets_ops_name] | secret_expiry_status(secrets_ops_warn_before_days | int) }}
   no_log: true
 
 - name: Secrets_ops | Rechazar secretos vencidos

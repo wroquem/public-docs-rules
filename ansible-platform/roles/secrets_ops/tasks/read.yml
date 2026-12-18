@@ -9,8 +9,7 @@
 # Cómo funciona: Resolver + adaptadores. La cadena es secrets_ops_backend seguido de secrets_ops_fallback, en
 #   ese orden. Cada gestor vive en tasks/backends/<gestor>.yml: recibe los pendientes (__secrets_ops_requests,
 #   nombre -> ruta#clave de ese gestor) y deja __secrets_ops_found (nombre -> valor, solo lo que encontró) y
-#   __secrets_ops_status (texto sin valores). Un gestor caído, no configurado (Infisical sin sus variables de
-#   entorno) o sin la clave pasa al siguiente; una credencial o petición inválida falla en el acto dentro del
+#   __secrets_ops_status (texto sin valores). Un gestor sin la clave no resuelve el secreto; una credencial o petición inválida falla en el acto dentro del
 #   backend. Todo lo que toca valores va con no_log.
 #
 # Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
