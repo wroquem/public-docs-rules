@@ -346,3 +346,8 @@ falla, el destino no se toca.
     file_ops_mode: "0440"
     file_ops_validate: visudo -cf %s
 ```
+
+## Descarga autenticada
+
+Use `download_auth` con `file_ops_url`, `file_ops_dest`, `file_ops_checksum` SHA-256,
+`file_ops_url_username` y `file_ops_url_password`. Obtenga las credenciales de un gestor de secretos.

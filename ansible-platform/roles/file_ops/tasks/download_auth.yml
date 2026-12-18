@@ -1,0 +1,30 @@
+---
+# Descarga autenticada con verificación SHA-256.
+- name: File_ops | Validar patrones
+  ansible.builtin.import_tasks: validate.yml
+
+- name: File_ops | Exigir credenciales de descarga
+  ansible.builtin.assert:
+    that:
+      - file_ops_url_username is defined
+      - file_ops_url_username | length > 0
+      - file_ops_url_password is defined
+      - file_ops_url_password | length > 0
+    fail_msg: Las credenciales de descarga son obligatorias.
+    quiet: true
+  no_log: true
+
+- name: File_ops | Descargar el archivo autenticado y verificado
+  ansible.builtin.get_url:
+    url: "{{ file_ops_url }}"
+    dest: "{{ file_ops_dest }}"
+    checksum: "sha256:{{ file_ops_checksum }}"
+    url_username: "{{ file_ops_url_username }}"
+    url_password: "{{ file_ops_url_password }}"
+    force_basic_auth: true
+    owner: "{{ file_ops_owner | default(omit) }}"
+    group: "{{ file_ops_group | default(omit) }}"
+    mode: "{{ file_ops_mode | default(omit) }}"
+    timeout: "{{ file_ops_timeout | default(omit) }}"
+  register: file_ops_result
+  no_log: true

@@ -1,0 +1,6 @@
+---
+- name: K8s_ops | Validar grupos en orden de aplicación
+  ansible.builtin.include_tasks: dry_run_group.yml
+  loop: [config, service, workload, hpa, route]
+  loop_control:
+    loop_var: __k8s_ops_group

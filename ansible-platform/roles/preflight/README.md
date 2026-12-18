@@ -234,3 +234,7 @@ Exige que el nodo sea de la plataforma de la estrategia (grupo del inventario y 
       - '2022'
       - '2025'
 ```
+
+### connectivity
+
+Valida `preflight_required_vars` y comprueba cada destino `{host, port, label}` de `preflight_endpoints` con `preflight_connectivity_timeout` segundos.

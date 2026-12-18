@@ -1,0 +1,50 @@
+---
+replicaCount: 2
+image:
+  repository: nginx
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+serviceAccount:
+  enabled: false
+config:
+  enabled: false
+secret:
+  enabled: false
+  data: {}
+service:
+  enabled: false
+  port: 8080
+route:
+  enabled: false
+  host: ""
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 80
+pdb:
+  enabled: false
+  minAvailable: 1
+networkPolicy:
+  enabled: false
+  ingress: []
+pvc:
+  enabled: false
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+securityContext:
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+probes:
+  liveness:
+    httpGet: {path: /health, port: http}
+    initialDelaySeconds: 10
+  readiness:
+    httpGet: {path: /ready, port: http}
+    initialDelaySeconds: 5
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 512Mi}

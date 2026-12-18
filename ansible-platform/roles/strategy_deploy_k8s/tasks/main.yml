@@ -36,13 +36,23 @@
     __strategy_deploy_k8s_dir: "{{ strategy_deploy_k8s_work_dir }}/{{ app_name }}/{{ artifact_sha256 }}/{{ inventory_hostname }}"
 
 
-- name: Strategy_deploy_k8s | Preflight de disco
+- name: Strategy_deploy_k8s | Comprobar conectividad
   ansible.builtin.include_role:
     name: preflight
-    tasks_from: disk
+    tasks_from: connectivity
   vars:
-    preflight_disk_path: "{{ strategy_deploy_k8s_work_dir }}"
-    preflight_disk_min_mb: "{{ artifact_workspace_min_mb }}"
+    preflight_required_vars: [target, app_name, namespace, artifact_url, artifact_sha256, k8s_manifest_kinds]
+    preflight_connectivity_timeout: "{{ strategy_deploy_k8s_secrets_backend_options.cyberark.timeout }}"
+    preflight_endpoints:
+      - host: "{{ artifact_url | urlsplit('hostname') }}"
+        port: "{{ artifact_url | urlsplit('port') or (443 if artifact_url | urlsplit('scheme') == 'https' else 80) }}"
+        label: repositorio
+      - host: "{{ strategy_deploy_k8s_api_url | urlsplit('hostname') }}"
+        port: "{{ strategy_deploy_k8s_api_url | urlsplit('port') or 443 }}"
+        label: clúster
+      - host: "{{ strategy_deploy_k8s_secrets_backend_options.cyberark.ccp_url | urlsplit('hostname') }}"
+        port: "{{ strategy_deploy_k8s_secrets_backend_options.cyberark.ccp_url | urlsplit('port') or 443 }}"
+        label: bóveda
 
 - name: Strategy_deploy_k8s | Leer secretos
   ansible.builtin.include_role:
@@ -52,7 +62,7 @@
       no_log: true
   vars:
     secrets_ops_backend: "{{ strategy_deploy_k8s_secrets_backend }}"
-    secrets_ops_fallback: "{{ strategy_deploy_k8s_secrets_fallback }}"
+    secrets_ops_fallback: "{{ strategy_deploy_k8s_secrets_fallback | default([]) }}"
     secrets_ops_backend_options: "{{ strategy_deploy_k8s_secrets_backend_options }}"
     secrets_ops_map: "{{ strategy_deploy_k8s_secrets_map }}"
     secrets_ops_names: "{{ strategy_deploy_k8s_secrets }}"
@@ -132,6 +142,66 @@
         file_ops_url: "{{ artifact_url }}"
         file_ops_dest: "{{ __strategy_deploy_k8s_dir }}/paquete.tar.gz"
         file_ops_checksum: "{{ artifact_sha256 }}"
+      when: "'jfrog_repo' not in strategy_deploy_k8s_secrets"
+    - name: Strategy_deploy_k8s | Descargar con credenciales y renovar ante rechazo
+      when: "'jfrog_repo' in strategy_deploy_k8s_secrets"
+      block:
+        - name: Strategy_deploy_k8s | Descargar artefacto autenticado
+          ansible.builtin.include_role:
+            name: file_ops
+            tasks_from: download_auth
+            apply:
+              no_log: true
+          vars: &download_auth
+            file_ops_url: "{{ artifact_url }}"
+            file_ops_dest: "{{ __strategy_deploy_k8s_dir }}/paquete.tar.gz"
+            file_ops_checksum: "{{ artifact_sha256 }}"
+            file_ops_url_username: "{{ __strategy_deploy_k8s_secrets.jfrog_repo.username }}"
+            file_ops_url_password: "{{ __strategy_deploy_k8s_secrets.jfrog_repo.access_token }}"
+          no_log: true
+      rescue:
+        - name: Strategy_deploy_k8s | Propagar fallos distintos de rechazo de autenticación
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_result.msg | default('Error de descarga autenticada') }}"
+          when: >-
+            (ansible_failed_result.status_code | default(-1) | int not in [401, 403]) and
+            (ansible_failed_result.msg | default('') is not search('HTTP Error (401|403)'))
+        - name: Strategy_deploy_k8s | Leer nuevamente jfrog_repo
+          ansible.builtin.include_role:
+            name: secrets_ops
+            tasks_from: read
+            apply:
+              no_log: true
+          vars:
+            secrets_ops_backend: "{{ strategy_deploy_k8s_secrets_backend }}"
+            secrets_ops_fallback: "{{ strategy_deploy_k8s_secrets_fallback | default([]) }}"
+            secrets_ops_backend_options: "{{ strategy_deploy_k8s_secrets_backend_options }}"
+            secrets_ops_map: "{{ strategy_deploy_k8s_secrets_map }}"
+            secrets_ops_names: [jfrog_repo]
+            secrets_ops_fact: __strategy_deploy_k8s_refreshed
+          no_log: true
+        - name: Strategy_deploy_k8s | Actualizar credencial del repositorio
+          ansible.builtin.set_fact:
+            __strategy_deploy_k8s_secrets: "{{ __strategy_deploy_k8s_secrets | combine(__strategy_deploy_k8s_refreshed) }}"
+          no_log: true
+        - name: Strategy_deploy_k8s | Reintentar descarga autenticada una vez
+          block:
+            - name: Strategy_deploy_k8s | Descargar con credencial renovada
+              ansible.builtin.include_role:
+                name: file_ops
+                tasks_from: download_auth
+                apply:
+                  no_log: true
+              vars: *download_auth
+              no_log: true
+          rescue:
+            - name: Strategy_deploy_k8s | Informar rechazo persistente
+              ansible.builtin.fail:
+                msg: >-
+                  {{ 'ERR_AUTH_REJECTED: jfrog_repo rechazado por el repositorio'
+                  if (ansible_failed_result.status_code | default(-1) | int in [401, 403] or
+                  ansible_failed_result.msg | default('') is search('HTTP Error (401|403)'))
+                  else ansible_failed_result.msg | default('Error de descarga autenticada') }}
     - name: Strategy_deploy_k8s | Extraer artefacto
       ansible.builtin.include_role:
         name: archive_ops
@@ -140,13 +210,32 @@
         archive_ops_src: "{{ __strategy_deploy_k8s_dir }}/paquete.tar.gz"
         archive_ops_dest: "{{ __strategy_deploy_k8s_dir }}/extraido"
         archive_ops_remote_src: true
+    - name: Strategy_deploy_k8s | Crear directorio de renderizado
+      ansible.builtin.include_role:
+        name: file_ops
+        tasks_from: mkdir
+      vars:
+        file_ops_paths: ["{{ __strategy_deploy_k8s_dir }}/renderizado"]
+        file_ops_mode: '0700'
+      when: strategy_deploy_k8s_render_manifests | bool
+    - name: Strategy_deploy_k8s | Renderizar manifiestos
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: render_manifests
+      vars:
+        k8s_ops_chart_ref: "{{ playbook_dir }}/../charts/k8s-app"
+        k8s_ops_values_files: ["{{ __strategy_deploy_k8s_dir }}/extraido/values-{{ strategy_deploy_k8s_environment }}.yaml"]
+        k8s_ops_release_name: "{{ app_name }}"
+        k8s_ops_release_namespace: "{{ vars['namespace'] }}"
+        k8s_ops_render_dir: "{{ __strategy_deploy_k8s_dir }}/renderizado"
+      when: strategy_deploy_k8s_render_manifests | bool
     - name: Strategy_deploy_k8s | Clasificar manifiestos
       ansible.builtin.include_role:
         name: k8s_ops
         tasks_from: classify
       vars:
-        k8s_ops_directory: "{{ __strategy_deploy_k8s_dir }}/extraido"
-        k8s_ops_namespace: "{{ namespace }}"
+        k8s_ops_directory: "{{ __strategy_deploy_k8s_dir }}/{{ 'renderizado' if strategy_deploy_k8s_render_manifests | bool else 'extraido' }}"
+        k8s_ops_namespace: "{{ vars['namespace'] }}"
         k8s_ops_kinds: "{{ k8s_manifest_kinds }}"
         k8s_ops_reject_jinja: true
     - name: Strategy_deploy_k8s | Preparar opciones de conexión
@@ -192,6 +281,12 @@
       vars:
         k8s_ops_connection: "{{ k8s_ops_session }}"
         k8s_ops_classified: "{{ __strategy_deploy_k8s_access }}"
+    - name: Strategy_deploy_k8s | Validar objetos en el servidor
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: dry_run
+      vars:
+        k8s_ops_connection: "{{ k8s_ops_session }}"
     - name: Strategy_deploy_k8s | Procesar namespaces en orden
       ansible.builtin.include_tasks: namespace.yml
       loop: "{{ k8s_ops_classified | dict2items | sort(attribute='key') }}"

@@ -1,0 +1,7 @@
+---
+- name: K8s_ops | Validar namespaces en orden
+  ansible.builtin.include_tasks: dry_run_namespace.yml
+  loop: "{{ k8s_ops_classified | dict2items | sort(attribute='key') }}"
+  loop_control:
+    loop_var: __k8s_ops_namespace_item
+    label: "{{ __k8s_ops_namespace_item.key }}"

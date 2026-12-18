@@ -336,3 +336,7 @@ Los archivos YAML que no sean manifiestos Kubernetes, incluidos archivos sin met
 `token_check` recibe `k8s_ops_api_url`, `k8s_ops_token` y opcionalmente `k8s_ops_ca_path` y `k8s_ops_token_min_days` (15 por defecto). Devuelve `k8s_ops_result.estado`: `ok`, `por_vencer`, `vencido` o `inoperativo`, y `exp_conocida`. El acceso se comprueba con `k8s_cluster_info`; el vencimiento se lee localmente y no verifica la firma.
 
 `token_renew` recibe la URL, token y CA anteriores, además de `k8s_ops_namespace` y `k8s_ops_name` del ServiceAccount. `k8s_ops_token_duration` solicita 2592000 segundos por defecto y `k8s_ops_token_timeout` espera 10 segundos por defecto. Devuelve el secreto en `k8s_ops_result.token`. Un fallo de la solicitud interrumpe la operación.
+
+### render_manifests y dry_run
+
+`render_manifests` renderiza un chart y registra checksums SHA-256. `dry_run` valida en el servidor los objetos clasificados, en orden, antes de aplicar.

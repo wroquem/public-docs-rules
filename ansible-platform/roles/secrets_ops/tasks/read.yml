@@ -59,14 +59,28 @@
     __secrets_ops_missing: "{{ secrets_ops_names | reject('in', __secrets_ops_values) | list }}"
   no_log: true
 
-# Sin no_log para que el error se vea: solo nombra secretos y estados de los gestores.
-- name: Secrets_ops | Exigir todos los secretos
+- name: Secrets_ops | Exigir secretos presentes y no vacíos
   ansible.builtin.assert:
-    that: __secrets_ops_missing | length == 0
-    fail_msg: >-
-      Cadena {{ ([secrets_ops_backend] + secrets_ops_fallback) | join(' -> ') }}: faltan o están vacíos los
-      secretos {{ __secrets_ops_missing | join(', ') }} ({{ __secrets_ops_trace | join('; ') }}).
+    that:
+      - item in __secrets_ops_values
+      - __secrets_ops_values[item] is not none
+      - __secrets_ops_values[item] | length > 0
+    fail_msg: "ERR_SECRET_MISSING: {{ item }}, {{ secrets_ops_map[item].path }}"
     quiet: true
+  loop: "{{ secrets_ops_names }}"
+  no_log: true
+
+- name: Secrets_ops | Inicializar avisos de vencimiento
+  ansible.builtin.set_fact:
+    secrets_ops_warnings: []
+  no_log: true
+
+- name: Secrets_ops | Comprobar vencimiento de secretos
+  ansible.builtin.include_tasks: check_expiry.yml
+  loop: "{{ secrets_ops_names }}"
+  loop_control:
+    loop_var: __secrets_ops_name
+  no_log: true
 
 - name: Secrets_ops | Publicar el fact normalizado y el origen de cada secreto
   ansible.builtin.set_fact:

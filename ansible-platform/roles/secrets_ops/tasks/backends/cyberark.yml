@@ -1,5 +1,80 @@
 ---
-# Backend CyberArk: adaptador sin integrar; no contacta ningún servicio.
-- name: Secrets_ops | Informar que CyberArk no está integrado
-  ansible.builtin.fail:
-    msg: "CyberArk: adaptador sin integrar; use ansible_vault, infisical u openbao (ver README de secrets_ops)."
+# Equivalente a cyberark.pas.cyberark_credential (cyberark.pas 1.0.40):
+# GET de Accounts del CCP con AppID, Query y opciones mTLS.
+- name: Secrets_ops | Validar opciones CCP
+  ansible.builtin.assert:
+    that:
+      - __ccp is mapping
+      - __ccp.ccp_url is match('^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))')
+      - __ccp.app_id is match('^[A-Za-z0-9_.-]+$')
+      - __ccp.validate_certs is boolean
+      - __ccp.timeout is integer and __ccp.timeout >= 1 and __ccp.timeout <= 300
+      - (__ccp.client_cert is defined) == (__ccp.client_key is defined)
+      - __ccp.client_cert is not defined or __ccp.client_cert is match('^/')
+      - __ccp.client_key is not defined or __ccp.client_key is match('^/')
+      - __ccp.reason is not defined or (__ccp.reason is string and ';' not in __ccp.reason)
+    fail_msg: Opciones de CyberArk CCP inválidas.
+    quiet: true
+  vars:
+    __ccp: "{{ secrets_ops_backend_options.cyberark }}"
+  no_log: true
+
+- name: Secrets_ops | Verificar archivos mTLS
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ [secrets_ops_backend_options.cyberark.client_cert, secrets_ops_backend_options.cyberark.client_key] }}"
+  register: __ccp_files
+  when: secrets_ops_backend_options.cyberark.client_cert is defined
+  no_log: true
+
+- name: Secrets_ops | Exigir archivos mTLS existentes
+  ansible.builtin.assert:
+    that: item.stat.exists and item.stat.isreg
+    quiet: true
+  loop: "{{ __ccp_files.results | default([]) }}"
+  when: not item.skipped | default(false)
+  no_log: true
+
+- name: Secrets_ops | Validar consultas CCP
+  ansible.builtin.assert:
+    that: item.value | ccp_query_valid
+    fail_msg: Consulta CCP inválida.
+    quiet: true
+  loop: "{{ __secrets_ops_requests | dict2items }}"
+  no_log: true
+
+- name: Secrets_ops | Consultar cuentas CCP
+  ansible.builtin.uri:
+    url: >-
+      {{ secrets_ops_backend_options.cyberark.ccp_url | regex_replace('/+$', '') }}/AIMWebService/api/Accounts?{{
+      'AppID=' }}{{ secrets_ops_backend_options.cyberark.app_id | urlencode }}&Query={{ item.value | urlencode }}{{
+       '&Reason=' ~ (secrets_ops_backend_options.cyberark.reason | urlencode) if secrets_ops_backend_options.cyberark.reason is defined else '' }}
+    method: GET
+    client_cert: "{{ secrets_ops_backend_options.cyberark.client_cert | default(omit) }}"
+    client_key: "{{ secrets_ops_backend_options.cyberark.client_key | default(omit) }}"
+    validate_certs: "{{ secrets_ops_backend_options.cyberark.validate_certs }}"
+    timeout: "{{ secrets_ops_backend_options.cyberark.timeout }}"
+    status_code: [200, 404]
+    return_content: true
+  loop: "{{ __secrets_ops_requests | dict2items }}"
+  register: __ccp_results
+  no_log: true
+
+- name: Secrets_ops | Exigir cuentas presentes
+  ansible.builtin.assert:
+    that:
+      - item.status == 200
+      - item.json.Content is defined
+      - item.json.Content | string | length > 0
+    fail_msg: "ERR_SECRET_MISSING: {{ item.item.key }}, {{ item.item.value }}"
+    quiet: true
+  loop: "{{ __ccp_results.results }}"
+  no_log: true
+
+- name: Secrets_ops | Extraer cuentas CCP
+  ansible.builtin.set_fact:
+    __secrets_ops_found: >-
+      {{ __secrets_ops_found | combine({item.item.key: (item.json | ccp_extract(secrets_ops_map[item.item.key].fields | default([])))}) }}
+    __secrets_ops_status: resuelto
+  loop: "{{ __ccp_results.results }}"
+  no_log: true

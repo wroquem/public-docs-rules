@@ -1,0 +1,42 @@
+---
+- name: Preflight | Validar variables obligatorias
+  ansible.builtin.assert:
+    that:
+      - item in vars
+      - vars[item] is not none
+      - vars[item] | string | trim | length > 0
+    fail_msg: "Variable obligatoria ausente o vacía: {{ item }}"
+    quiet: true
+  loop: "{{ preflight_required_vars }}"
+
+- name: Preflight | Validar destinos y timeout
+  ansible.builtin.assert:
+    that:
+      - preflight_connectivity_timeout | int > 0
+      - item.host is defined and item.host is string and item.host | length > 0
+      - item.port is defined and item.port | int > 0 and item.port | int <= 65535
+      - item.label is defined and item.label is string and item.label | length > 0
+    fail_msg: Destino de conectividad inválido.
+    quiet: true
+  loop: "{{ preflight_endpoints }}"
+
+- name: Preflight | Comprobar conectividad TCP
+  ansible.builtin.wait_for:
+    host: "{{ item.host }}"
+    port: "{{ item.port }}"
+    state: started
+    timeout: "{{ preflight_connectivity_timeout }}"
+  loop: "{{ preflight_endpoints }}"
+  loop_control:
+    label: "{{ item.label }}"
+  register: __preflight_connectivity
+  failed_when: false
+
+- name: Preflight | Exigir conectividad TCP
+  ansible.builtin.assert:
+    that: item.msg is not defined
+    fail_msg: "Sin conectividad: {{ item.item.host }}:{{ item.item.port }}"
+    quiet: true
+  loop: "{{ __preflight_connectivity.results }}"
+  loop_control:
+    label: "{{ item.item.label }}"

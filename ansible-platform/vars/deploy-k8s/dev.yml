@@ -10,12 +10,18 @@ strategy_deploy_k8s_flavor: openshift
 strategy_deploy_k8s_api_url: https://api.example.com:6443
 strategy_deploy_k8s_auth: token
 strategy_deploy_k8s_work_dir: /tmp
-artifact_workspace_min_mb: 100
-strategy_deploy_k8s_secrets_backend: ansible_vault
-strategy_deploy_k8s_secrets_fallback: []
-strategy_deploy_k8s_secrets_backend_options: {}
-strategy_deploy_k8s_secrets_map: {}
-strategy_deploy_k8s_secrets: []
+strategy_deploy_k8s_secrets_backend: cyberark
+strategy_deploy_k8s_secrets_backend_options:
+  cyberark:
+    ccp_url: https://cyberark.example.com
+    app_id: "{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}"
+    validate_certs: true
+    timeout: 30
+strategy_deploy_k8s_secrets_map:
+  ocp_token:
+    path: "Safe=OCP-DEV;Object=sa-deploy-app-demo"
+strategy_deploy_k8s_secrets: [ocp_token]
+strategy_deploy_k8s_render_manifests: false
 strategy_deploy_k8s_lock_dir: /tmp
 strategy_deploy_k8s_lock_host: localhost
 strategy_deploy_k8s_lock_stale_seconds: 3600

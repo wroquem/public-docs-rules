@@ -1,0 +1,21 @@
+---
+- name: Secrets_ops | Inspeccionar vencimiento en memoria
+  ansible.builtin.set_fact:
+    __secrets_ops_expiry: >-
+      {{ __secrets_ops_values[__secrets_ops_name] | secret_expiry_status(secrets_ops_warn_before_days | default(0) | int) }}
+  no_log: true
+
+- name: Secrets_ops | Rechazar secretos vencidos
+  ansible.builtin.assert:
+    that: __secrets_ops_expiry.status != 'expired'
+    fail_msg: >-
+      ERR_SECRET_EXPIRED: {{ __secrets_ops_name }} venció {{ __secrets_ops_expiry.expiry }}; requiere rotación en la bóveda
+    quiet: true
+  no_log: true
+
+- name: Secrets_ops | Guardar aviso de vencimiento
+  ansible.builtin.set_fact:
+    secrets_ops_warnings: >-
+      {{ secrets_ops_warnings + ['WARN_SECRET_EXPIRING: ' ~ __secrets_ops_name ~ ' vence ' ~ __secrets_ops_expiry.expiry] }}
+  when: __secrets_ops_expiry.status == 'expiring'
+  no_log: true

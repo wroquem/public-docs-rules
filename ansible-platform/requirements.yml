@@ -34,3 +34,5 @@ collections:
   # Cambios en ServiceNow (change_ops, proveedor servicenow).
   - name: servicenow.itsm
     version: "2.17.0"
+  - name: cyberark.pas
+    version: "1.0.40"
