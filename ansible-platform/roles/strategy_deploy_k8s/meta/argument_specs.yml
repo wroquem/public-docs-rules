@@ -31,7 +31,7 @@ argument_specs:
       k8s_restart_after_config:
         type: bool
         description: Reinicia las cargas afectadas tras cambios exclusivos de configuración.
-        required: false
+        required: true
       strategy_deploy_k8s_cluster:
         type: str
         description: Identificador del clúster de destino.
@@ -51,6 +51,10 @@ argument_specs:
       strategy_deploy_k8s_work_dir:
         type: path
         description: 'Directorio temporal del despliegue. Patrón: ^/.'
+        required: true
+      strategy_deploy_k8s_secrets_warn_before_days:
+        type: int
+        description: Días de anticipación para avisar vencimientos.
         required: true
       strategy_deploy_k8s_secrets_backend:
         type: str

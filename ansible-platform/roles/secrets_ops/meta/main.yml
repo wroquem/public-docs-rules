@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: Equipo de plataforma
-  description: 'Resuelve secretos por nombre estándar con una cadena de gestores (OpenBao, Ansible Vault, Infisical) en un fact normalizado, sin imprimirlos.'
+  description: Resuelve secretos CyberArk CCP sin imprimir valores.
   license: proprietary
   min_ansible_version: '2.18'
   # Matriz Linux soportada (mínimo versión 9): ver docs/plataformas-linux.md. EL = RHEL y Oracle Linux.
@@ -23,7 +23,4 @@ galaxy_info:
         - '2023'
   galaxy_tags:
     - secrets
-    - openbao
-    - vault
-    - infisical
 dependencies: []

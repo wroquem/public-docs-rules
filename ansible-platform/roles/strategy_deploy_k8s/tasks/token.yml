@@ -137,11 +137,6 @@
         __strategy_deploy_k8s_new_token: ''
         k8s_ops_result: {}
         __secrets_ops_values_to_write: {}
-        __secrets_ops_infisical_login: {}
         __k8s_ops_token_response: {}
         __k8s_ops_token_payload: {}
-        __secrets_ops_bao_read: {}
-        __secrets_ops_bao_write: {}
-        __secrets_ops_infisical_read: {}
-        __secrets_ops_infisical_write: {}
       no_log: true

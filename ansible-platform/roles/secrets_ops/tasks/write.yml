@@ -54,9 +54,4 @@
       ansible.builtin.set_fact:
         __secrets_ops_requests: {}
         __secrets_ops_values_to_write: {}
-        __secrets_ops_bao_read: {}
-        __secrets_ops_bao_write: {}
-        __secrets_ops_infisical_read: {}
-        __secrets_ops_infisical_write: {}
-        __secrets_ops_infisical_login: {}
       no_log: true

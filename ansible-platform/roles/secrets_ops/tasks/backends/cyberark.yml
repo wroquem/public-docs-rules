@@ -31,8 +31,8 @@
   ansible.builtin.assert:
     that: item.stat.exists and item.stat.isreg
     quiet: true
-  loop: "{{ __ccp_files.results | default([]) }}"
-  when: not item.skipped | default(false)
+  loop: "{{ __ccp_files.results if __ccp_files is defined and 'results' in __ccp_files else [] }}"
+  when: item is not skipped
   no_log: true
 
 - name: Secrets_ops | Validar consultas CCP
@@ -74,7 +74,8 @@
 - name: Secrets_ops | Extraer cuentas CCP
   ansible.builtin.set_fact:
     __secrets_ops_found: >-
-      {{ __secrets_ops_found | combine({item.item.key: (item.json | ccp_extract(secrets_ops_map[item.item.key].fields | default([])))}) }}
+      {{ __secrets_ops_found | combine({item.item.key: (item.json | ccp_extract(
+         secrets_ops_map[item.item.key].fields if 'fields' in secrets_ops_map[item.item.key] else []))}) }}
     __secrets_ops_status: resuelto
   loop: "{{ __ccp_results.results }}"
   no_log: true

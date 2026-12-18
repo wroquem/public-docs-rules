@@ -22,3 +22,4 @@ ignore: |
   .ansible/
   tests/sample-apps/
   charts/*/templates/
+  ansible-platform/charts/*/templates/
