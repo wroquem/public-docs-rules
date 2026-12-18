@@ -1,0 +1,48 @@
+---
+- name: Secrets_ops | Preparar búsqueda exacta
+  ansible.builtin.set_fact:
+    __pvwa_parts: "{{ dict(__pvwa_request.value.split(';') | map('split', '=') | list) }}"
+  no_log: true
+- name: Secrets_ops | Buscar cuenta PVWA
+  ansible.builtin.uri:
+    url: >-
+      {{ __pvwa.pvwa_url | regex_replace('/+$', '') }}/PasswordVault/api/Accounts?filter={{
+      ('safeName eq ' ~ __pvwa_parts.Safe) | urlencode }}&search={{ __pvwa_parts.Object | urlencode }}
+    method: GET
+    headers:
+      Authorization: "{{ secrets_ops_pvwa_login.json }}"
+    validate_certs: "{{ __pvwa.validate_certs }}"
+    timeout: "{{ __pvwa.timeout }}"
+    return_content: true
+  register: secrets_ops_pvwa_search
+  no_log: true
+- name: Secrets_ops | Seleccionar coincidencias exactas
+  ansible.builtin.set_fact:
+    __pvwa_matches: >-
+      {{ secrets_ops_pvwa_search.json.value | selectattr('name', 'equalto', __pvwa_parts.Object)
+      | selectattr('safeName', 'equalto', __pvwa_parts.Safe)
+      | selectattr('folder', 'equalto', __pvwa_parts.Folder) | list if __pvwa_parts.Folder is defined else
+      secrets_ops_pvwa_search.json.value | selectattr('name', 'equalto', __pvwa_parts.Object)
+      | selectattr('safeName', 'equalto', __pvwa_parts.Safe) | list }}
+  no_log: true
+- name: Secrets_ops | Exigir una cuenta única
+  ansible.builtin.assert:
+    that:
+      - __pvwa_matches | length == 1
+      - __pvwa_matches[0].id is match('^[A-Za-z0-9_-]+$')
+    fail_msg: La búsqueda PVWA no identificó una única cuenta válida.
+    quiet: true
+  no_log: true
+- name: Secrets_ops | Actualizar contraseña de cuenta
+  ansible.builtin.uri:
+    url: "{{ __pvwa.pvwa_url | regex_replace('/+$', '') }}/PasswordVault/API/Accounts/{{ __pvwa_matches[0].id }}/Password/Update"
+    method: POST
+    headers:
+      Authorization: "{{ secrets_ops_pvwa_login.json }}"
+    body_format: json
+    body:
+      NewCredentials: "{{ __secrets_ops_values_to_write[__pvwa_request.key] }}"
+    validate_certs: "{{ __pvwa.validate_certs }}"
+    timeout: "{{ __pvwa.timeout }}"
+    status_code: [200, 204]
+  no_log: true

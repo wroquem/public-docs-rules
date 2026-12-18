@@ -14,6 +14,11 @@ strategy_deploy_k8s_secrets_backend: cyberark
 strategy_deploy_k8s_secrets_fallback: []
 strategy_deploy_k8s_secrets_backend_options:
   cyberark:
+    pvwa_url: https://pvwa.example.com
+    username_env: CYBERARK_PVWA_USERNAME
+    password_env: CYBERARK_PVWA_AUTH
+    auth_type: cyberark
+    concurrent_session: false
     ccp_url: https://cyberark.example.com
     app_id: "{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}"
     validate_certs: true

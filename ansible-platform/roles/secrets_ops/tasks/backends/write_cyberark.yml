@@ -1,4 +1,64 @@
 ---
-- name: Secrets_ops | Informar que CyberArk no está integrado
-  ansible.builtin.fail:
-    msg: "CyberArk: adaptador sin integrar."
+- name: Secrets_ops | Validar opciones PVWA y solicitudes
+  ansible.builtin.assert:
+    that:
+      - __pvwa.pvwa_url is match('^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))')
+      - __pvwa.username_env is match('^[A-Z_][A-Z0-9_]*$')
+      - __pvwa.password_env is match('^[A-Z_][A-Z0-9_]*$')
+      - __pvwa.auth_type in ['cyberark', 'ldap', 'radius']
+      - __pvwa.concurrent_session is boolean
+      - __pvwa.validate_certs is boolean
+      - __pvwa.timeout is integer and __pvwa.timeout >= 1 and __pvwa.timeout <= 300
+      - lookup('ansible.builtin.env', __pvwa.username_env) | length > 0
+      - lookup('ansible.builtin.env', __pvwa.password_env) | length > 0
+      - item.value | ccp_query_valid
+      - __secrets_ops_values_to_write[item.key] is string
+      - __secrets_ops_values_to_write[item.key] | length > 0
+      - __secrets_ops_values_to_write[item.key] == (__secrets_ops_values_to_write[item.key] | trim)
+    fail_msg: Opciones o solicitud de escritura CyberArk inválidas.
+    quiet: true
+  vars:
+    __pvwa: "{{ secrets_ops_backend_options.cyberark }}"
+  loop: "{{ __secrets_ops_requests | dict2items }}"
+  no_log: true
+
+- name: Secrets_ops | Actualizar cuentas PVWA
+  when: not ansible_check_mode
+  no_log: true
+  vars:
+    __pvwa: "{{ secrets_ops_backend_options.cyberark }}"
+  block:
+    - name: Secrets_ops | Iniciar sesión PVWA
+      ansible.builtin.uri:
+        url: >-
+          {{ __pvwa.pvwa_url | regex_replace('/+$', '') }}/PasswordVault/API/Auth/{{
+           {'cyberark': 'CyberArk', 'ldap': 'LDAP', 'radius': 'radius'}[__pvwa.auth_type] }}/Logon
+        method: POST
+        body_format: json
+        body:
+          username: "{{ lookup('ansible.builtin.env', __pvwa.username_env) }}"
+          password: "{{ lookup('ansible.builtin.env', __pvwa.password_env) }}"
+          concurrentSession: "{{ __pvwa.concurrent_session }}"
+        validate_certs: "{{ __pvwa.validate_certs }}"
+        timeout: "{{ __pvwa.timeout }}"
+        return_content: true
+      register: secrets_ops_pvwa_login
+    - name: Secrets_ops | Actualizar cada cuenta existente
+      ansible.builtin.include_tasks: write_cyberark_account.yml
+      loop: "{{ __secrets_ops_requests | dict2items }}"
+      loop_control:
+        loop_var: __pvwa_request
+    - name: Secrets_ops | Registrar escritura
+      ansible.builtin.set_fact:
+        __secrets_ops_write_status: escrito
+  always:
+    - name: Secrets_ops | Cerrar sesión PVWA
+      ansible.builtin.uri:
+        url: "{{ __pvwa.pvwa_url | regex_replace('/+$', '') }}/PasswordVault/API/Auth/Logoff"
+        method: POST
+        headers:
+          Authorization: "{{ secrets_ops_pvwa_login.json }}"
+        validate_certs: "{{ __pvwa.validate_certs }}"
+        timeout: "{{ __pvwa.timeout }}"
+        status_code: [200, 204]
+      when: secrets_ops_pvwa_login is defined and secrets_ops_pvwa_login.json is defined

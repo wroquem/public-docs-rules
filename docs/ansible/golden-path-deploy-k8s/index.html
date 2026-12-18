@@ -9,7 +9,7 @@
 .vbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0}.vtitle{font-weight:600}.zoom-open,.zoom-dialog button{min-width:44px;min-height:44px;padding:8px 14px;border:1px solid #244f99;border-radius:5px;background:#fff;color:#17396f;font:600 16px system-ui;cursor:pointer}button:focus-visible{outline:3px solid #111;outline-offset:2px}.zoom-hint{display:none;color:#505966;font-size:14px}figure svg{cursor:zoom-in}.zoom-dialog{position:fixed;inset:0;width:100vw;height:100vh;width:100dvw;height:100dvh;max-width:100vw;max-height:100vh;max-width:100dvw;max-height:100dvh;min-width:0;min-height:0;margin:0;padding:0;border:0;background:#fff;color:#1f2430}.zoom-dialog[open]{display:flex;flex-direction:column}.zoom-dialog::backdrop{background:#000}.zoom-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px;background:#eef3fb}.zoom-toolbar strong{flex:1 0 100%;min-width:0;overflow-wrap:anywhere}.zoom-stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;touch-action:none;background:#e2e8f0;cursor:grab}.zoom-stage:active{cursor:grabbing}.zoom-stage svg{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none}@media(max-width:600px){figure{margin-left:0;margin-right:0}figure svg{min-width:1000px}.zoom-hint{display:block;width:100%}}
 </style></head><body><header class="top"><div class="wrap"><h1>Golden path de despliegue con Ansible</h1>
 <p>Del rol atómico al Job Template: cómo se arman las capas, cómo viaja cada variable desde el JSON y cómo <code>strategy_deploy_k8s</code> aplica manifiestos de Kubernetes con una sola estrategia. </p>
-</div></header><main class="wrap"><nav aria-label="Documentos relacionados"><a href="../../../index.html">Inicio</a> · <a href="../../openshift/buenas-practicas-despliegue-oc-api/index.html">OpenShift y API</a> · <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">Objetos YAML</a> · <a href="../../ansible/golden-path-deploy-k8s/index.html">Golden path Ansible</a> · <a href="index.md">Versión Markdown</a></nav><div class="note">Estado y límites. Usa esta guía como diseño de referencia. El flujo, Job Template, adaptador y backend de secretos requieren implementación y comprobación en el destino; los ejemplos no se han probado en un clúster real.</div>
+</div></header><main class="wrap"><nav aria-label="Documentos relacionados"><a href="../../../index.html">Inicio</a> · <a href="../../openshift/buenas-practicas-despliegue-oc-api/index.html">OpenShift y API</a> · <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">Objetos YAML</a> · <a href="../../ansible/golden-path-deploy-k8s/index.html">Golden path Ansible</a> · <a href="index.md">Versión Markdown</a></nav><div class="note">Sustituye los nombres, URL y checksums de ejemplo por los del entorno destino. Proporciona las credenciales mediante el entorno o una credencial de AAP.</div>
 
 <h2>Qué es el golden path</h2><p>El Golden Path tiene un único playbook, <code>playbooks/deploy-k8s.yml</code>, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm.</p><p>Usa este camino repetible para desplegar manifiestos: la herramienta de release o AAP lanza el playbook, que ejecuta <code>strategy_deploy_k8s</code>. La estrategia coordina el adaptador OpenShift de <code>k8s_ops</code> para conectar con la API, clasificar y aplicar objetos, verificar el rollout y recuperar ante fallos. También encadena <code>secrets_ops</code>, <code>file_ops</code>, <code>k8s_ops</code> y <code>deploy_record</code> para gestionar secretos, artefactos, operaciones y registro.</p><section id="capas"><h2>Las capas, de abajo hacia arriba</h2>
 <figure tabindex="0"><div class="vbar"><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: Cadena de ejecución del golden path">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span></div><svg role="img" viewbox="0 0 1000 155" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Cadena de ejecución del golden path</title><rect fill="#eef3fb" height="155" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">Job Template → playbook deploy-k8s.yml → strategy_deploy_k8s</text><text fill="#1f2430" font-size="18" x="24" y="80">Estrategia → adaptador OpenShift → roles atómicos → API del clúster</text><text fill="#1f2430" font-size="18" x="24" y="115">Las variables viajan desde extra_vars a la estrategia y a cada operación.</text></svg><figcaption>Cadena de ejecución del golden path</figcaption></figure><p class="lead">Seis capas. Los roles atómicos hacen una sola cosa; la estrategia los encadena; el playbook solo llama a la estrategia; el Execution Environment trae las herramientas (no las variables); el Job Template junta todo y recibe el JSON; la herramienta de release lo lanza por la API de AAP.</p>
@@ -204,7 +204,7 @@
 <p class="lead">El ejemplo concreto es el despliegue de <code>app-demo</code> <code>1.4.2</code>, con <code>namespace: demo</code> y <code>target: localhost</code>. En cada capa se muestra la <strong>clave y el valor</strong>. La variable solo cambia de nombre al llegar al rol atómico (el prefijo <code>file_ops_</code>, <code>k8s_ops_</code>, <code>deploy_record_</code> o <code>secrets_ops_</code>).</p>
 <figure aria-label="Árbol de variables: del Job Template a los roles atómicos" class="viewer" data-h="6140" data-w="1600" id="v-arbol-variables" tabindex="0">
 <div class="vbar"><span class="vtitle">Árbol de variables: del Job Template a los roles atómicos</span><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: Árbol de variables">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span></div>
-<div class="vstage"><svg role="img" viewbox="0 0 1600 6140" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Árbol de variables: del Job Template a los roles atómicos</title><defs><marker id="variables-tree-arrow-v18" markerheight="6" markerwidth="6" orient="auto" refx="5" refy="3"><path d="M 0 0 L 6 3 L 0 6 z" fill="#688DA8"></path></marker></defs><rect width="100%" height="100%" fill="#F3F0E8"></rect><path d="M 70 60 H 35 V 1494 H 66" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 70 512 H 35 V 1494 H 66" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 70 1146 H 35 V 1494 H 66" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 1590 V 1626" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 2276 V 2312" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 2728 V 2764" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 3492 V 3528" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 3996 V 4032" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 4344 V 4380" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 4770 V 4806" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 5170 V 5206" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 5518 V 5554" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><rect x="70" y="30" width="1460" height="412" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="60" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">Fuente A — JSON del Job Template (extra_vars)</text><text x="88" y="90" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Las únicas variables que envía el release</text><text x="88" y="116" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Obligatorias</text><text x="88" y="142" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">target: &quot;localhost&quot;</text><text x="88" y="168" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">app_name: &quot;app-demo&quot;</text><text x="88" y="194" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">namespace: &quot;demo&quot;</text><text x="88" y="220" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">artifact_url: &quot;https://.../manifests.tar.gz&quot;</text><text x="88" y="246" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">artifact_sha256: &quot;e5f6...cdef&quot;</text><text x="88" y="272" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_manifest_kinds:</text><text x="88" y="298" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;ConfigMap&quot;</text><text x="88" y="324" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;Deployment&quot;</text><text x="88" y="350" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Obligatorias desde variables externas</text><text x="88" y="376" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_render_manifests: false</text><text x="88" y="402" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_restart_after_config: false</text><rect x="70" y="482" width="1460" height="594" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="512" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">Fuente B — Variables del entorno</text><text x="88" y="542" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Se pasa con -e</text><text x="88" y="568" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">localhost implícito</text><text x="88" y="594" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">ansible_connection: local</text><text x="88" y="620" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_cluster: &quot;demo&quot;</text><text x="88" y="646" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_api_url: &quot;https://api.example.com:6443&quot;</text><text x="88" y="672" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_environment: &quot;dev&quot;</text><text x="88" y="698" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_secrets:</text><text x="88" y="724" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- ocp_token</text><text x="88" y="750" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Agrega jfrog_repo solo si el repositorio exige autenticación</text><text x="88" y="776" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- jfrog_repo (opc.)</text><text x="88" y="802" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_secrets_map:</text><text x="88" y="828" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;ocp_token.path: &quot;Safe=OCP-DEV;Object=sa-deploy-app-demo&quot;</text><text x="88" y="854" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;jfrog_repo.path: &quot;Safe=ARTIFACTS;Object=jfrog-ro-app-demo&quot; (opc.)</text><text x="88" y="880" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_secrets_backend_options:</text><text x="88" y="906" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</text><text x="88" y="932" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">vars/deploy-k8s/dev.yml</text><text x="88" y="958" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_flavor: &quot;openshift&quot;</text><text x="88" y="984" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_auth: &quot;token&quot;</text><text x="88" y="1010" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_ca_path: opcional, no definido en dev.yml</text><text x="88" y="1036" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">cyberark.validate_certs: true</text><rect x="70" y="1116" width="1460" height="308" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="1146" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">Fuente C — Credenciales AAP y Execution Environment</text><text x="88" y="1176" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Montadas en el contenedor; nunca en Git ni en el JSON</text><text x="88" y="1202" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">CYBERARK_APP_ID (credencial AAP)</text><text x="88" y="1228" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Certificado y clave de cliente mTLS CyberArk si el CCP los exige</text><text x="88" y="1254" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">CA corporativa (imagen del EE)</text><text x="88" y="1280" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">SSL_CERT_FILE: &quot;/etc/pki/ca-trust/corporate-ca.pem&quot;</text><text x="88" y="1306" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Proxy, si se utiliza</text><text x="88" y="1332" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">https_proxy: &quot;http://proxy.example.com:8080&quot;</text><text x="88" y="1358" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">no_proxy: &quot;localhost&quot;</text><text x="88" y="1384" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Helm v3 (imagen del EE, para renderizar)</text><rect x="70" y="1464" width="1460" height="126" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="1494" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">playbooks/deploy-k8s.yml</text><text x="88" y="1524" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Sin vars: locales; elige el host con target y pasa todo a la estrategia.</text><text x="88" y="1550" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">hosts: &quot;{{ target }}&quot;</text><text fill="#292929" font-family="monospace" font-size="16" font-weight="400" x="88" y="1572">playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml -e @deploy-vars.json</text><rect x="70" y="1630" width="1460" height="646" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="1660" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">strategy_deploy_k8s — variables externas ensambladas</text><text x="88" y="1690" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Variables del Job Template y archivo del entorno</text><text x="88" y="1716" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_secrets_backend: &quot;cyberark&quot;</text><text x="88" y="1742" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend: &quot;cyberark&quot;</text><text x="88" y="1768" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_names: [ocp_token]</text><text x="88" y="1794" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</text><text x="88" y="1820" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</text><text x="88" y="1846" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_fact: &quot;deploy_secrets&quot;</text><text x="88" y="1872" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_warn_before_days: 7</text><text x="88" y="1898" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_url: &quot;https://.../manifests.tar.gz&quot;</text><text x="88" y="1924" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_checksum: &quot;e5f6...cdef&quot;</text><text x="88" y="1950" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_dest: &quot;/tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz&quot;</text><text x="88" y="1976" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_paths: &quot;extraido/&quot;</text><text x="88" y="2002" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_patterns: &quot;*.yaml&quot;</text><text x="88" y="2028" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_src: &quot;extraido/&quot;</text><text x="88" y="2054" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_reject_jinja: true</text><text x="88" y="2080" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_wait_timeout: 600</text><text x="88" y="2106" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</text><text x="88" y="2132" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_stack: &quot;openshift&quot;</text><text x="88" y="2158" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_facts_dir: &quot;/tmp/facts&quot;</text><text x="88" y="2184" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_log_dir: &quot;/tmp/records&quot;</text><rect x="70" y="2316" width="1460" height="412" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="2346" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">1. Preflight (tarea de la estrategia)</text><text x="88" y="2376" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="2402" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">target: &quot;localhost&quot;</text><text x="88" y="2428" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">app_name: &quot;app-demo&quot;</text><text x="88" y="2454" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">namespace: &quot;demo&quot;</text><text x="88" y="2480" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">artifact_url: &quot;https://.../manifests.tar.gz&quot;</text><text x="88" y="2506" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">artifact_sha256: &quot;e5f6...cdef&quot;</text><text x="88" y="2532" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_manifest_kinds:</text><text x="88" y="2558" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;ConfigMap&quot;</text><text x="88" y="2584" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;Deployment&quot;</text><text x="88" y="2610" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_api_url: &quot;https://api.example.com:6443&quot;</text><text x="88" y="2636" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com:443&quot;</text><text x="88" y="2662" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="2688" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Continúa o falla indicando el parámetro o host:puerto.</text><rect x="70" y="2768" width="1460" height="724" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="2798" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">2. secrets_ops.read</text><text x="88" y="2828" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="2854" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend: &quot;cyberark&quot;</text><text x="88" y="2880" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_names: &quot;strategy_deploy_k8s_secrets&quot;</text><text x="88" y="2906" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</text><text x="88" y="2932" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</text><text x="88" y="2958" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_fact: &quot;deploy_secrets&quot;</text><text x="88" y="2984" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_warn_before_days: 7</text><text x="88" y="3010" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Opciones CyberArk</text><text x="88" y="3036" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</text><text x="88" y="3062" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.app_id: &quot;CYBERARK_APP_ID&quot;</text><text x="88" y="3088" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.validate_certs: true</text><text x="88" y="3114" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.timeout: 30</text><text x="88" y="3140" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.client_cert: &quot;/run/secrets/client.crt&quot; (opc.)</text><text x="88" y="3166" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.client_key: &quot;/run/secrets/client.key&quot; (opc.)</text><text x="88" y="3192" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.reason: &quot;despliegue&quot; (opc.)</text><text x="88" y="3218" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="3244" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_secrets.ocp_token: &quot;&lt;token&gt;&quot;</text><text x="88" y="3270" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Opcional si el repositorio exige autenticación</text><text x="88" y="3296" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_secrets.jfrog_repo.username: &quot;&lt;usuario&gt;&quot;</text><text x="88" y="3322" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_secrets.jfrog_repo.access_token: &quot;&lt;token de acceso&gt;&quot;</text><text x="88" y="3348" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">ERR_SECRET_MISSING</text><text x="88" y="3374" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">ERR_SECRET_EXPIRED</text><text x="88" y="3400" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">WARN_SECRET_EXPIRING</text><text x="88" y="3426" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">expiry_unknown</text><rect x="70" y="3532" width="1460" height="464" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="3562" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">3 y 15. deploy_record.start / finish</text><text x="88" y="3592" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="3618" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_app: &quot;app-demo&quot;</text><text x="88" y="3644" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_version: &quot;1.4.2&quot;</text><text x="88" y="3670" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_artifact_checksum: &quot;e5f6...cdef&quot;</text><text x="88" y="3696" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_environment: &quot;dev&quot;</text><text x="88" y="3722" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</text><text x="88" y="3748" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_stack: &quot;openshift&quot;</text><text x="88" y="3774" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_facts_dir: &quot;/tmp/facts&quot;</text><text x="88" y="3800" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_log_dir: &quot;/tmp/records&quot;</text><text x="88" y="3826" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_ship_url: &quot;https://logs.example.com&quot; (opc.)</text><text x="88" y="3852" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_log_max_bytes: 10485760</text><text x="88" y="3878" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_log_keep: 5</text><text x="88" y="3904" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_result: &quot;ok&quot;</text><text x="88" y="3930" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="3956" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Registro de inicio y resultado; incluye el aviso de vencimiento.</text><rect x="70" y="4036" width="1460" height="308" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="4066" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">4. file_ops.download / file_ops.download_auth según jfrog_repo / 5. archive_ops.extract / 15. file_ops.delete</text><text x="88" y="4096" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="4122" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_url: &quot;https://.../manifests.tar.gz&quot;</text><text x="88" y="4148" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_checksum: &quot;e5f6...cdef&quot;</text><text x="88" y="4174" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_dest: &quot;/tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz&quot;</text><text x="650" y="4200" fill="#395D72" font-family="sans-serif" font-size="16">download_auth (opc.): credenciales desde deploy_secrets.jfrog_repo</text><text x="88" y="4226" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_url_username: &quot;deploy_secrets.jfrog_repo.username&quot; (opc.)</text><text x="88" y="4252" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_url_password: &quot;deploy_secrets.jfrog_repo.access_token&quot; (opc.)</text><text x="88" y="4278" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="4304" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">extraido/ (paso 5); limpieza en el paso 15.</text><rect x="70" y="4384" width="1460" height="386" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="4414" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">6. k8s_ops.render_manifests (opc.)</text><text x="88" y="4444" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="4470" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_render_manifests: false</text><text x="88" y="4496" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_chart_ref: &quot;charts/k8s-app/&quot;</text><text x="88" y="4522" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_values_files:</text><text x="88" y="4548" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;valores externos</text><text x="88" y="4574" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;values-dev.yaml&quot;</text><text x="88" y="4600" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_release_values: {}</text><text x="88" y="4626" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_release_name: &quot;app-demo&quot;</text><text x="88" y="4652" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_release_namespace: &quot;demo&quot;</text><text x="88" y="4678" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_render_dir: &quot;renderizado/&quot;</text><text x="88" y="4704" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="4730" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_render_checksums: &quot;checksums de renderizado/&quot;</text><rect x="70" y="4810" width="1460" height="360" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="4840" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">7. k8s_ops.classify / file_ops.find</text><text x="88" y="4870" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="4896" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_src: &quot;extraido/&quot;</text><text x="88" y="4922" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_kinds:</text><text x="88" y="4948" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;ConfigMap&quot;</text><text x="88" y="4974" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;Deployment&quot;</text><text x="88" y="5000" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_namespace: &quot;demo&quot;</text><text x="88" y="5026" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_reject_jinja: true</text><text x="88" y="5052" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_paths: &quot;extraido/&quot;</text><text x="88" y="5078" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_patterns: &quot;*.yaml&quot;</text><text x="88" y="5104" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="5130" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_classified: &quot;manifiestos clasificados&quot;</text><rect x="70" y="5210" width="1460" height="308" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="5240" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">8. k8s_ops.connect</text><text x="88" y="5270" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="5296" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_cluster: &quot;demo&quot;</text><text x="88" y="5322" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_api_url: &quot;https://api.example.com:6443&quot;</text><text x="88" y="5348" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_flavor: &quot;openshift&quot;</text><text x="88" y="5374" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_auth: &quot;token&quot;</text><text x="88" y="5400" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_token: &quot;deploy_secrets.ocp_token&quot;</text><text x="88" y="5426" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">validate_certs: true</text><text x="88" y="5452" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="5478" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_connection: &quot;conexión al clúster&quot;</text><rect x="70" y="5558" width="1460" height="542" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="5588" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">9. dry-run / 10. info / 11. apply / 12. rollout_restart / 13. rollout_status / 14. rollback</text><text x="88" y="5618" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="5644" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_connection: &quot;conexión al clúster&quot;</text><text x="88" y="5670" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_classified: &quot;manifiestos clasificados&quot;</text><text x="88" y="5696" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_namespace: &quot;demo&quot;</text><text x="88" y="5722" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_src: &quot;extraido/&quot;</text><text x="88" y="5748" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_state: &quot;present&quot;</text><text x="88" y="5774" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_wait_timeout: 600</text><text x="88" y="5800" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_kind: &quot;Deployment&quot;</text><text x="88" y="5826" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_name: &quot;app-demo&quot;</text><text x="88" y="5852" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_save_as: &quot;k8s_app_anterior&quot;</text><text x="88" y="5878" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_definition: &quot;manifiesto&quot;</text><text x="88" y="5904" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_restart_after_config: false</text><text x="88" y="5930" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_container: &quot;app-demo&quot;</text><text x="88" y="5956" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_previous_image: &quot;imagen anterior&quot;</text><text x="88" y="5982" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_force_conflicts: true</text><text x="88" y="6008" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="6034" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_app_anterior: &quot;estado anterior&quot;</text><text x="88" y="6060" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_result: &quot;ok&quot;</text></svg></div><figcaption>Árbol de variables: del Job Template a los roles atómicos</figcaption></figure>
+<div class="vstage"><svg role="img" viewbox="0 0 1600 6140" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Árbol de variables: del Job Template a los roles atómicos</title><defs><marker id="variables-tree-arrow-v18" markerheight="6" markerwidth="6" orient="auto" refx="5" refy="3"><path d="M 0 0 L 6 3 L 0 6 z" fill="#688DA8"></path></marker></defs><rect width="100%" height="100%" fill="#F3F0E8"></rect><path d="M 70 60 H 35 V 1494 H 66" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 70 512 H 35 V 1494 H 66" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 70 1146 H 35 V 1494 H 66" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 1590 V 1626" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 2276 V 2312" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 2728 V 2764" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 3492 V 3528" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 3996 V 4032" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 4344 V 4380" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 4770 V 4806" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 5170 V 5206" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><path d="M 800 5518 V 5554" fill="none" stroke="#688DA8" stroke-width="2" marker-end="url(#variables-tree-arrow-v18)"></path><rect x="70" y="30" width="1460" height="412" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="60" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">Fuente A — JSON del Job Template (extra_vars)</text><text x="88" y="90" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Atributos del despliegue enviados por release</text><text x="88" y="116" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Obligatorias</text><text x="88" y="142" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">target: &quot;localhost&quot;</text><text x="88" y="168" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">app_name: &quot;app-demo&quot;</text><text x="88" y="194" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">namespace: &quot;demo&quot;</text><text x="88" y="220" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">artifact_url: &quot;https://.../manifests.tar.gz&quot;</text><text x="88" y="246" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">artifact_sha256: &quot;e5f6...cdef&quot;</text><text x="88" y="272" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_manifest_kinds:</text><text x="88" y="298" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;ConfigMap&quot;</text><text x="88" y="324" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;Deployment&quot;</text><text x="88" y="350" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Obligatorias desde variables externas</text><text x="88" y="376" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_render_manifests: false</text><text x="88" y="402" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_restart_after_config: false</text><rect x="70" y="482" width="1460" height="594" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="512" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">Fuente B — Variables del entorno</text><text x="88" y="542" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Se pasa con -e</text><text x="88" y="568" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">localhost implícito</text><text x="88" y="594" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">ansible_connection: local</text><text x="88" y="620" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_cluster: &quot;demo&quot;</text><text x="88" y="646" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_api_url: &quot;https://api.example.com:6443&quot;</text><text x="88" y="672" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_environment: &quot;dev&quot;</text><text x="88" y="698" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_secrets:</text><text x="88" y="724" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- ocp_token</text><text x="88" y="750" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Agrega jfrog_repo solo si el repositorio exige autenticación</text><text x="88" y="776" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- jfrog_repo (opc.)</text><text x="88" y="802" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_secrets_map:</text><text x="88" y="828" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;ocp_token.path: &quot;Safe=OCP-DEV;Object=sa-deploy-app-demo&quot;</text><text x="88" y="854" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;jfrog_repo.path: &quot;Safe=ARTIFACTS;Object=jfrog-ro-app-demo&quot; (opc.)</text><text x="88" y="880" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_secrets_backend_options:</text><text x="88" y="906" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</text><text x="88" y="932" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">vars/deploy-k8s/dev.yml</text><text x="88" y="958" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_flavor: &quot;openshift&quot;</text><text x="88" y="984" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_auth: &quot;token&quot;</text><text x="88" y="1010" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_ca_path: opcional, no definido en dev.yml</text><text x="88" y="1036" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">cyberark.validate_certs: true</text><rect x="70" y="1116" width="1460" height="308" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="1146" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">Fuente C — Credenciales AAP y Execution Environment</text><text x="88" y="1176" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Montadas en el contenedor; nunca en Git ni en el JSON</text><text x="88" y="1202" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">CYBERARK_APP_ID (credencial AAP)</text><text x="88" y="1228" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Certificado y clave de cliente mTLS CyberArk si el CCP los exige</text><text x="88" y="1254" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">CA corporativa (imagen del EE)</text><text x="88" y="1280" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">SSL_CERT_FILE: &quot;/etc/pki/ca-trust/corporate-ca.pem&quot;</text><text x="88" y="1306" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Proxy, si se utiliza</text><text x="88" y="1332" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">https_proxy: &quot;http://proxy.example.com:8080&quot;</text><text x="88" y="1358" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">no_proxy: &quot;localhost&quot;</text><text x="88" y="1384" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Helm v3 (imagen del EE, para renderizar)</text><rect x="70" y="1464" width="1460" height="126" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="1494" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">playbooks/deploy-k8s.yml</text><text x="88" y="1524" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Sin vars: locales; elige el host con target y pasa todo a la estrategia.</text><text x="88" y="1550" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">hosts: &quot;{{ target }}&quot;</text><text fill="#292929" font-family="monospace" font-size="16" font-weight="400" x="88" y="1572">playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml -e @deploy-vars.json</text><rect x="70" y="1630" width="1460" height="646" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="1660" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">strategy_deploy_k8s — variables externas ensambladas</text><text x="88" y="1690" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Variables del Job Template y archivo del entorno</text><text x="88" y="1716" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_secrets_backend: &quot;cyberark&quot;</text><text x="88" y="1742" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend: &quot;cyberark&quot;</text><text x="88" y="1768" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_names: [ocp_token]</text><text x="88" y="1794" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</text><text x="88" y="1820" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</text><text x="88" y="1846" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_fact: &quot;deploy_secrets&quot;</text><text x="88" y="1872" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_warn_before_days: 7</text><text x="88" y="1898" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_url: &quot;https://.../manifests.tar.gz&quot;</text><text x="88" y="1924" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_checksum: &quot;e5f6...cdef&quot;</text><text x="88" y="1950" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_dest: &quot;/tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz&quot;</text><text x="88" y="1976" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_paths: &quot;extraido/&quot;</text><text x="88" y="2002" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_patterns: &quot;*.yaml&quot;</text><text x="88" y="2028" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_src: &quot;extraido/&quot;</text><text x="88" y="2054" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_reject_jinja: true</text><text x="88" y="2080" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_wait_timeout: 600</text><text x="88" y="2106" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</text><text x="88" y="2132" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_stack: &quot;openshift&quot;</text><text x="88" y="2158" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_facts_dir: &quot;/tmp/facts&quot;</text><text x="88" y="2184" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_log_dir: &quot;/tmp/records&quot;</text><rect x="70" y="2316" width="1460" height="412" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="2346" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">1. Preflight (tarea de la estrategia)</text><text x="88" y="2376" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="2402" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">target: &quot;localhost&quot;</text><text x="88" y="2428" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">app_name: &quot;app-demo&quot;</text><text x="88" y="2454" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">namespace: &quot;demo&quot;</text><text x="88" y="2480" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">artifact_url: &quot;https://.../manifests.tar.gz&quot;</text><text x="88" y="2506" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">artifact_sha256: &quot;e5f6...cdef&quot;</text><text x="88" y="2532" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_manifest_kinds:</text><text x="88" y="2558" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;ConfigMap&quot;</text><text x="88" y="2584" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;Deployment&quot;</text><text x="88" y="2610" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_api_url: &quot;https://api.example.com:6443&quot;</text><text x="88" y="2636" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com:443&quot;</text><text x="88" y="2662" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="2688" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Continúa o falla indicando el parámetro o host:puerto.</text><rect x="70" y="2768" width="1460" height="724" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="2798" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">2. secrets_ops.read</text><text x="88" y="2828" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="2854" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend: &quot;cyberark&quot;</text><text x="88" y="2880" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_names: &quot;strategy_deploy_k8s_secrets&quot;</text><text x="88" y="2906" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</text><text x="88" y="2932" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</text><text x="88" y="2958" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_fact: &quot;deploy_secrets&quot;</text><text x="88" y="2984" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_warn_before_days: 7</text><text x="88" y="3010" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Opciones CyberArk</text><text x="88" y="3036" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</text><text x="88" y="3062" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.app_id: &quot;CYBERARK_APP_ID&quot;</text><text x="88" y="3088" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.validate_certs: true</text><text x="88" y="3114" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.timeout: 30</text><text x="88" y="3140" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.client_cert: &quot;/run/secrets/client.crt&quot; (opc.)</text><text x="88" y="3166" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.client_key: &quot;/run/secrets/client.key&quot; (opc.)</text><text x="88" y="3192" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">secrets_ops_backend_options.cyberark.reason: &quot;despliegue&quot; (opc.)</text><text x="88" y="3218" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="3244" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_secrets.ocp_token: &quot;&lt;token&gt;&quot;</text><text x="88" y="3270" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Opcional si el repositorio exige autenticación</text><text x="88" y="3296" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_secrets.jfrog_repo.username: &quot;&lt;usuario&gt;&quot;</text><text x="88" y="3322" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_secrets.jfrog_repo.access_token: &quot;&lt;token de acceso&gt;&quot;</text><text x="88" y="3348" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">ERR_SECRET_MISSING</text><text x="88" y="3374" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">ERR_SECRET_EXPIRED</text><text x="88" y="3400" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">WARN_SECRET_EXPIRING</text><text x="88" y="3426" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">expiry_unknown</text><rect x="70" y="3532" width="1460" height="464" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="3562" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">3 y 15. deploy_record.start / finish</text><text x="88" y="3592" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="3618" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_app: &quot;app-demo&quot;</text><text x="88" y="3644" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_version: &quot;1.4.2&quot;</text><text x="88" y="3670" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_artifact_checksum: &quot;e5f6...cdef&quot;</text><text x="88" y="3696" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_environment: &quot;dev&quot;</text><text x="88" y="3722" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</text><text x="88" y="3748" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_stack: &quot;openshift&quot;</text><text x="88" y="3774" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_facts_dir: &quot;/tmp/facts&quot;</text><text x="88" y="3800" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_log_dir: &quot;/tmp/records&quot;</text><text x="88" y="3826" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_ship_url: &quot;https://logs.example.com&quot; (opc.)</text><text x="88" y="3852" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_log_max_bytes: 10485760</text><text x="88" y="3878" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_log_keep: 5</text><text x="88" y="3904" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">deploy_record_result: &quot;ok&quot;</text><text x="88" y="3930" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="3956" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Registro de inicio y resultado; incluye el aviso de vencimiento.</text><rect x="70" y="4036" width="1460" height="308" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="4066" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">4. file_ops.download / file_ops.download_auth según jfrog_repo / 5. archive_ops.extract / 15. file_ops.delete</text><text x="88" y="4096" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="4122" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_url: &quot;https://.../manifests.tar.gz&quot;</text><text x="88" y="4148" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_checksum: &quot;e5f6...cdef&quot;</text><text x="88" y="4174" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_dest: &quot;/tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz&quot;</text><text x="650" y="4200" fill="#395D72" font-family="sans-serif" font-size="16">download_auth (opc.): credenciales desde deploy_secrets.jfrog_repo</text><text x="88" y="4226" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_url_username: &quot;deploy_secrets.jfrog_repo.username&quot; (opc.)</text><text x="88" y="4252" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_url_password: &quot;deploy_secrets.jfrog_repo.access_token&quot; (opc.)</text><text x="88" y="4278" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="4304" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">extraido/ (paso 5); limpieza en el paso 15.</text><rect x="70" y="4384" width="1460" height="386" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="4414" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">6. k8s_ops.render_manifests (opc.)</text><text x="88" y="4444" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="4470" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_render_manifests: false</text><text x="88" y="4496" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_chart_ref: &quot;charts/k8s-app/&quot;</text><text x="88" y="4522" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_values_files:</text><text x="88" y="4548" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;valores externos</text><text x="88" y="4574" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;values-dev.yaml&quot;</text><text x="88" y="4600" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_release_values: {}</text><text x="88" y="4626" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_release_name: &quot;app-demo&quot;</text><text x="88" y="4652" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_release_namespace: &quot;demo&quot;</text><text x="88" y="4678" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_render_dir: &quot;renderizado/&quot;</text><text x="88" y="4704" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="4730" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_render_checksums: &quot;checksums de renderizado/&quot;</text><rect x="70" y="4810" width="1460" height="360" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="4840" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">7. k8s_ops.classify / file_ops.find</text><text x="88" y="4870" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="4896" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_src: &quot;extraido/&quot;</text><text x="88" y="4922" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_kinds:</text><text x="88" y="4948" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;ConfigMap&quot;</text><text x="88" y="4974" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">&#160;&#160;- &quot;Deployment&quot;</text><text x="88" y="5000" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_namespace: &quot;demo&quot;</text><text x="88" y="5026" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_reject_jinja: true</text><text x="88" y="5052" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_paths: &quot;extraido/&quot;</text><text x="88" y="5078" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">file_ops_patterns: &quot;*.yaml&quot;</text><text x="88" y="5104" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="5130" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_classified: &quot;manifiestos clasificados&quot;</text><rect x="70" y="5210" width="1460" height="308" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="5240" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">8. k8s_ops.connect</text><text x="88" y="5270" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="5296" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_cluster: &quot;demo&quot;</text><text x="88" y="5322" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_api_url: &quot;https://api.example.com:6443&quot;</text><text x="88" y="5348" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_flavor: &quot;openshift&quot;</text><text x="88" y="5374" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_auth: &quot;token&quot;</text><text x="88" y="5400" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_token: &quot;deploy_secrets.ocp_token&quot;</text><text x="88" y="5426" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">validate_certs: true</text><text x="88" y="5452" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="5478" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_connection: &quot;conexión al clúster&quot;</text><rect x="70" y="5558" width="1460" height="542" rx="9" fill="#F3F9FD" stroke="#91B6D1"></rect><text x="88" y="5588" fill="#0C4A6E" font-family="sans-serif" font-size="20" font-weight="700">9. dry-run / 10. info / 11. apply / 12. rollout_restart / 13. rollout_status / 14. rollback</text><text x="88" y="5618" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Entradas</text><text x="88" y="5644" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_connection: &quot;conexión al clúster&quot;</text><text x="88" y="5670" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_classified: &quot;manifiestos clasificados&quot;</text><text x="88" y="5696" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_namespace: &quot;demo&quot;</text><text x="88" y="5722" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_src: &quot;extraido/&quot;</text><text x="88" y="5748" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_state: &quot;present&quot;</text><text x="88" y="5774" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_wait_timeout: 600</text><text x="88" y="5800" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_kind: &quot;Deployment&quot;</text><text x="88" y="5826" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_name: &quot;app-demo&quot;</text><text x="88" y="5852" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_save_as: &quot;k8s_app_anterior&quot;</text><text x="88" y="5878" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_definition: &quot;manifiesto&quot;</text><text x="88" y="5904" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_restart_after_config: false</text><text x="88" y="5930" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_container: &quot;app-demo&quot;</text><text x="88" y="5956" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_previous_image: &quot;imagen anterior&quot;</text><text x="88" y="5982" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_ops_force_conflicts: true</text><text x="88" y="6008" fill="#395D72" font-family="sans-serif" font-size="16" font-weight="600" xml:space="preserve">Salida</text><text x="88" y="6034" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">k8s_app_anterior: &quot;estado anterior&quot;</text><text x="88" y="6060" fill="#292929" font-family="monospace" font-size="16" font-weight="400" xml:space="preserve">strategy_deploy_k8s_result: &quot;ok&quot;</text></svg></div><figcaption>Árbol de variables: del Job Template a los roles atómicos</figcaption></figure>
 <p>En el paso 8, <code>k8s_ops.connect</code> usa el token que <code>secrets_ops.read</code> dejó en <code>deploy_secrets</code> en el paso 2.</p>
 <h3>Mapa de variables por capa</h3>
 <p class="lead">Los nombres atómicos salen de <code>argument_specs.yml</code> del laboratorio v2.13.0. Son nombres propuestos los de <code>k8s_ops.classify</code>, <code>k8s_ops.rollout_restart</code>, el adaptador de gestor de secretos en <code>secrets_ops.read</code> y el propio <code>strategy_deploy_k8s</code>. Una raya (—) significa que la variable no viaja por esa capa. El token nunca va en el JSON.</p>
@@ -221,8 +221,8 @@
     - strategy_deploy_k8s
 </code></pre></div>
 <div><h3>Cómo llegan las variables</h3><pre class="code" tabindex="0"><code class="language-yaml"># El playbook no define vars ni vars_files.
-# Las extra_vars del Job Template (JSON) y del archivo del entorno
-# llegan al rol con su propio nombre.
+# En AAP, combina el archivo del entorno con los atributos del despliegue
+# en extra_vars; los atributos del despliegue prevalecen.
 # Las extra_vars pisan a group_vars, host_vars y a los valores del rol.
 # Con gathering = explicit en ansible.cfg no hace falta gather_facts.
 </code></pre></div>
@@ -307,8 +307,8 @@ strategy_deploy_k8s_token_serviceaccount:
 k8s_restart_after_config: false
 strategy_deploy_k8s_secrets_warn_before_days: 7
 </code></pre>
-<p>El archivo <code>vars/deploy-k8s/dev.yml</code>, pasado con <code>-e</code>, aporta los siete atributos del despliegue (<code>target</code>, <code>app_name</code>, <code>namespace</code>, <code>artifact_url</code>, <code>artifact_sha256</code>, <code>k8s_manifest_kinds</code> y <code>k8s_restart_after_config</code>) y las variables de estrategia para clúster, CyberArk, lock, directorios, registro, token y renderizado. El inventario define <code>ansible_connection: local</code> para <code>control-node</code>; <code>localhost</code> es el host implícito de Ansible, que también usa conexión local y no carga ese archivo de host. El nodo de control local ejecuta el playbook. El entorno aporta <code>CYBERARK_APP_ID</code>.</p>
-<p>La configuración usa CyberArk CCP con backend <code>cyberark</code>, lista de respaldo vacía y las opciones <code>ccp_url</code>, <code>app_id</code> desde el entorno, <code>validate_certs</code> y <code>timeout</code>. La lista solicita <code>ocp_token</code> y el mapa indica su ruta Safe/Object. Si el CCP exige mTLS, añade <code>client_cert</code> y <code>client_key</code> juntos; son opcionales y el archivo publicado no los incluye. Los valores secretos no se escriben en archivos: <code>secrets_ops.read</code> los obtiene de CyberArk CCP durante la ejecución con el AppID y la ruta Safe/Object. La lectura está implementada en <code>roles/secrets_ops/tasks/backends/cyberark.yml</code>; la escritura en <code>write_cyberark.yml</code> termina con <code>CyberArk: adaptador sin integrar.</code>.</p>
+<p>El archivo <code>vars/deploy-k8s/dev.yml</code>, pasado con <code>-e</code>, aporta los siete atributos del despliegue (<code>target</code>, <code>app_name</code>, <code>namespace</code>, <code>artifact_url</code>, <code>artifact_sha256</code>, <code>k8s_manifest_kinds</code> y <code>k8s_restart_after_config</code>) y las variables de estrategia para clúster, CyberArk, lock, directorios, registro, token y renderizado. El inventario define <code>ansible_connection: local</code> para <code>control-node</code>; <code>localhost</code> es el host implícito de Ansible, que también usa conexión local y no carga ese archivo de host. El nodo de control local ejecuta el playbook. El EE recibe <code>CYBERARK_APP_ID</code>, <code>CYBERARK_PVWA_USERNAME</code> y <code>CYBERARK_PVWA_AUTH</code> mediante el entorno o la credencial de AAP.</p>
+<p>La configuración usa CyberArk CCP con backend <code>cyberark</code>, lista de respaldo vacía y las opciones <code>ccp_url</code>, <code>app_id</code> desde el entorno, <code>validate_certs</code> y <code>timeout</code>. La lista solicita <code>ocp_token</code> y el mapa indica su ruta Safe/Object. Si el CCP exige mTLS, añade <code>client_cert</code> y <code>client_key</code> juntos; son opcionales y el archivo publicado no los incluye. Los valores secretos no se escriben en archivos: <code>secrets_ops.read</code> los obtiene de CyberArk CCP durante la ejecución con el AppID y la ruta Safe/Object. La lectura se realiza por CCP y, al renovar el token próximo a vencer, la escritura se realiza por PVWA en la misma cuenta de origen.</p>
 <p>Para descargar con autenticación desde JFrog Artifactory, sustituye la lista y el mapa en <code>vars/deploy-k8s/dev.yml</code> por:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">strategy_deploy_k8s_secrets: [ocp_token, jfrog_repo]
 strategy_deploy_k8s_secrets_map:
@@ -1090,7 +1090,7 @@ podman run --rm &lt;imagen_ee&gt; ansible-doc kubernetes.core.helm_template
 <p><code>helm version --short</code> debe mostrar la versión v3 fijada, y <code>ansible-doc</code> debe mostrar la documentación del módulo <code>kubernetes.core.helm_template</code>.</p>
 </section>
 <h2>Comprobación del token</h2><ul>
-<li><code>secrets_ops.read</code> obtiene el token fresco en cada corrida, sin caché. Concede a <code>strategy_deploy_k8s</code> solo acceso de lectura: nunca rota ni escribe secretos en el gestor.</li>
+<li><code>secrets_ops.read</code> obtiene el token fresco en cada corrida, sin caché. <code>strategy_deploy_k8s</code> solo escribe en el gestor cuando renueva un token próximo a vencer: guarda el token nuevo en su cuenta de origen por PVWA.</li>
 <li>Si <code>k8s_ops.connect</code> recibe 401 o 403, realiza una única lectura fresca y reintenta la conexión. Si el destino sigue rechazando, falla con <code>ERR_AUTH_REJECTED</code> e identifica la clave lógica para verificar su rotación en la bóveda.</li>
 <li>Delega la rotación al gestor de secretos (CyberArk CPM o tokens efímeros) o a un Job Template separado de mantenimiento de credenciales.</li>
 </ul><h2>Recuperación ante fallos</h2><ol>
@@ -1102,8 +1102,10 @@ podman run --rm &lt;imagen_ee&gt; ansible-doc kubernetes.core.helm_template
 <li>Publica <code>strategy_deploy_k8s_result</code>.</li>
 <li>Borra el directorio temporal (<code>file_ops/delete</code>). Si la limpieza falla solo avisa.</li>
 <li>Cierra el registro (<code>deploy_record/finish</code>) y suelta el lock (<code>lock_ops/release</code>). Si el cierre falla, igual suelta el lock y falla.</li>
-</ol><h2>Gestión de secretos con CyberArk</h2><div class="note">Estado: el adaptador CyberArk requiere implementación y validación antes de su uso.</div><p><a id="lectura-varias-credenciales"></a></p>
-<h3>Lectura de varias credenciales en una sola llamada</h3><p>Agrega <code>jfrog_repo</code> solo cuando el repositorio exige autenticación; declara explícitamente <code>[ocp_token]</code> o <code>[ocp_token, jfrog_repo]</code> en las variables del entorno.</p>
+</ol><h2>Gestión de secretos con CyberArk</h2>
+<p><a id="lectura-varias-credenciales"></a></p>
+<h3>Lectura de varias credenciales en una sola llamada</h3>
+<p>Agrega <code>jfrog_repo</code> solo cuando el repositorio exige autenticación; declara explícitamente <code>[ocp_token]</code> o <code>[ocp_token, jfrog_repo]</code> en las variables del entorno.</p>
 <p>Cuando una estrategia de K8s, servidores, bases de datos o APIs requiere credenciales en más de un paso, declara todas en <code>strategy_deploy_k8s_secrets</code> y su mapa <code>strategy_deploy_k8s_secrets_map</code>. Resuélvelas en una única llamada a <code>secrets_ops.read</code> en el paso 2, con <code>no_log: true</code>, que deja un único fact en memoria <code>deploy_secrets</code>. Cada paso posterior consume solo su clave; no vuelve a llamar a la bóveda, salvo el reintento único de lectura fresca ante rechazo de autenticación. Si una credencial falta, carece de permiso o venció, el job falla en el paso 2 antes de descargar o tocar el destino.</p>
 <p>El adaptador hace batch en una sola llamada HTTP si el backend lo soporta, por ejemplo CyberArk Conjur; con CyberArk CCP resuelve cada objeto en un bucle encapsulado en la misma tarea <code>secrets_ops.read</code>. Nunca dupliques tareas en la estrategia.</p>
 <pre><code class="language-yaml">strategy_deploy_k8s_secrets_backend: cyberark
@@ -1160,59 +1162,207 @@ strategy_deploy_k8s_secrets_map:
 </tr>
 </tbody>
 </table>
-<h3>1 Idea en una frase</h3><p><b>Lee</b> por el <b>CCP</b> (Central Credential Provider). Reserva la escritura por la <b>API REST de PVWA</b> para un Job Template separado de mantenimiento de credenciales; el golden path solo lee.</p><div class="two">
-<div class="box"><b>Lectura (CCP)</b><ul>
+<h3>1 Idea en una frase</h3>
+<p>El golden path lee por CCP y, al renovar un token próximo a vencer, lo escribe en su cuenta de origen por la API REST de PVWA.</p>
+<p><strong>Lectura (CCP)</strong></p>
+<ul>
 <li>Módulo oficial <code>cyberark.pas.cyberark_credential</code> (colección <code>cyberark.pas</code> 1.0.40, versión fijada).</li>
-<li>Autenticación de la aplicación: <b>AppID</b>, más las restricciones que configure CyberArk (máquinas, usuario del SO y, recomendado, <b>certificado de cliente / mTLS</b>).</li>
+<li>Autenticación de la aplicación: <strong>AppID</strong>, más las restricciones que configure CyberArk (máquinas, usuario del SO y, recomendado, <strong>certificado de cliente / mTLS</strong>).</li>
 <li>Consulta exacta: <code>Safe=…;Folder=…;Object=…</code>. El valor del secreto es el <code>Content</code> de la cuenta.</li>
-</ul></div>
-<div class="box"><b>Escritura (PVWA, mantenimiento separado)</b><ol>
-<li>Iniciar sesión: <code>cyberark.pas.cyberark_authentication</code> (<code>auth_type</code> = <code>cyberark</code>, <code>ldap</code> o <code>radius</code>).</li>
-<li>Buscar la cuenta con <code>ansible.builtin.uri</code> (exige <b>exactamente una</b> coincidencia).</li>
-<li>Actualizar con <code>cyberark.pas.cyberark_account</code> (<code>new_secret</code>).</li>
-<li><b>Cerrar sesión siempre</b> (logoff en <code>always</code>).</li>
-<li><b>Nunca crea cuentas:</b> si la cuenta no existe, falla.</li>
-</ol></div>
-</div><p>Se usa <b>una cuenta de CyberArk por cada clave</b>: una cuenta guarda un solo secreto. Así, escribir una clave nunca toca a sus vecinas.</p><h3>2 Opciones del backend (<code>secrets_ops_backend_options.cyberark</code>)</h3><div class="wide" tabindex="0"><table><caption>Tabla: Opciones del backend ( secrets_ops_backend_options.cyberark )</caption><thead><tr><th scope="col">Opción</th><th scope="col">Para</th><th scope="col">¿Obligatoria?</th><th scope="col">Qué es</th><th scope="col">Regla</th></tr></thead><tbody>
-<tr><td><code>ccp_url</code></td><td>Lectura</td><td>Sí (lectura)</td><td>URL del CCP</td><td>Empieza con <code>https://</code> (solo se admite <code>http://127.0.0.1</code> para pruebas).</td></tr>
-<tr><td><code>app_id</code></td><td>Lectura</td><td>Sí (lectura)</td><td>AppID autorizado en el Safe (no es secreto)</td><td>Patrón <code>^[A-Za-z0-9_.-]+$</code>.</td></tr>
-<tr><td><code>validate_certs</code></td><td>Lectura y escritura</td><td>Sí (ambas)</td><td>Verificar el certificado TLS</td><td>Booleano obligatorio, sin valores implícitos.</td></tr>
-<tr><td><code>timeout</code></td><td>Lectura y escritura</td><td>Sí (ambas)</td><td>Tiempo de espera en segundos</td><td>Entero de 1 a 300. En lectura se usa como <code>connection_timeout</code> del CCP.</td></tr>
-<tr><td><code>client_cert</code></td><td>Lectura</td><td>No</td><td>Ruta del certificado de cliente para mTLS (archivo)</td><td>Va junto con <code>client_key</code>; ruta absoluta. Si se declara y falta el archivo, la lectura falla.</td></tr>
-<tr><td><code>client_key</code></td><td>Lectura</td><td>No</td><td>Ruta de la clave del certificado de cliente</td><td>Igual que <code>client_cert</code>.</td></tr>
-<tr><td><code>reason</code></td><td>Lectura</td><td>No</td><td>Texto de motivo que se envía al CCP</td><td>Texto libre sin <code>;</code>.</td></tr>
-<tr><td><code>pvwa_url</code></td><td>Escritura</td><td>Sí (escritura)</td><td>URL de PVWA</td><td>Igual que <code>ccp_url</code> en cuanto a HTTPS.</td></tr>
-<tr><td><code>username_env</code></td><td>Escritura</td><td>Sí (escritura)</td><td><b>Nombre</b> de la variable de entorno que trae el usuario de PVWA</td><td>Patrón <code>^[A-Z_][A-Z0-9_]*$</code>. Es el nombre de la variable, no el usuario.</td></tr>
-<tr><td><code>password_env</code></td><td>Escritura</td><td>Sí (escritura)</td><td><b>Nombre</b> de la variable de entorno que trae la contraseña de PVWA</td><td>Igual. La contraseña llega por el entorno, nunca en el YAML.</td></tr>
-<tr><td><code>auth_type</code></td><td>Escritura</td><td>No</td><td>Método de login en PVWA</td><td><code>cyberark</code>, <code>ldap</code> o <code>radius</code>. Si se omite: <code>cyberark</code>. Sin Windows integrado ni certificado para PVWA.</td></tr>
-<tr><td><code>concurrent_session</code></td><td>Escritura</td><td>No</td><td>Permite sesión concurrente</td><td>Booleano; si se omite: <code>false</code>.</td></tr>
-</tbody></table></div><ul>
-<li><code>read</code> exige <code>ccp_url</code>, <code>app_id</code>, <code>validate_certs</code> y <code>timeout</code>. <code>write</code> exige <code>pvwa_url</code>, <code>username_env</code>, <code>password_env</code>, <code>validate_certs</code> y <code>timeout</code>.</li>
+</ul>
+<p><strong>Escritura del token (PVWA)</strong></p>
+<ol>
+<li>Iniciar sesión con la API REST (<code>auth_type</code> = <code>cyberark</code>, <code>ldap</code> o <code>radius</code>).</li>
+<li>Buscar la cuenta con <code>ansible.builtin.uri</code> (exige <strong>exactamente una</strong> coincidencia).</li>
+<li>Actualizar la contraseña de la cuenta con la API REST.</li>
+<li><strong>Cerrar sesión siempre</strong> (logoff en <code>always</code>).</li>
+<li><strong>Nunca crea cuentas:</strong> si la cuenta no existe, falla.</li>
+</ol>
+<p>Se usa <strong>una cuenta de CyberArk por cada clave</strong>: una cuenta guarda un solo secreto. Así, escribir una clave nunca toca a sus vecinas.</p>
+<h3>2 Opciones del backend (<code>secrets_ops_backend_options.cyberark</code>)</h3>
+<p><strong>Tabla: Opciones del backend ( secrets_ops_backend_options.cyberark )</strong></p>
+<table>
+<thead>
+<tr>
+<th>Opción</th>
+<th>Para</th>
+<th>¿Obligatoria?</th>
+<th>Qué es</th>
+<th>Regla</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ccp_url</code></td>
+<td>Lectura</td>
+<td>Sí (lectura)</td>
+<td>URL del CCP</td>
+<td>Empieza con <code>https://</code> (solo se admite <code>http://127.0.0.1</code> para pruebas).</td>
+</tr>
+<tr>
+<td><code>app_id</code></td>
+<td>Lectura</td>
+<td>Sí (lectura)</td>
+<td>AppID autorizado en el Safe (no es secreto)</td>
+<td>Patrón <code>^[A-Za-z0-9_.-]+$</code>.</td>
+</tr>
+<tr>
+<td><code>validate_certs</code></td>
+<td>Lectura y escritura</td>
+<td>Sí (ambas)</td>
+<td>Verificar el certificado TLS</td>
+<td>Booleano obligatorio, sin valores implícitos.</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>Lectura y escritura</td>
+<td>Sí (ambas)</td>
+<td>Tiempo de espera en segundos</td>
+<td>Entero de 1 a 300. En lectura se usa como <code>connection_timeout</code> del CCP.</td>
+</tr>
+<tr>
+<td><code>client_cert</code></td>
+<td>Lectura</td>
+<td>No</td>
+<td>Ruta del certificado de cliente para mTLS (archivo)</td>
+<td>Va junto con <code>client_key</code>; ruta absoluta. Si se declara y falta el archivo, la lectura falla.</td>
+</tr>
+<tr>
+<td><code>client_key</code></td>
+<td>Lectura</td>
+<td>No</td>
+<td>Ruta de la clave del certificado de cliente</td>
+<td>Igual que <code>client_cert</code>.</td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td>Lectura</td>
+<td>No</td>
+<td>Texto de motivo que se envía al CCP</td>
+<td>Texto libre sin <code>;</code>.</td>
+</tr>
+<tr>
+<td><code>pvwa_url</code></td>
+<td>Escritura</td>
+<td>Sí (escritura)</td>
+<td>URL de PVWA</td>
+<td>Igual que <code>ccp_url</code> en cuanto a HTTPS.</td>
+</tr>
+<tr>
+<td><code>username_env</code></td>
+<td>Escritura</td>
+<td>Sí (escritura)</td>
+<td><strong>Nombre</strong> de la variable de entorno que trae el usuario de PVWA</td>
+<td>Patrón <code>^[A-Z_][A-Z0-9_]*$</code>. Es el nombre de la variable, no el usuario.</td>
+</tr>
+<tr>
+<td><code>password_env</code></td>
+<td>Escritura</td>
+<td>Sí (escritura)</td>
+<td><strong>Nombre</strong> de la variable de entorno que trae la contraseña de PVWA</td>
+<td>Igual. La contraseña llega por el entorno, nunca en el YAML.</td>
+</tr>
+<tr>
+<td><code>auth_type</code></td>
+<td>Escritura</td>
+<td>Sí</td>
+<td>Método de login en PVWA</td>
+<td><code>cyberark</code>, <code>ldap</code> o <code>radius</code>.</td>
+</tr>
+<tr>
+<td><code>concurrent_session</code></td>
+<td>Escritura</td>
+<td>Sí</td>
+<td>Permite sesión concurrente</td>
+<td>Booleano explícito.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>read</code> exige <code>ccp_url</code>, <code>app_id</code>, <code>validate_certs</code> y <code>timeout</code>. <code>write</code> exige <code>pvwa_url</code>, <code>username_env</code>, <code>password_env</code>, <code>auth_type</code>, <code>concurrent_session</code>, <code>validate_certs</code> y <code>timeout</code>.</li>
 <li>Ninguna opción lleva valores secretos. La CA corporativa se instala en el almacén de confianza del control node o se usa <code>SSL_CERT_FILE</code> del entorno (los módulos no tienen <code>ca_path</code>).</li>
 <li>No hay reintentos dentro del adaptador. Si CyberArk no responde, la lectura falla.</li>
-</ul><h3>3 Formato del mapa: <code>Safe=...;Folder=...;Object=...</code></h3>
+</ul>
+<h3>3 Formato del mapa: <code>Safe=...;Folder=...;Object=...</code></h3>
 <p>Cada entrada de <code>secrets_map</code> tiene <code>path</code> y, si hace falta, <code>backends.cyberark</code>. Usa la consulta CCP <code>Safe=...;Folder=...;Object=...</code>; <code>Folder</code> es opcional; CyberArk usa <code>Root</code> cuando se omite. Safe, Folder y Object deben ser valores no vacíos, sin espacios ni <code>;</code>, <code>+</code>, <code>&amp;</code> o <code>%</code>.</p>
 <pre><code class="language-text">Safe=OCP-DEV;Object=sa-deploy-app-demo
 Safe=ARTIFACTS;Folder=Root;Object=jfrog-ro-app-demo
 </code></pre>
-<h3>4 Qué pasa con los errores (resumen del diseño)</h3><div class="wide" tabindex="0"><table><caption>Tabla: Qué pasa con los errores (resumen del diseño)</caption><thead><tr><th scope="col">Situación</th><th scope="col">Lectura (CCP)</th><th scope="col">Escritura (PVWA)</th></tr></thead><tbody>
-<tr><td>Encontrado (200 con <code>Content</code>)</td><td>Se resuelve</td><td>Se actualiza</td></tr>
-<tr><td>No existe (404)</td><td>Falla con <code>ERR_SECRET_MISSING</code></td><td>Falla: la cuenta no existe o falta <i>List Accounts</i>. No se crea.</td></tr>
-<tr><td>Caído (sin conexión, timeout, 5xx)</td><td>Falla</td><td>Falla</td></tr>
-<tr><td>Credencial, AppID, certificado o permiso inválido (400, 401, 403)</td><td>Falla en el acto</td><td>Falla</td></tr>
-</tbody></table></div><h3>5 Variables de entorno que se necesitan</h3><div class="wide" tabindex="0"><table><caption>Tabla: Variables de entorno que se necesitan</caption><thead><tr><th scope="col">Variable de entorno</th><th scope="col">Contenido</th><th scope="col">Cuándo</th></tr></thead><tbody>
-<tr><td>(ninguna para leer)</td><td>La lectura por CCP se autentica con AppID y certificado de cliente, sin usuario ni clave.</td><td>Lectura</td></tr>
-<tr><td>La que nombre <code>username_env</code>, p. ej. <code>CYBERARK_PVWA_USERNAME</code></td><td>Usuario de PVWA (valor ficticio: <code>usuario-ficticio</code>)</td><td>Escritura (mantenimiento separado)</td></tr>
-<tr><td>La que nombre <code>password_env</code>, p. ej. <code>CYBERARK_PVWA_AUTH</code></td><td>Contraseña de PVWA (valor ficticio: <code>&lt;PASSWORD&gt;</code>)</td><td>Escritura (mantenimiento separado)</td></tr>
-</tbody></table></div><p class="mut">Llegan como <b>variables de entorno</b> inyectadas por la credencial del Job Template; nunca en el YAML ni en el JSON.</p><h3>6 Checklist: qué pedirle al equipo de CyberArk</h3><ul>
-<li>☐ URL del <b>CCP</b> y URL de <b>PVWA</b> (HTTPS), y la <b>CA corporativa</b> para instalarla en el control node o EE.</li>
-<li>☐ <b>AppID</b> creado y autorizado en el Safe, con el permiso <i>Retrieve</i>; restricciones por máquina, usuario del SO y certificado de cliente.</li>
-<li>☐ <b>Certificado de cliente</b> (y su clave) para mTLS, si se usa.</li>
-<li>☐ <b>Safe</b> y <b>nombres de los objetos</b> (uno por clave: token, CA…).</li>
-<li>☐ Para un Job Template separado de mantenimiento, solicita un usuario de PVWA con los permisos mínimos necesarios; no concedas escritura al golden path.</li>
+<h3>4 Qué pasa con los errores (resumen del diseño)</h3>
+<p><strong>Tabla: Qué pasa con los errores (resumen del diseño)</strong></p>
+<table>
+<thead>
+<tr>
+<th>Situación</th>
+<th>Lectura (CCP)</th>
+<th>Escritura (PVWA)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Encontrado (200 con <code>Content</code>)</td>
+<td>Se resuelve</td>
+<td>Se actualiza</td>
+</tr>
+<tr>
+<td>No existe (404)</td>
+<td>Falla con <code>ERR_SECRET_MISSING</code></td>
+<td>Falla: la cuenta no existe o falta <em>List Accounts</em>. No se crea.</td>
+</tr>
+<tr>
+<td>Caído (sin conexión, timeout, 5xx)</td>
+<td>Falla</td>
+<td>Falla</td>
+</tr>
+<tr>
+<td>Credencial, AppID, certificado o permiso inválido (400, 401, 403)</td>
+<td>Falla en el acto</td>
+<td>Falla</td>
+</tr>
+</tbody>
+</table>
+<h3>5 Variables de entorno que se necesitan</h3>
+<p><strong>Tabla: Variables de entorno que se necesitan</strong></p>
+<table>
+<thead>
+<tr>
+<th>Variable de entorno</th>
+<th>Contenido</th>
+<th>Cuándo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(ninguna para leer)</td>
+<td>La lectura por CCP se autentica con AppID y certificado de cliente, sin usuario ni clave.</td>
+<td>Lectura</td>
+</tr>
+<tr>
+<td>La que nombre <code>username_env</code>, p. ej. <code>CYBERARK_PVWA_USERNAME</code></td>
+<td>Usuario de PVWA (valor ficticio: <code>usuario-ficticio</code>)</td>
+<td>Escritura del token</td>
+</tr>
+<tr>
+<td>La que nombre <code>password_env</code>, p. ej. <code>CYBERARK_PVWA_AUTH</code></td>
+<td>Contraseña de PVWA (valor ficticio: <code>&lt;PASSWORD&gt;</code>)</td>
+<td>Escritura del token</td>
+</tr>
+</tbody>
+</table>
+<p>Llegan como <strong>variables de entorno</strong> inyectadas por la credencial del Job Template; nunca en el YAML ni en el JSON.</p>
+<h3>6 Checklist: qué pedirle al equipo de CyberArk</h3>
+<ul>
+<li>☐ URL del <strong>CCP</strong> y URL de <strong>PVWA</strong> (HTTPS), y la <strong>CA corporativa</strong> para instalarla en el control node o EE.</li>
+<li>☐ <strong>AppID</strong> creado y autorizado en el Safe, con el permiso <em>Retrieve</em>; restricciones por máquina, usuario del SO y certificado de cliente.</li>
+<li>☐ <strong>Certificado de cliente</strong> (y su clave) para mTLS, si se usa.</li>
+<li>☐ <strong>Safe</strong> y <strong>nombres de los objetos</strong> (uno por clave: token, CA…).</li>
+<li>☐ Solicita para el usuario PVWA del golden path permiso de actualización exclusivamente sobre la cuenta del token.</li>
 <li>☐ Configura la rotación mediante CPM o un Job Template separado de mantenimiento de credenciales.</li>
 <li>☐ Red: el control node o EE debe alcanzar el CCP y PVWA por HTTPS.</li>
-</ul><h3>7 Rotación de credenciales</h3><div class="note">Configura la rotación en CyberArk CPM o en un Job Template separado de mantenimiento de credenciales. Mantén al golden path con acceso de solo lectura.</div><p class="mut">PVWA recorta espacios al inicio y al final del valor al actualizarlo, por lo que el adaptador rechaza valores con esos espacios. Todo lo que toca valores o credenciales lleva <code>no_log: true</code>.</p><h2>Ejemplo de ejecución del playbook deploy-k8s</h2>
+</ul>
+<h3>7 Rotación de credenciales</h3>
+<p>El golden path renueva el token próximo a vencer y actualiza su cuenta de origen por PVWA. Configura la rotación de otras credenciales en CyberArk CPM o en un Job Template separado.</p>
+<p>PVWA recorta espacios al inicio y al final del valor al actualizarlo, por lo que el adaptador rechaza valores con esos espacios. Todo lo que toca valores o credenciales lleva <code>no_log: true</code>.</p><h2>Ejemplo de ejecución del playbook deploy-k8s</h2>
 <p>El Golden Path tiene un único playbook, <code>playbooks/deploy-k8s.yml</code>, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm. Organiza los archivos así. El playbook publicado recibe las variables del archivo del entorno y del JSON mediante extra_vars, sin definirlas dentro del playbook.</p>
 <pre><code class="language-text">inventories/dev/hosts.yml
 inventories/dev/host_vars/control-node.yml
@@ -1238,12 +1388,12 @@ all:
 # El control node se gestiona a sí mismo sin SSH.
 ansible_connection: local
 </code></pre>
-<p>La fuente C es el Execution Environment: la credencial de AAP inyecta <code>CYBERARK_APP_ID</code> y, si el CCP exige mTLS, el certificado y la clave en <code>/run/secrets/client.crt</code> y <code>/run/secrets/client.key</code>. Monta la CA corporativa y configura <code>SSL_CERT_FILE</code>, <code>https_proxy</code> y <code>no_proxy</code> según la red. El adaptador recibe el AppID y, si se usa mTLS, las rutas desde el EE. No pongas sus valores en el inventario ni en el JSON. Para navigator local, configura los valores del entorno y los montajes antes de ejecutar, por ejemplo:</p>
+<p>La fuente C es el Execution Environment: la credencial de AAP inyecta <code>CYBERARK_APP_ID</code>, <code>CYBERARK_PVWA_USERNAME</code> y <code>CYBERARK_PVWA_AUTH</code> y, si el CCP exige mTLS, el certificado y la clave en <code>/run/secrets/client.crt</code> y <code>/run/secrets/client.key</code>. Monta la CA corporativa y configura <code>SSL_CERT_FILE</code>, <code>https_proxy</code> y <code>no_proxy</code> según la red. El adaptador recibe el AppID y, si se usa mTLS, las rutas desde el EE. No pongas sus valores en el inventario ni en el JSON. Para navigator local, configura los valores del entorno y los montajes antes de ejecutar, por ejemplo:</p>
 <pre><code class="language-yaml"># ansible-navigator.yml
 ansible-navigator:
   execution-environment:
     environment-variables:
-      pass: [CYBERARK_APP_ID, SSL_CERT_FILE, https_proxy, no_proxy]
+      pass: [CYBERARK_APP_ID, CYBERARK_PVWA_USERNAME, CYBERARK_PVWA_AUTH, SSL_CERT_FILE, https_proxy, no_proxy]
     volume-mounts:
       - src: &lt;ruta-local-certificado-inyectado&gt;
         dest: /run/secrets/client.crt
@@ -1273,44 +1423,240 @@ ansible-navigator:
   &quot;k8s_restart_after_config&quot;: false
 }
 </code></pre>
-<p>Extracto de <code>values-dev.yaml</code>:</p>
-<pre><code class="language-yaml">image:
-  repository: registry.example.com/app-demo
-  tag: &quot;1.4.2&quot;
+<p>Contenido completo de <code>values-dev.yaml</code>:</p>
+<pre><code class="language-yaml">automountServiceAccountToken: false
+autoscaling:
+  enabled: false
+  maxReplicas: 5
+  minReplicas: 2
+  targetCPUUtilizationPercentage: 80
 config:
   enabled: false
-  LOG_LEVEL: info
+image:
+  pullPolicy: IfNotPresent
+  repository: nginx
+  tag: 1.0.0
+networkPolicy:
+  enabled: false
+  ingress: []
+pdb:
+  enabled: false
+  minAvailable: 1
+probes:
+  liveness:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 10
+  readiness:
+    httpGet:
+      path: /ready
+      port: http
+    initialDelaySeconds: 5
+pvc:
+  accessModes:
+  - ReadWriteOnce
+  enabled: false
+  size: 1Gi
+replicaCount: 2
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+route:
+  enabled: false
+  host: ''
+secret:
+  data: {}
+  enabled: false
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
 service:
   enabled: false
   port: 8080
-route:
+serviceAccount:
   enabled: false
-autoscaling:
-  enabled: false
-  minReplicas: 2
-  maxReplicas: 5
 </code></pre>
-<p>YAML renderizado:</p>
-<pre><code class="language-yaml">apiVersion: apps/v1
+<p>YAML renderizado por <code>helm template</code>:</p>
+<pre><code class="language-yaml">---
+# Source: k8s-app/templates/deployment.yaml
+apiVersion: apps/v1
 kind: Deployment
-metadata: {name: app-demo, namespace: demo}
+metadata:
+  name: app-demo
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
 spec:
   replicas: 2
   selector:
-    matchLabels: {app.kubernetes.io/name: app-demo}
+    matchLabels:
+      app.kubernetes.io/name: app-demo
+      app.kubernetes.io/instance: app-demo
   template:
     metadata:
-      labels: {app.kubernetes.io/name: app-demo}
+      labels:
+        app.kubernetes.io/name: app-demo
+        app.kubernetes.io/instance: app-demo
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: app-demo
-          image: registry.example.com/app-demo:1.4.2
+          image: &quot;nginx:1.0.0&quot;
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 5
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
 </code></pre>
 <p>Ejecuta una de estas llamadas:</p>
 <pre><code class="language-text">ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --eei &lt;imagen-ee&gt; --extra-vars @vars/deploy-k8s/dev.yml --extra-vars @deploy-vars.json -m stdout
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml -e @deploy-vars.json
 </code></pre>
-<p>En AAP usa las llamadas del caso 1C.</p>
+<p>En AAP, crea <code>aap-vars.yml</code> con el conjunto completo:</p>
+<pre><code class="language-yaml">target: localhost
+app_name: app-demo
+namespace: demo
+artifact_url: https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/values.tar.gz
+k8s_manifest_kinds:
+- Deployment
+artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
+strategy_deploy_k8s_cluster: demo
+strategy_deploy_k8s_flavor: openshift
+strategy_deploy_k8s_api_url: https://api.example.com:6443
+strategy_deploy_k8s_auth: token
+strategy_deploy_k8s_work_dir: /tmp
+strategy_deploy_k8s_secrets_backend: cyberark
+strategy_deploy_k8s_secrets_fallback: []
+strategy_deploy_k8s_secrets_backend_options:
+  cyberark:
+    pvwa_url: https://pvwa.example.com
+    username_env: CYBERARK_PVWA_USERNAME
+    password_env: CYBERARK_PVWA_AUTH
+    auth_type: cyberark
+    concurrent_session: false
+    ccp_url: https://cyberark.example.com
+    app_id: "{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}"
+    validate_certs: true
+    timeout: 30
+strategy_deploy_k8s_secrets_map:
+  ocp_token:
+    path: Safe=OCP-DEV;Object=sa-deploy-app-demo
+strategy_deploy_k8s_secrets:
+- ocp_token
+strategy_deploy_k8s_render_manifests: true
+strategy_deploy_k8s_lock_dir: /tmp
+strategy_deploy_k8s_lock_host: localhost
+strategy_deploy_k8s_lock_stale_seconds: 3600
+strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_facts_dir: /tmp/facts
+strategy_deploy_k8s_record_dir: /tmp/records
+strategy_deploy_k8s_wait_timeout: 600
+strategy_deploy_k8s_restart_targets: []
+strategy_deploy_k8s_token_check: true
+strategy_deploy_k8s_token_min_days: 15
+strategy_deploy_k8s_token_duration: 2592000
+strategy_deploy_k8s_token_serviceaccount:
+  namespace: demo
+  name: despliegue
+k8s_restart_after_config: false
+strategy_deploy_k8s_secrets_warn_before_days: 7
+</code></pre>
+<pre><code class="language-text">awx job_templates launch &lt;id&gt; --extra_vars @aap-vars.yml
+POST /api/controller/v2/job_templates/&lt;id&gt;/launch/
+</code></pre>
+<p>Cuerpo JSON de la API:</p>
+<pre><code class="language-json">{
+  &quot;extra_vars&quot;: {
+    &quot;target&quot;: &quot;localhost&quot;,
+    &quot;app_name&quot;: &quot;app-demo&quot;,
+    &quot;namespace&quot;: &quot;demo&quot;,
+    &quot;artifact_url&quot;: &quot;https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/values.tar.gz&quot;,
+    &quot;k8s_manifest_kinds&quot;: [
+      &quot;Deployment&quot;
+    ],
+    &quot;artifact_sha256&quot;: &quot;ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890&quot;,
+    &quot;strategy_deploy_k8s_cluster&quot;: &quot;demo&quot;,
+    &quot;strategy_deploy_k8s_flavor&quot;: &quot;openshift&quot;,
+    &quot;strategy_deploy_k8s_api_url&quot;: &quot;https://api.example.com:6443&quot;,
+    &quot;strategy_deploy_k8s_auth&quot;: &quot;token&quot;,
+    &quot;strategy_deploy_k8s_work_dir&quot;: &quot;/tmp&quot;,
+    &quot;strategy_deploy_k8s_secrets_backend&quot;: &quot;cyberark&quot;,
+    &quot;strategy_deploy_k8s_secrets_fallback&quot;: [],
+    &quot;strategy_deploy_k8s_secrets_backend_options&quot;: {
+      &quot;cyberark&quot;: {
+        &quot;pvwa_url&quot;: &quot;https://pvwa.example.com&quot;,
+        &quot;username_env&quot;: &quot;CYBERARK_PVWA_USERNAME&quot;,
+        &quot;password_env&quot;: &quot;CYBERARK_PVWA_AUTH&quot;,
+        &quot;auth_type&quot;: &quot;cyberark&quot;,
+        &quot;concurrent_session&quot;: false,
+        &quot;ccp_url&quot;: &quot;https://cyberark.example.com&quot;,
+        &quot;app_id&quot;: &quot;{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}&quot;,
+        &quot;validate_certs&quot;: true,
+        &quot;timeout&quot;: 30
+      }
+    },
+    &quot;strategy_deploy_k8s_secrets_map&quot;: {
+      &quot;ocp_token&quot;: {
+        &quot;path&quot;: &quot;Safe=OCP-DEV;Object=sa-deploy-app-demo&quot;
+      }
+    },
+    &quot;strategy_deploy_k8s_secrets&quot;: [
+      &quot;ocp_token&quot;
+    ],
+    &quot;strategy_deploy_k8s_render_manifests&quot;: true,
+    &quot;strategy_deploy_k8s_lock_dir&quot;: &quot;/tmp&quot;,
+    &quot;strategy_deploy_k8s_lock_host&quot;: &quot;localhost&quot;,
+    &quot;strategy_deploy_k8s_lock_stale_seconds&quot;: 3600,
+    &quot;strategy_deploy_k8s_environment&quot;: &quot;dev&quot;,
+    &quot;strategy_deploy_k8s_facts_dir&quot;: &quot;/tmp/facts&quot;,
+    &quot;strategy_deploy_k8s_record_dir&quot;: &quot;/tmp/records&quot;,
+    &quot;strategy_deploy_k8s_wait_timeout&quot;: 600,
+    &quot;strategy_deploy_k8s_restart_targets&quot;: [],
+    &quot;strategy_deploy_k8s_token_check&quot;: true,
+    &quot;strategy_deploy_k8s_token_min_days&quot;: 15,
+    &quot;strategy_deploy_k8s_token_duration&quot;: 2592000,
+    &quot;strategy_deploy_k8s_token_serviceaccount&quot;: {
+      &quot;namespace&quot;: &quot;demo&quot;,
+      &quot;name&quot;: &quot;despliegue&quot;
+    },
+    &quot;k8s_restart_after_config&quot;: false,
+    &quot;strategy_deploy_k8s_secrets_warn_before_days&quot;: 7
+  }
+}
+</code></pre>
 <h4>1B. ConfigMap + Deployment + Route</h4>
 <p>Crea <code>deploy-vars.json</code>:</p>
 <pre><code class="language-json">{
@@ -1328,57 +1674,272 @@ ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/
   &quot;k8s_restart_after_config&quot;: true
 }
 </code></pre>
-<p>Extracto de <code>values-dev.yaml</code>:</p>
-<pre><code class="language-yaml">image:
-  repository: registry.example.com/app-demo
-  tag: &quot;1.4.2&quot;
+<p>Contenido completo de <code>values-dev.yaml</code>:</p>
+<pre><code class="language-yaml">automountServiceAccountToken: false
+autoscaling:
+  enabled: false
+  maxReplicas: 5
+  minReplicas: 2
+  targetCPUUtilizationPercentage: 80
 config:
   enabled: true
-  LOG_LEVEL: info
+image:
+  pullPolicy: IfNotPresent
+  repository: nginx
+  tag: 1.0.0
+networkPolicy:
+  enabled: false
+  ingress: []
+pdb:
+  enabled: false
+  minAvailable: 1
+probes:
+  liveness:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 10
+  readiness:
+    httpGet:
+      path: /ready
+      port: http
+    initialDelaySeconds: 5
+pvc:
+  accessModes:
+  - ReadWriteOnce
+  enabled: false
+  size: 1Gi
+replicaCount: 2
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+route:
+  enabled: true
+  host: app-demo.apps.example.com
+secret:
+  data: {}
+  enabled: false
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
 service:
   enabled: false
   port: 8080
-route:
-  enabled: true
-autoscaling:
+serviceAccount:
   enabled: false
-  minReplicas: 2
-  maxReplicas: 5
 </code></pre>
-<p>YAML renderizado:</p>
-<pre><code class="language-yaml">apiVersion: v1
+<p>YAML renderizado por <code>helm template</code>:</p>
+<pre><code class="language-yaml">---
+# Source: k8s-app/templates/configmap.yaml
+apiVersion: v1
 kind: ConfigMap
-metadata: {name: app-demo, namespace: demo}
+metadata:
+  name: app-demo
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
 data:
-  LOG_LEVEL: info
 ---
+# Source: k8s-app/templates/deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: app-demo, namespace: demo}
+metadata:
+  name: app-demo
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
 spec:
   replicas: 2
   selector:
-    matchLabels: {app.kubernetes.io/name: app-demo}
+    matchLabels:
+      app.kubernetes.io/name: app-demo
+      app.kubernetes.io/instance: app-demo
   template:
     metadata:
-      labels: {app.kubernetes.io/name: app-demo}
+      labels:
+        app.kubernetes.io/name: app-demo
+        app.kubernetes.io/instance: app-demo
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: app-demo
-          image: registry.example.com/app-demo:1.4.2
+          image: &quot;nginx:1.0.0&quot;
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 5
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
 ---
+# Source: k8s-app/templates/route.yaml
 apiVersion: route.openshift.io/v1
 kind: Route
-metadata: {name: app-demo, namespace: demo}
+metadata:
+  name: app-demo
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
 spec:
-  to: {kind: Service, name: app-demo}
-  port: {targetPort: 8080}
+  host: &quot;app-demo.apps.example.com&quot;
+  to:
+    kind: Service
+    name: app-demo
+  port:
+    targetPort: 8080
 </code></pre>
 <p>Ejecuta una de estas llamadas:</p>
 <pre><code class="language-text">ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --eei &lt;imagen-ee&gt; --extra-vars @vars/deploy-k8s/dev.yml --extra-vars @deploy-vars.json -m stdout
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml -e @deploy-vars.json
 </code></pre>
-<p>En AAP usa las llamadas del caso 1C.</p>
+<p>En AAP, crea <code>aap-vars.yml</code> con el conjunto completo:</p>
+<pre><code class="language-yaml">target: localhost
+app_name: app-demo
+namespace: demo
+artifact_url: https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/values.tar.gz
+k8s_manifest_kinds:
+- ConfigMap
+- Deployment
+- Route
+artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
+strategy_deploy_k8s_cluster: demo
+strategy_deploy_k8s_flavor: openshift
+strategy_deploy_k8s_api_url: https://api.example.com:6443
+strategy_deploy_k8s_auth: token
+strategy_deploy_k8s_work_dir: /tmp
+strategy_deploy_k8s_secrets_backend: cyberark
+strategy_deploy_k8s_secrets_fallback: []
+strategy_deploy_k8s_secrets_backend_options:
+  cyberark:
+    pvwa_url: https://pvwa.example.com
+    username_env: CYBERARK_PVWA_USERNAME
+    password_env: CYBERARK_PVWA_AUTH
+    auth_type: cyberark
+    concurrent_session: false
+    ccp_url: https://cyberark.example.com
+    app_id: "{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}"
+    validate_certs: true
+    timeout: 30
+strategy_deploy_k8s_secrets_map:
+  ocp_token:
+    path: Safe=OCP-DEV;Object=sa-deploy-app-demo
+strategy_deploy_k8s_secrets:
+- ocp_token
+strategy_deploy_k8s_render_manifests: true
+strategy_deploy_k8s_lock_dir: /tmp
+strategy_deploy_k8s_lock_host: localhost
+strategy_deploy_k8s_lock_stale_seconds: 3600
+strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_facts_dir: /tmp/facts
+strategy_deploy_k8s_record_dir: /tmp/records
+strategy_deploy_k8s_wait_timeout: 600
+strategy_deploy_k8s_restart_targets: []
+strategy_deploy_k8s_token_check: true
+strategy_deploy_k8s_token_min_days: 15
+strategy_deploy_k8s_token_duration: 2592000
+strategy_deploy_k8s_token_serviceaccount:
+  namespace: demo
+  name: despliegue
+k8s_restart_after_config: true
+strategy_deploy_k8s_secrets_warn_before_days: 7
+</code></pre>
+<pre><code class="language-text">awx job_templates launch &lt;id&gt; --extra_vars @aap-vars.yml
+POST /api/controller/v2/job_templates/&lt;id&gt;/launch/
+</code></pre>
+<p>Cuerpo JSON de la API:</p>
+<pre><code class="language-json">{
+  &quot;extra_vars&quot;: {
+    &quot;target&quot;: &quot;localhost&quot;,
+    &quot;app_name&quot;: &quot;app-demo&quot;,
+    &quot;namespace&quot;: &quot;demo&quot;,
+    &quot;artifact_url&quot;: &quot;https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/values.tar.gz&quot;,
+    &quot;k8s_manifest_kinds&quot;: [
+      &quot;ConfigMap&quot;,
+      &quot;Deployment&quot;,
+      &quot;Route&quot;
+    ],
+    &quot;artifact_sha256&quot;: &quot;ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890&quot;,
+    &quot;strategy_deploy_k8s_cluster&quot;: &quot;demo&quot;,
+    &quot;strategy_deploy_k8s_flavor&quot;: &quot;openshift&quot;,
+    &quot;strategy_deploy_k8s_api_url&quot;: &quot;https://api.example.com:6443&quot;,
+    &quot;strategy_deploy_k8s_auth&quot;: &quot;token&quot;,
+    &quot;strategy_deploy_k8s_work_dir&quot;: &quot;/tmp&quot;,
+    &quot;strategy_deploy_k8s_secrets_backend&quot;: &quot;cyberark&quot;,
+    &quot;strategy_deploy_k8s_secrets_fallback&quot;: [],
+    &quot;strategy_deploy_k8s_secrets_backend_options&quot;: {
+      &quot;cyberark&quot;: {
+        &quot;pvwa_url&quot;: &quot;https://pvwa.example.com&quot;,
+        &quot;username_env&quot;: &quot;CYBERARK_PVWA_USERNAME&quot;,
+        &quot;password_env&quot;: &quot;CYBERARK_PVWA_AUTH&quot;,
+        &quot;auth_type&quot;: &quot;cyberark&quot;,
+        &quot;concurrent_session&quot;: false,
+        &quot;ccp_url&quot;: &quot;https://cyberark.example.com&quot;,
+        &quot;app_id&quot;: &quot;{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}&quot;,
+        &quot;validate_certs&quot;: true,
+        &quot;timeout&quot;: 30
+      }
+    },
+    &quot;strategy_deploy_k8s_secrets_map&quot;: {
+      &quot;ocp_token&quot;: {
+        &quot;path&quot;: &quot;Safe=OCP-DEV;Object=sa-deploy-app-demo&quot;
+      }
+    },
+    &quot;strategy_deploy_k8s_secrets&quot;: [
+      &quot;ocp_token&quot;
+    ],
+    &quot;strategy_deploy_k8s_render_manifests&quot;: true,
+    &quot;strategy_deploy_k8s_lock_dir&quot;: &quot;/tmp&quot;,
+    &quot;strategy_deploy_k8s_lock_host&quot;: &quot;localhost&quot;,
+    &quot;strategy_deploy_k8s_lock_stale_seconds&quot;: 3600,
+    &quot;strategy_deploy_k8s_environment&quot;: &quot;dev&quot;,
+    &quot;strategy_deploy_k8s_facts_dir&quot;: &quot;/tmp/facts&quot;,
+    &quot;strategy_deploy_k8s_record_dir&quot;: &quot;/tmp/records&quot;,
+    &quot;strategy_deploy_k8s_wait_timeout&quot;: 600,
+    &quot;strategy_deploy_k8s_restart_targets&quot;: [],
+    &quot;strategy_deploy_k8s_token_check&quot;: true,
+    &quot;strategy_deploy_k8s_token_min_days&quot;: 15,
+    &quot;strategy_deploy_k8s_token_duration&quot;: 2592000,
+    &quot;strategy_deploy_k8s_token_serviceaccount&quot;: {
+      &quot;namespace&quot;: &quot;demo&quot;,
+      &quot;name&quot;: &quot;despliegue&quot;
+    },
+    &quot;k8s_restart_after_config&quot;: true,
+    &quot;strategy_deploy_k8s_secrets_warn_before_days&quot;: 7
+  }
+}
+</code></pre>
 <h4>1C. Completo</h4>
 <p>Crea <code>deploy-vars.json</code>:</p>
 <pre><code class="language-json">{
@@ -1398,81 +1959,317 @@ ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/
   &quot;k8s_restart_after_config&quot;: false
 }
 </code></pre>
-<p>Extracto de <code>values-dev.yaml</code>:</p>
-<pre><code class="language-yaml">image:
-  repository: registry.example.com/app-demo
-  tag: &quot;1.4.2&quot;
+<p>Contenido completo de <code>values-dev.yaml</code>:</p>
+<pre><code class="language-yaml">automountServiceAccountToken: false
+autoscaling:
+  enabled: true
+  maxReplicas: 5
+  minReplicas: 2
+  targetCPUUtilizationPercentage: 80
 config:
   enabled: true
-  LOG_LEVEL: info
+image:
+  pullPolicy: IfNotPresent
+  repository: nginx
+  tag: 1.0.0
+networkPolicy:
+  enabled: false
+  ingress: []
+pdb:
+  enabled: false
+  minAvailable: 1
+probes:
+  liveness:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 10
+  readiness:
+    httpGet:
+      path: /ready
+      port: http
+    initialDelaySeconds: 5
+pvc:
+  accessModes:
+  - ReadWriteOnce
+  enabled: false
+  size: 1Gi
+replicaCount: 2
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+route:
+  enabled: true
+  host: app-demo.apps.example.com
+secret:
+  data: {}
+  enabled: false
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
 service:
   enabled: true
   port: 8080
-route:
-  enabled: true
-autoscaling:
-  enabled: true
-  minReplicas: 2
-  maxReplicas: 5
+serviceAccount:
+  enabled: false
 </code></pre>
-<p>YAML renderizado:</p>
-<pre><code class="language-yaml">apiVersion: v1
+<p>YAML renderizado por <code>helm template</code>:</p>
+<pre><code class="language-yaml">---
+# Source: k8s-app/templates/configmap.yaml
+apiVersion: v1
 kind: ConfigMap
-metadata: {name: app-demo, namespace: demo}
+metadata:
+  name: app-demo
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
 data:
-  LOG_LEVEL: info
 ---
-apiVersion: apps/v1
-kind: Deployment
-metadata: {name: app-demo, namespace: demo}
-spec:
-  replicas: 2
-  selector:
-    matchLabels: {app.kubernetes.io/name: app-demo}
-  template:
-    metadata:
-      labels: {app.kubernetes.io/name: app-demo}
-    spec:
-      containers:
-        - name: app-demo
-          image: registry.example.com/app-demo:1.4.2
----
+# Source: k8s-app/templates/service.yaml
 apiVersion: v1
 kind: Service
-metadata: {name: app-demo, namespace: demo}
+metadata:
+  name: app-demo
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
 spec:
-  selector: {app.kubernetes.io/name: app-demo}
+  selector:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
   ports:
     - port: 8080
       targetPort: 8080
 ---
-apiVersion: route.openshift.io/v1
-kind: Route
-metadata: {name: app-demo, namespace: demo}
+# Source: k8s-app/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-demo
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
 spec:
-  to: {kind: Service, name: app-demo}
-  port: {targetPort: 8080}
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: app-demo
+      app.kubernetes.io/instance: app-demo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: app-demo
+        app.kubernetes.io/instance: app-demo
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: app-demo
+          image: &quot;nginx:1.0.0&quot;
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 5
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
 ---
+# Source: k8s-app/templates/hpa.yaml
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
-metadata: {name: app-demo, namespace: demo}
+metadata:
+  name: app-demo
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
 spec:
-  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: app-demo}
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: app-demo
   minReplicas: 2
   maxReplicas: 5
   metrics:
     - type: Resource
       resource:
         name: cpu
-        target: {type: Utilization, averageUtilization: 80}
+        target:
+          type: Utilization
+          averageUtilization: 80
+---
+# Source: k8s-app/templates/route.yaml
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: app-demo
+  namespace: demo
+  labels:
+    app.kubernetes.io/name: app-demo
+    app.kubernetes.io/instance: app-demo
+spec:
+  host: &quot;app-demo.apps.example.com&quot;
+  to:
+    kind: Service
+    name: app-demo
+  port:
+    targetPort: 8080
 </code></pre>
 <p>Ejecuta una de estas llamadas:</p>
 <pre><code class="language-text">ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --eei &lt;imagen-ee&gt; --extra-vars @vars/deploy-k8s/dev.yml --extra-vars @deploy-vars.json -m stdout
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml -e @deploy-vars.json
-awx job_templates launch &lt;id&gt; --extra_vars @deploy-vars.json
+</code></pre>
+<p>En AAP, crea <code>aap-vars.yml</code> con el conjunto completo:</p>
+<pre><code class="language-yaml">target: localhost
+app_name: app-demo
+namespace: demo
+artifact_url: https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/values.tar.gz
+k8s_manifest_kinds:
+- ConfigMap
+- Deployment
+- Service
+- Route
+- HorizontalPodAutoscaler
+artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
+strategy_deploy_k8s_cluster: demo
+strategy_deploy_k8s_flavor: openshift
+strategy_deploy_k8s_api_url: https://api.example.com:6443
+strategy_deploy_k8s_auth: token
+strategy_deploy_k8s_work_dir: /tmp
+strategy_deploy_k8s_secrets_backend: cyberark
+strategy_deploy_k8s_secrets_fallback: []
+strategy_deploy_k8s_secrets_backend_options:
+  cyberark:
+    pvwa_url: https://pvwa.example.com
+    username_env: CYBERARK_PVWA_USERNAME
+    password_env: CYBERARK_PVWA_AUTH
+    auth_type: cyberark
+    concurrent_session: false
+    ccp_url: https://cyberark.example.com
+    app_id: "{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}"
+    validate_certs: true
+    timeout: 30
+strategy_deploy_k8s_secrets_map:
+  ocp_token:
+    path: Safe=OCP-DEV;Object=sa-deploy-app-demo
+strategy_deploy_k8s_secrets:
+- ocp_token
+strategy_deploy_k8s_render_manifests: true
+strategy_deploy_k8s_lock_dir: /tmp
+strategy_deploy_k8s_lock_host: localhost
+strategy_deploy_k8s_lock_stale_seconds: 3600
+strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_facts_dir: /tmp/facts
+strategy_deploy_k8s_record_dir: /tmp/records
+strategy_deploy_k8s_wait_timeout: 600
+strategy_deploy_k8s_restart_targets: []
+strategy_deploy_k8s_token_check: true
+strategy_deploy_k8s_token_min_days: 15
+strategy_deploy_k8s_token_duration: 2592000
+strategy_deploy_k8s_token_serviceaccount:
+  namespace: demo
+  name: despliegue
+k8s_restart_after_config: false
+strategy_deploy_k8s_secrets_warn_before_days: 7
+</code></pre>
+<pre><code class="language-text">awx job_templates launch &lt;id&gt; --extra_vars @aap-vars.yml
 POST /api/controller/v2/job_templates/&lt;id&gt;/launch/
 </code></pre>
-<p>Para la API envía <code>{"extra_vars": {...}}</code>, con el objeto completo de <code>deploy-vars.json</code> en <code>extra_vars</code>.</p>
+<p>Cuerpo JSON de la API:</p>
+<pre><code class="language-json">{
+  &quot;extra_vars&quot;: {
+    &quot;target&quot;: &quot;localhost&quot;,
+    &quot;app_name&quot;: &quot;app-demo&quot;,
+    &quot;namespace&quot;: &quot;demo&quot;,
+    &quot;artifact_url&quot;: &quot;https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/values.tar.gz&quot;,
+    &quot;k8s_manifest_kinds&quot;: [
+      &quot;ConfigMap&quot;,
+      &quot;Deployment&quot;,
+      &quot;Service&quot;,
+      &quot;Route&quot;,
+      &quot;HorizontalPodAutoscaler&quot;
+    ],
+    &quot;artifact_sha256&quot;: &quot;ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890&quot;,
+    &quot;strategy_deploy_k8s_cluster&quot;: &quot;demo&quot;,
+    &quot;strategy_deploy_k8s_flavor&quot;: &quot;openshift&quot;,
+    &quot;strategy_deploy_k8s_api_url&quot;: &quot;https://api.example.com:6443&quot;,
+    &quot;strategy_deploy_k8s_auth&quot;: &quot;token&quot;,
+    &quot;strategy_deploy_k8s_work_dir&quot;: &quot;/tmp&quot;,
+    &quot;strategy_deploy_k8s_secrets_backend&quot;: &quot;cyberark&quot;,
+    &quot;strategy_deploy_k8s_secrets_fallback&quot;: [],
+    &quot;strategy_deploy_k8s_secrets_backend_options&quot;: {
+      &quot;cyberark&quot;: {
+        &quot;pvwa_url&quot;: &quot;https://pvwa.example.com&quot;,
+        &quot;username_env&quot;: &quot;CYBERARK_PVWA_USERNAME&quot;,
+        &quot;password_env&quot;: &quot;CYBERARK_PVWA_AUTH&quot;,
+        &quot;auth_type&quot;: &quot;cyberark&quot;,
+        &quot;concurrent_session&quot;: false,
+        &quot;ccp_url&quot;: &quot;https://cyberark.example.com&quot;,
+        &quot;app_id&quot;: &quot;{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}&quot;,
+        &quot;validate_certs&quot;: true,
+        &quot;timeout&quot;: 30
+      }
+    },
+    &quot;strategy_deploy_k8s_secrets_map&quot;: {
+      &quot;ocp_token&quot;: {
+        &quot;path&quot;: &quot;Safe=OCP-DEV;Object=sa-deploy-app-demo&quot;
+      }
+    },
+    &quot;strategy_deploy_k8s_secrets&quot;: [
+      &quot;ocp_token&quot;
+    ],
+    &quot;strategy_deploy_k8s_render_manifests&quot;: true,
+    &quot;strategy_deploy_k8s_lock_dir&quot;: &quot;/tmp&quot;,
+    &quot;strategy_deploy_k8s_lock_host&quot;: &quot;localhost&quot;,
+    &quot;strategy_deploy_k8s_lock_stale_seconds&quot;: 3600,
+    &quot;strategy_deploy_k8s_environment&quot;: &quot;dev&quot;,
+    &quot;strategy_deploy_k8s_facts_dir&quot;: &quot;/tmp/facts&quot;,
+    &quot;strategy_deploy_k8s_record_dir&quot;: &quot;/tmp/records&quot;,
+    &quot;strategy_deploy_k8s_wait_timeout&quot;: 600,
+    &quot;strategy_deploy_k8s_restart_targets&quot;: [],
+    &quot;strategy_deploy_k8s_token_check&quot;: true,
+    &quot;strategy_deploy_k8s_token_min_days&quot;: 15,
+    &quot;strategy_deploy_k8s_token_duration&quot;: 2592000,
+    &quot;strategy_deploy_k8s_token_serviceaccount&quot;: {
+      &quot;namespace&quot;: &quot;demo&quot;,
+      &quot;name&quot;: &quot;despliegue&quot;
+    },
+    &quot;k8s_restart_after_config&quot;: false,
+    &quot;strategy_deploy_k8s_secrets_warn_before_days&quot;: 7
+  }
+}
+</code></pre>
 <p>Salida esperada resumida:</p>
 <pre><code class="language-text">1 preflight: parámetros y conectividad válidos
 2 secrets_ops.read: ocp_token disponible
@@ -1508,11 +2305,120 @@ POST /api/controller/v2/job_templates/&lt;id&gt;/launch/
 <p>Sustituye el checksum de ejemplo por el SHA-256 real del paquete. Ejecuta una de estas llamadas:</p>
 <pre><code class="language-text">ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --eei &lt;imagen-ee&gt; --extra-vars @vars/deploy-k8s/dev.yml --extra-vars @deploy-vars.json -m stdout
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml -e @deploy-vars.json
-awx job_templates launch &lt;id&gt; --extra_vars @deploy-vars.json
+</code></pre>
+<p>En AAP, crea <code>aap-vars.yml</code> con el conjunto completo:</p>
+<pre><code class="language-yaml">target: localhost
+app_name: app-demo
+namespace: demo
+artifact_url: https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz
+k8s_manifest_kinds:
+- Deployment
+artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
+strategy_deploy_k8s_cluster: demo
+strategy_deploy_k8s_flavor: openshift
+strategy_deploy_k8s_api_url: https://api.example.com:6443
+strategy_deploy_k8s_auth: token
+strategy_deploy_k8s_work_dir: /tmp
+strategy_deploy_k8s_secrets_backend: cyberark
+strategy_deploy_k8s_secrets_fallback: []
+strategy_deploy_k8s_secrets_backend_options:
+  cyberark:
+    pvwa_url: https://pvwa.example.com
+    username_env: CYBERARK_PVWA_USERNAME
+    password_env: CYBERARK_PVWA_AUTH
+    auth_type: cyberark
+    concurrent_session: false
+    ccp_url: https://cyberark.example.com
+    app_id: "{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}"
+    validate_certs: true
+    timeout: 30
+strategy_deploy_k8s_secrets_map:
+  ocp_token:
+    path: Safe=OCP-DEV;Object=sa-deploy-app-demo
+strategy_deploy_k8s_secrets:
+- ocp_token
+strategy_deploy_k8s_render_manifests: false
+strategy_deploy_k8s_lock_dir: /tmp
+strategy_deploy_k8s_lock_host: localhost
+strategy_deploy_k8s_lock_stale_seconds: 3600
+strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_facts_dir: /tmp/facts
+strategy_deploy_k8s_record_dir: /tmp/records
+strategy_deploy_k8s_wait_timeout: 600
+strategy_deploy_k8s_restart_targets: []
+strategy_deploy_k8s_token_check: true
+strategy_deploy_k8s_token_min_days: 15
+strategy_deploy_k8s_token_duration: 2592000
+strategy_deploy_k8s_token_serviceaccount:
+  namespace: demo
+  name: despliegue
+k8s_restart_after_config: false
+strategy_deploy_k8s_secrets_warn_before_days: 7
+</code></pre>
+<pre><code class="language-text">awx job_templates launch &lt;id&gt; --extra_vars @aap-vars.yml
 POST /api/controller/v2/job_templates/&lt;id&gt;/launch/
 </code></pre>
-<p>Para la API envía <code>{"extra_vars": {...}}</code>, con el objeto completo de <code>deploy-vars.json</code> en <code>extra_vars</code>.</p>
-<p>Si JFrog Artifactory exige autenticación, aplica esta variante a ambos casos: sustituye en <code>vars/deploy-k8s/dev.yml</code> la lista y el mapa por el siguiente fragmento y conserva las demás variables. El JSON no lleva credenciales. El paso 4 usa <code>file_ops.download_auth</code> y CyberArk aporta el usuario y token de acceso.</p>
+<p>Cuerpo JSON de la API:</p>
+<pre><code class="language-json">{
+  &quot;extra_vars&quot;: {
+    &quot;target&quot;: &quot;localhost&quot;,
+    &quot;app_name&quot;: &quot;app-demo&quot;,
+    &quot;namespace&quot;: &quot;demo&quot;,
+    &quot;artifact_url&quot;: &quot;https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz&quot;,
+    &quot;k8s_manifest_kinds&quot;: [
+      &quot;Deployment&quot;
+    ],
+    &quot;artifact_sha256&quot;: &quot;ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890&quot;,
+    &quot;strategy_deploy_k8s_cluster&quot;: &quot;demo&quot;,
+    &quot;strategy_deploy_k8s_flavor&quot;: &quot;openshift&quot;,
+    &quot;strategy_deploy_k8s_api_url&quot;: &quot;https://api.example.com:6443&quot;,
+    &quot;strategy_deploy_k8s_auth&quot;: &quot;token&quot;,
+    &quot;strategy_deploy_k8s_work_dir&quot;: &quot;/tmp&quot;,
+    &quot;strategy_deploy_k8s_secrets_backend&quot;: &quot;cyberark&quot;,
+    &quot;strategy_deploy_k8s_secrets_fallback&quot;: [],
+    &quot;strategy_deploy_k8s_secrets_backend_options&quot;: {
+      &quot;cyberark&quot;: {
+        &quot;pvwa_url&quot;: &quot;https://pvwa.example.com&quot;,
+        &quot;username_env&quot;: &quot;CYBERARK_PVWA_USERNAME&quot;,
+        &quot;password_env&quot;: &quot;CYBERARK_PVWA_AUTH&quot;,
+        &quot;auth_type&quot;: &quot;cyberark&quot;,
+        &quot;concurrent_session&quot;: false,
+        &quot;ccp_url&quot;: &quot;https://cyberark.example.com&quot;,
+        &quot;app_id&quot;: &quot;{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}&quot;,
+        &quot;validate_certs&quot;: true,
+        &quot;timeout&quot;: 30
+      }
+    },
+    &quot;strategy_deploy_k8s_secrets_map&quot;: {
+      &quot;ocp_token&quot;: {
+        &quot;path&quot;: &quot;Safe=OCP-DEV;Object=sa-deploy-app-demo&quot;
+      }
+    },
+    &quot;strategy_deploy_k8s_secrets&quot;: [
+      &quot;ocp_token&quot;
+    ],
+    &quot;strategy_deploy_k8s_render_manifests&quot;: false,
+    &quot;strategy_deploy_k8s_lock_dir&quot;: &quot;/tmp&quot;,
+    &quot;strategy_deploy_k8s_lock_host&quot;: &quot;localhost&quot;,
+    &quot;strategy_deploy_k8s_lock_stale_seconds&quot;: 3600,
+    &quot;strategy_deploy_k8s_environment&quot;: &quot;dev&quot;,
+    &quot;strategy_deploy_k8s_facts_dir&quot;: &quot;/tmp/facts&quot;,
+    &quot;strategy_deploy_k8s_record_dir&quot;: &quot;/tmp/records&quot;,
+    &quot;strategy_deploy_k8s_wait_timeout&quot;: 600,
+    &quot;strategy_deploy_k8s_restart_targets&quot;: [],
+    &quot;strategy_deploy_k8s_token_check&quot;: true,
+    &quot;strategy_deploy_k8s_token_min_days&quot;: 15,
+    &quot;strategy_deploy_k8s_token_duration&quot;: 2592000,
+    &quot;strategy_deploy_k8s_token_serviceaccount&quot;: {
+      &quot;namespace&quot;: &quot;demo&quot;,
+      &quot;name&quot;: &quot;despliegue&quot;
+    },
+    &quot;k8s_restart_after_config&quot;: false,
+    &quot;strategy_deploy_k8s_secrets_warn_before_days&quot;: 7
+  }
+}
+</code></pre>
+<p>Si JFrog Artifactory exige autenticación, aplica esta variante a ambos casos: sustituye la lista y el mapa por el siguiente fragmento, en <code>vars/deploy-k8s/dev.yml</code> para ansible-navigator o ansible-playbook y en <code>aap-vars.yml</code> o en el cuerpo JSON para AAP, y conserva las demás variables. El JSON no lleva credenciales. El paso 4 usa <code>file_ops.download_auth</code> y CyberArk aporta el usuario y token de acceso.</p>
 <pre><code class="language-yaml">strategy_deploy_k8s_secrets: [ocp_token, jfrog_repo]
 strategy_deploy_k8s_secrets_map:
   ocp_token:
