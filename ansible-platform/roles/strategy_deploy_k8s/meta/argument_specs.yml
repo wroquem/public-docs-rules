@@ -52,10 +52,6 @@ argument_specs:
         type: path
         description: 'Directorio temporal del despliegue. Patrón: ^/.'
         required: true
-      artifact_workspace_min_mb:
-        type: int
-        description: Espacio libre mínimo en MiB en el nodo de ejecución del playbook para descargar y extraer el artefacto.
-        required: true
       strategy_deploy_k8s_secrets_backend:
         type: str
         description: Gestor principal de secretos.
@@ -63,7 +59,7 @@ argument_specs:
       strategy_deploy_k8s_secrets_fallback:
         type: list
         description: Gestores de respaldo en orden de consulta.
-        required: true
+        required: false
         elements: str
       strategy_deploy_k8s_secrets_backend_options:
         type: dict
@@ -78,6 +74,10 @@ argument_specs:
         description: Nombres de secretos que se deben resolver.
         required: true
         elements: str
+      strategy_deploy_k8s_render_manifests:
+        type: bool
+        description: Renderizar el chart incluido antes de clasificar.
+        required: true
       strategy_deploy_k8s_lock_dir:
         type: path
         description: 'Directorio del lock. Patrón: ^/.'

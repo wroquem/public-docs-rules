@@ -219,3 +219,5 @@ El backend `cyberark` es un adaptador genérico sin integrar: falla con un mensa
 
 Infisical se prueba si el control node recibe `INFISICAL_LAB_*` (lab.sh las pasa desde
 `LAB_INFISICAL_ENV_FILE`); si no, se omite y lo dice. `LAB_REQUIRE_INFISICAL=true` lo hace obligatorio.
+
+CyberArk CCP usa la API REST Accounts, equivalente a `cyberark.pas.cyberark_credential` de `cyberark.pas` 1.0.40. Se requiere AppID y se admite mTLS opcional.

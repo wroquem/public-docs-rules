@@ -65,9 +65,6 @@
   loop_control:
     loop_var: __k8s_ops_file
     label: "{{ __k8s_ops_file | relpath(k8s_ops_directory) }}"
-  when:
-    - k8s_ops_reject_jinja is defined
-    - k8s_ops_reject_jinja | bool
 
 - name: K8s_ops | Exigir tipos declarados del catálogo
   ansible.builtin.assert:
@@ -93,8 +90,8 @@
     fail_msg: "Tipos declarados ausentes: {{ k8s_ops_kinds | difference(__k8s_ops_present_kinds) | join(', ') }}."
     quiet: true
 
-- name: K8s_ops | Avisar tipos adicionales
-  ansible.builtin.debug:
-    msg: "Declaraste {{ k8s_ops_kinds }} pero el paquete trae {{ __k8s_ops_present_kinds }}."
-  register: __k8s_ops_extra_warning
-  when: __k8s_ops_present_kinds | difference(k8s_ops_kinds) | length > 0
+- name: K8s_ops | Rechazar tipos no declarados
+  ansible.builtin.assert:
+    that: __k8s_ops_present_kinds | difference(k8s_ops_kinds) | length == 0
+    fail_msg: "Tipos no declarados: {{ __k8s_ops_present_kinds | difference(k8s_ops_kinds) | join(', ') }}."
+    quiet: true

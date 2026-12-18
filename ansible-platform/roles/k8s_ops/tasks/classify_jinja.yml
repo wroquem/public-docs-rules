@@ -4,8 +4,8 @@
     __k8s_ops_jinja_marker: "{{ __k8s_ops_file | k8s_jinja_marker_file }}"
   no_log: true
 
-- name: K8s_ops | Rechazar marcador Jinja
+- name: K8s_ops | Rechazar marcador sin resolver
   ansible.builtin.assert:
     that: __k8s_ops_jinja_marker | length == 0
-    fail_msg: "Marcador Jinja ({{ __k8s_ops_jinja_marker }}) en {{ __k8s_ops_file | relpath(k8s_ops_directory) }}."
+    fail_msg: "Marcador sin resolver ({{ __k8s_ops_jinja_marker }}) en {{ __k8s_ops_file | relpath(k8s_ops_directory) }}."
     quiet: true

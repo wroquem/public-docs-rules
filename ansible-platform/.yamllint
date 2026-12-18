@@ -21,3 +21,4 @@ ignore: |
   logs/
   .ansible/
   tests/sample-apps/
+  charts/*/templates/

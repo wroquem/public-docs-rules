@@ -1,5 +1,23 @@
 ---
 argument_specs:
+  connectivity:
+    short_description: Valida variables obligatorias y conectividad TCP.
+    author: [Equipo de plataforma]
+    options:
+      preflight_required_vars:
+        type: list
+        elements: str
+        required: true
+        description: Nombres de variables obligatorias no vacías.
+      preflight_endpoints:
+        type: list
+        elements: dict
+        required: true
+        description: Destinos TCP con host, port y label.
+      preflight_connectivity_timeout:
+        type: int
+        required: true
+        description: Tiempo máximo de espera en segundos.
   disk:
     short_description: Exige un mínimo de espacio libre en el sistema de archivos de una ruta.
     author:

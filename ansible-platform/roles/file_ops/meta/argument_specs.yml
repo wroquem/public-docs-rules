@@ -200,6 +200,49 @@ argument_specs:
         type: int
         required: false
         description: Segundos de espera de la conexión. Si se omite no se envía al módulo y rige su valor por defecto.
+  download_auth:
+    short_description: Descarga un archivo autenticado y exige su SHA-256.
+    author:
+      - Equipo de plataforma
+    options:
+      file_ops_url:
+        type: str
+        required: true
+        description: 'URL del archivo. Patrón: ^https?://.'
+      file_ops_dest:
+        type: path
+        required: true
+        description: 'Ruta de destino en el nodo. Patrón: ^/ (ruta absoluta).'
+      file_ops_checksum:
+        type: str
+        required: true
+        description: 'SHA-256 esperado en hexadecimal; con él la descarga es idempotente. Patrón: ^[0-9a-f]{64}$.'
+      file_ops_owner:
+        type: str
+        required: false
+        description: Propietario del destino. Si se omite se conserva el actual.
+      file_ops_group:
+        type: str
+        required: false
+        description: Grupo del destino. Si se omite se conserva el actual.
+      file_ops_mode:
+        type: str
+        required: false
+        description: Modo en octal entre comillas, por ejemplo '0640'. Si se omite se conserva el actual.
+      file_ops_timeout:
+        type: int
+        required: false
+        description: Segundos de espera de la conexión. Si se omite no se envía al módulo y rige su valor por defecto.
+      file_ops_url_username:
+        type: str
+        required: true
+        no_log: true
+        description: Usuario del repositorio.
+      file_ops_url_password:
+        type: str
+        required: true
+        no_log: true
+        description: Credencial del repositorio.
   lineinfile:
     short_description: Asegura una línea en un archivo (o la elimina).
     author:

@@ -30,14 +30,16 @@
       - secrets_ops_map[__secrets_ops_name] is mapping
       - secrets_ops_map[__secrets_ops_name].path is defined
       - secrets_ops_map[__secrets_ops_name].path is string
-      - secrets_ops_map[__secrets_ops_name].path is match('^[A-Za-z0-9][A-Za-z0-9/_.-]*#[A-Za-z0-9_.-]+$')
+      - >-
+        (secrets_ops_map[__secrets_ops_name].path | ccp_query_valid) or
+        secrets_ops_map[__secrets_ops_name].path is match('^[A-Za-z0-9][A-Za-z0-9/_.-]*#[A-Za-z0-9_.-]+$')
       - >-
         secrets_ops_map[__secrets_ops_name].backends is not defined
         or (secrets_ops_map[__secrets_ops_name].backends is mapping
             and secrets_ops_map[__secrets_ops_name].backends | dict2items | map(attribute='key')
                 | reject('in', ['ansible_vault', 'infisical', 'openbao', 'cyberark']) | list | length == 0
             and secrets_ops_map[__secrets_ops_name].backends | dict2items | map(attribute='value')
-                | reject('match', '^[A-Za-z0-9][A-Za-z0-9/_.-]*#[A-Za-z0-9_.-]+$') | list | length == 0)
+                | reject('match', '^([A-Za-z0-9][A-Za-z0-9/_.-]*#[A-Za-z0-9_.-]+|Safe=[^ ;+&%]+;(Folder=[^ ;+&%]+;)?Object=[^ ;+&%]+)$') | list | length == 0)
     fail_msg: >-
       secrets_ops_map['{{ __secrets_ops_name }}'] necesita path (ruta#clave) y, opcionalmente, backends
       (gestor -> ruta#clave) solo con gestores conocidos.

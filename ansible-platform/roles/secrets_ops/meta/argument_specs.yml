@@ -63,6 +63,10 @@ argument_specs:
           (^https?://), environment (slug del ambiente), project_id_env, client_id_env y client_secret_env
           (nombres de las variables de entorno del control node con el ID del proyecto y la Machine Identity de
           Universal Auth), validate_certs y timeout.
+      secrets_ops_warn_before_days:
+        type: int
+        required: false
+        description: Días de anticipación para avisar vencimientos.
   write:
     short_description: Escribe secretos por nombre estándar en un gestor sin mostrar valores.
     author:

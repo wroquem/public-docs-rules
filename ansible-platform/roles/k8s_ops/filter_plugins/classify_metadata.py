@@ -1,4 +1,6 @@
 """Extrae referencias de manifiestos sin conservar sus contenidos."""
+import re
+
 import yaml
 
 
@@ -24,7 +26,14 @@ def jinja_marker(text):
     markers = [("{{", "apertura de expresión"),
                ("{%", "apertura de bloque"),
                ("{#", "apertura de comentario")]
-    return next((label for marker, label in markers if marker in text), "")
+    found = next((label for marker, label in markers if marker in text), "")
+    if found:
+        return found
+    if re.search(r"\$\{[^}]+\}", text):
+        return "variable sin resolver"
+    if re.search(r"<[^<>\s]+>", text):
+        return "placeholder sin resolver"
+    return ""
 
 
 def jinja_marker_file(path):
