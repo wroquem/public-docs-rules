@@ -32,6 +32,8 @@ strategy_deploy_k8s_lock_dir: /tmp
 strategy_deploy_k8s_lock_host: localhost
 strategy_deploy_k8s_lock_stale_seconds: 3600
 strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_stack: deploy-k8s
+strategy_deploy_k8s_strategy: rolling
 strategy_deploy_k8s_facts_dir: /tmp/facts
 strategy_deploy_k8s_record_dir: /tmp/records
 strategy_deploy_k8s_wait_timeout: 600

@@ -125,10 +125,10 @@ flowchart TD
   N1["<b>Fuente B — Variables del entorno</b><br/><b>Se pasa con -e</b><br/><b>localhost implícito</b><br/><code>ansible_connection: local</code><br/><b>vars/deploy-k8s/dev.yml</b><br/><code>strategy_deploy_k8s_cluster: &quot;demo&quot;</code><br/><code>strategy_deploy_k8s_api_url: &quot;https://api.example.com:6443&quot;</code><br/><code>strategy_deploy_k8s_environment: &quot;dev&quot;</code><br/><code>strategy_deploy_k8s_secrets:</code><br/><code>&nbsp;&nbsp;- ocp_token</code><br/><b>Agrega jfrog_repo solo si el repositorio exige autenticación</b><br/><code>&nbsp;&nbsp;- jfrog_repo (opc.)</code><br/><code>strategy_deploy_k8s_secrets_map:</code><br/><code>&nbsp;&nbsp;ocp_token.path: &quot;Safe=OCP-DEV;Object=sa-deploy-app-demo&quot;</code><br/><code>&nbsp;&nbsp;jfrog_repo.path: &quot;Safe=ARTIFACTS;Object=jfrog-ro-app-demo&quot; (opc.)</code><br/><code>strategy_deploy_k8s_secrets_backend_options:</code><br/><code>&nbsp;&nbsp;cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</code><br/><b>vars/deploy-k8s/dev.yml</b><br/><code>strategy_deploy_k8s_flavor: &quot;openshift&quot;</code><br/><code>strategy_deploy_k8s_auth: &quot;token&quot;</code><br/><code>strategy_deploy_k8s_ca_path: opcional, no definido en dev.yml</code><br/><code>cyberark.validate_certs: true</code>"]
   N2["<b>Fuente C — Credenciales AAP y Execution Environment</b><br/><b>Montadas en el contenedor; nunca en Git ni en el JSON</b><br/><b>CYBERARK_APP_ID (credencial AAP)</b><br/><b>Certificado y clave de cliente mTLS CyberArk si el CCP los exige</b><br/><b>CA corporativa (imagen del EE)</b><br/><code>SSL_CERT_FILE: &quot;/etc/pki/ca-trust/corporate-ca.pem&quot;</code><br/><b>Proxy, si se utiliza</b><br/><code>https_proxy: &quot;http://proxy.example.com:8080&quot;</code><br/><code>no_proxy: &quot;localhost&quot;</code><br/><b>Helm v3 (imagen del EE, para renderizar)</b>"]
   N3["<b>playbooks/deploy-k8s.yml</b><br/><code>playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml -e @deploy-vars.json</code><br/><b>Sin vars: locales; elige el host con target y pasa todo a la estrategia.</b><br/><code>hosts: &quot;{{ target }}&quot;</code>"]
-  N4["<b>strategy_deploy_k8s — variables externas ensambladas</b><br/><b>Variables del Job Template y archivo del entorno</b><br/><code>strategy_deploy_k8s_secrets_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_names: [ocp_token]</code><br/><code>secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</code><br/><code>secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</code><br/><code>secrets_ops_fact: &quot;deploy_secrets&quot;</code><br/><code>secrets_ops_warn_before_days: 7</code><br/><code>file_ops_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>file_ops_checksum: &quot;e5f6...cdef&quot;</code><br/><code>file_ops_dest: &quot;/tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz&quot;</code><br/><code>file_ops_paths: &quot;extraido/&quot;</code><br/><code>file_ops_patterns: &quot;*.yaml&quot;</code><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_reject_jinja: true</code><br/><code>k8s_ops_wait_timeout: 600</code><br/><code>deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</code><br/><code>deploy_record_stack: &quot;openshift&quot;</code><br/><code>deploy_record_facts_dir: &quot;/tmp/facts&quot;</code><br/><code>deploy_record_log_dir: &quot;/tmp/records&quot;</code>"]
+  N4["<b>strategy_deploy_k8s — variables externas ensambladas</b><br/><b>Variables del Job Template y archivo del entorno</b><br/><code>strategy_deploy_k8s_secrets_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_names: [ocp_token]</code><br/><code>secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</code><br/><code>secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</code><br/><code>secrets_ops_fact: &quot;deploy_secrets&quot;</code><br/><code>secrets_ops_warn_before_days: 7</code><br/><code>file_ops_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>file_ops_checksum: &quot;e5f6...cdef&quot;</code><br/><code>file_ops_dest: &quot;/tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz&quot;</code><br/><code>file_ops_paths: &quot;extraido/&quot;</code><br/><code>file_ops_patterns: &quot;*.yaml&quot;</code><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_reject_jinja: true</code><br/><code>k8s_ops_wait_timeout: 600</code><br/><code>deploy_record_strategy: &quot;rolling&quot;</code><br/><code>deploy_record_stack: &quot;deploy-k8s&quot;</code><br/><code>deploy_record_facts_dir: &quot;/tmp/facts&quot;</code><br/><code>deploy_record_log_dir: &quot;/tmp/records&quot;</code>"]
   N5["<b>1. Preflight (tarea de la estrategia)</b><br/><b>Entradas</b><br/><code>target: &quot;localhost&quot;</code><br/><code>app_name: &quot;app-demo&quot;</code><br/><code>namespace: &quot;demo&quot;</code><br/><code>artifact_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>artifact_sha256: &quot;e5f6...cdef&quot;</code><br/><code>k8s_manifest_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><code>strategy_deploy_k8s_api_url: &quot;https://api.example.com:6443&quot;</code><br/><code>secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com:443&quot;</code><br/><b>Salida</b><br/><b>Continúa o falla indicando el parámetro o host:puerto.</b>"]
   N6["<b>2. secrets_ops.read</b><br/><b>Entradas</b><br/><code>secrets_ops_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_names: &quot;strategy_deploy_k8s_secrets&quot;</code><br/><code>secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</code><br/><code>secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</code><br/><code>secrets_ops_fact: &quot;deploy_secrets&quot;</code><br/><code>secrets_ops_warn_before_days: 7</code><br/><b>Opciones CyberArk</b><br/><code>secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</code><br/><code>secrets_ops_backend_options.cyberark.app_id: &quot;CYBERARK_APP_ID&quot;</code><br/><code>secrets_ops_backend_options.cyberark.validate_certs: true</code><br/><code>secrets_ops_backend_options.cyberark.timeout: 30</code><br/><code>secrets_ops_backend_options.cyberark.client_cert: &quot;/run/secrets/client.crt&quot; (opc.)</code><br/><code>secrets_ops_backend_options.cyberark.client_key: &quot;/run/secrets/client.key&quot; (opc.)</code><br/><code>secrets_ops_backend_options.cyberark.reason: &quot;despliegue&quot; (opc.)</code><br/><b>Salida</b><br/><code>deploy_secrets.ocp_token: &quot;&lt;token&gt;&quot;</code><br/><b>Opcional si el repositorio exige autenticación</b><br/><code>deploy_secrets.jfrog_repo.username: &quot;&lt;usuario&gt;&quot;</code><br/><code>deploy_secrets.jfrog_repo.access_token: &quot;&lt;token de acceso&gt;&quot;</code><br/><b>ERR_SECRET_MISSING</b><br/><b>ERR_SECRET_EXPIRED</b><br/><b>WARN_SECRET_EXPIRING</b><br/><b>expiry_unknown</b>"]
-  N7["<b>3 y 15. deploy_record.start / finish</b><br/><b>Entradas</b><br/><code>deploy_record_app: &quot;app-demo&quot;</code><br/><code>deploy_record_version: &quot;1.4.2&quot;</code><br/><code>deploy_record_artifact_checksum: &quot;e5f6...cdef&quot;</code><br/><code>deploy_record_environment: &quot;dev&quot;</code><br/><code>deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</code><br/><code>deploy_record_stack: &quot;openshift&quot;</code><br/><code>deploy_record_facts_dir: &quot;/tmp/facts&quot;</code><br/><code>deploy_record_log_dir: &quot;/tmp/records&quot;</code><br/><code>deploy_record_ship_url: &quot;https://logs.example.com&quot; (opc.)</code><br/><code>deploy_record_log_max_bytes: 10485760</code><br/><code>deploy_record_log_keep: 5</code><br/><code>deploy_record_result: &quot;ok&quot;</code><br/><b>Salida</b><br/><b>Registro de inicio y resultado; incluye el aviso de vencimiento.</b>"]
+  N7["<b>3 y 15. deploy_record.start / finish</b><br/><b>Entradas</b><br/><code>deploy_record_app: &quot;app-demo&quot;</code><br/><code>deploy_record_version: &quot;1.4.2&quot;</code><br/><code>deploy_record_artifact_checksum: &quot;e5f6...cdef&quot;</code><br/><code>deploy_record_environment: &quot;dev&quot;</code><br/><code>deploy_record_strategy: &quot;rolling&quot;</code><br/><code>deploy_record_stack: &quot;deploy-k8s&quot;</code><br/><code>deploy_record_facts_dir: &quot;/tmp/facts&quot;</code><br/><code>deploy_record_log_dir: &quot;/tmp/records&quot;</code><br/><code>deploy_record_ship_url: &quot;https://logs.example.com&quot; (opc.)</code><br/><code>deploy_record_log_max_bytes: 10485760</code><br/><code>deploy_record_log_keep: 5</code><br/><code>deploy_record_result: &quot;ok&quot;</code><br/><b>Salida</b><br/><b>Registro de inicio y resultado; incluye el aviso de vencimiento.</b>"]
   N8["<b>4. file_ops.download / file_ops.download_auth según jfrog_repo / 5. archive_ops.extract / 15. file_ops.delete</b><br/><b>Entradas</b><br/><code>file_ops_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>file_ops_checksum: &quot;e5f6...cdef&quot;</code><br/><code>file_ops_dest: &quot;/tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz&quot;</code><br/><b>download_auth (opc.): credenciales desde deploy_secrets.jfrog_repo</b><br/><code>file_ops_url_username: &quot;deploy_secrets.jfrog_repo.username&quot; (opc.)</code><br/><code>file_ops_url_password: &quot;deploy_secrets.jfrog_repo.access_token&quot; (opc.)</code><br/><b>Salida</b><br/><b>extraido/ (paso 5); limpieza en el paso 15.</b>"]
   N9["<b>6. k8s_ops.render_manifests (opc.)</b><br/><b>Entradas</b><br/><code>strategy_deploy_k8s_render_manifests: false</code><br/><code>k8s_ops_chart_ref: &quot;charts/k8s-app/&quot;</code><br/><code>k8s_ops_values_files:</code><br/><code>&nbsp;&nbsp;- &quot;values-dev.yaml&quot;</code><br/><code>k8s_ops_release_values: {}</code><br/><code>k8s_ops_release_name: &quot;app-demo&quot;</code><br/><code>k8s_ops_release_namespace: &quot;demo&quot;</code><br/><code>k8s_ops_render_dir: &quot;renderizado/&quot;</code><br/><b>Salida</b><br/><code>k8s_ops_render_checksums: &quot;checksums de renderizado/&quot;</code>"]
   N10["<b>7. k8s_ops.classify / file_ops.find</b><br/><b>Entradas</b><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><code>k8s_ops_namespace: &quot;demo&quot;</code><br/><code>k8s_ops_reject_jinja: true</code><br/><code>file_ops_paths: &quot;extraido/&quot;</code><br/><code>file_ops_patterns: &quot;*.yaml&quot;</code><br/><b>Salida</b><br/><code>k8s_ops_classified: &quot;manifiestos clasificados&quot;</code>"]
@@ -195,7 +195,7 @@ Los nombres atómicos salen de `argument_specs.yml` del laboratorio v2.13.0. Son
 | `deploy_record_app` Desde app_name | `app_name: app-demo` | `app_name: app-demo` | `extra_vars.json app_name: app-demo` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: app-demo → deploy_record_app: app-demo` | `deploy_record.start / .finish deploy_record_app: app-demo pasos 3 y 15` |
 | `deploy_record_version` Versión del paquete (URL) | `No es un campo del JSON. Se deduce de la versión del paquete (1.4.2 en artifact_url).` | `—` | `—` | `El playbook no la declara.` | `deploy_record_version: 1.4.2` | `deploy_record.start / .finish deploy_record_version: 1.4.2 pasos 3 y 15` |
 | `deploy_record_artifact_checksum` Desde artifact_sha256 | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `extra_vars.json artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `Sin vars: en el playbook. El rol lee artifact_sha256 por su nombre.` | `deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `deploy_record.start / .finish deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890 pasos 3 y 15` |
-| `deploy_record_strategy / stack / environment` Variables del entorno | `—` | `—` | `—` | `—` | `deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev` | `deploy_record.start / .finish deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev pasos 3 y 15` |
+| `deploy_record_strategy / stack / environment` Variables del entorno | `—` | `—` | `vars/deploy-k8s/dev.yml: strategy_deploy_k8s_strategy / stack / environment` | `extra_vars` | `deploy_record_strategy: rolling deploy_record_stack: deploy-k8s deploy_record_environment: dev` | `deploy_record.start / .finish deploy_record_strategy: rolling deploy_record_stack: deploy-k8s deploy_record_environment: dev pasos 3 y 15` |
 | `deploy_record_facts_dir / log_dir` Variables del entorno | `—` | `—` | `—` | `—` | `deploy_record_facts_dir: /tmp/facts deploy_record_log_dir: /tmp/records` | `deploy_record.start / .finish deploy_record_facts_dir: /tmp/facts deploy_record_log_dir: /tmp/records pasos 3 y 15` |
 | `deploy_record_result` Lo define el block / rescue | `—` | `—` | `—` | `—` | `ok si el block terminó bien; failed si entró al rescue.` | `deploy_record.finish deploy_record_result: ok (o failed) paso 15` |
 | `strategy_deploy_k8s_render_manifests` | Booleano obligatorio en variables del entorno | vars/deploy-k8s/<env>.yml | Disponible en EE | Pasa a estrategia | Evalúa el flag | Paso 6: true ejecuta k8s_ops.render_manifests; false lo omite |
@@ -330,6 +330,8 @@ strategy_deploy_k8s_lock_dir: /tmp
 strategy_deploy_k8s_lock_host: localhost
 strategy_deploy_k8s_lock_stale_seconds: 3600
 strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_stack: deploy-k8s
+strategy_deploy_k8s_strategy: rolling
 strategy_deploy_k8s_facts_dir: /tmp/facts
 strategy_deploy_k8s_record_dir: /tmp/records
 strategy_deploy_k8s_wait_timeout: 600
@@ -1238,6 +1240,8 @@ strategy_deploy_k8s_lock_dir: /tmp
 strategy_deploy_k8s_lock_host: localhost
 strategy_deploy_k8s_lock_stale_seconds: 3600
 strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_stack: deploy-k8s
+strategy_deploy_k8s_strategy: rolling
 strategy_deploy_k8s_facts_dir: /tmp/facts
 strategy_deploy_k8s_record_dir: /tmp/records
 strategy_deploy_k8s_wait_timeout: 600
@@ -1303,6 +1307,8 @@ Cuerpo JSON de la API:
     "strategy_deploy_k8s_lock_host": "localhost",
     "strategy_deploy_k8s_lock_stale_seconds": 3600,
     "strategy_deploy_k8s_environment": "dev",
+    "strategy_deploy_k8s_stack": "deploy-k8s",
+    "strategy_deploy_k8s_strategy": "rolling",
     "strategy_deploy_k8s_facts_dir": "/tmp/facts",
     "strategy_deploy_k8s_record_dir": "/tmp/records",
     "strategy_deploy_k8s_wait_timeout": 600,
@@ -1542,6 +1548,8 @@ strategy_deploy_k8s_lock_dir: /tmp
 strategy_deploy_k8s_lock_host: localhost
 strategy_deploy_k8s_lock_stale_seconds: 3600
 strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_stack: deploy-k8s
+strategy_deploy_k8s_strategy: rolling
 strategy_deploy_k8s_facts_dir: /tmp/facts
 strategy_deploy_k8s_record_dir: /tmp/records
 strategy_deploy_k8s_wait_timeout: 600
@@ -1609,6 +1617,8 @@ Cuerpo JSON de la API:
     "strategy_deploy_k8s_lock_host": "localhost",
     "strategy_deploy_k8s_lock_stale_seconds": 3600,
     "strategy_deploy_k8s_environment": "dev",
+    "strategy_deploy_k8s_stack": "deploy-k8s",
+    "strategy_deploy_k8s_strategy": "rolling",
     "strategy_deploy_k8s_facts_dir": "/tmp/facts",
     "strategy_deploy_k8s_record_dir": "/tmp/records",
     "strategy_deploy_k8s_wait_timeout": 600,
@@ -1893,6 +1903,8 @@ strategy_deploy_k8s_lock_dir: /tmp
 strategy_deploy_k8s_lock_host: localhost
 strategy_deploy_k8s_lock_stale_seconds: 3600
 strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_stack: deploy-k8s
+strategy_deploy_k8s_strategy: rolling
 strategy_deploy_k8s_facts_dir: /tmp/facts
 strategy_deploy_k8s_record_dir: /tmp/records
 strategy_deploy_k8s_wait_timeout: 600
@@ -1962,6 +1974,8 @@ Cuerpo JSON de la API:
     "strategy_deploy_k8s_lock_host": "localhost",
     "strategy_deploy_k8s_lock_stale_seconds": 3600,
     "strategy_deploy_k8s_environment": "dev",
+    "strategy_deploy_k8s_stack": "deploy-k8s",
+    "strategy_deploy_k8s_strategy": "rolling",
     "strategy_deploy_k8s_facts_dir": "/tmp/facts",
     "strategy_deploy_k8s_record_dir": "/tmp/records",
     "strategy_deploy_k8s_wait_timeout": 600,
@@ -2065,6 +2079,8 @@ strategy_deploy_k8s_lock_dir: /tmp
 strategy_deploy_k8s_lock_host: localhost
 strategy_deploy_k8s_lock_stale_seconds: 3600
 strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_stack: deploy-k8s
+strategy_deploy_k8s_strategy: rolling
 strategy_deploy_k8s_facts_dir: /tmp/facts
 strategy_deploy_k8s_record_dir: /tmp/records
 strategy_deploy_k8s_wait_timeout: 600
@@ -2130,6 +2146,8 @@ Cuerpo JSON de la API:
     "strategy_deploy_k8s_lock_host": "localhost",
     "strategy_deploy_k8s_lock_stale_seconds": 3600,
     "strategy_deploy_k8s_environment": "dev",
+    "strategy_deploy_k8s_stack": "deploy-k8s",
+    "strategy_deploy_k8s_strategy": "rolling",
     "strategy_deploy_k8s_facts_dir": "/tmp/facts",
     "strategy_deploy_k8s_record_dir": "/tmp/records",
     "strategy_deploy_k8s_wait_timeout": 600,

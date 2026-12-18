@@ -98,6 +98,14 @@ argument_specs:
         type: str
         description: Nombre del entorno para el registro.
         required: true
+      strategy_deploy_k8s_stack:
+        type: str
+        description: Nombre del stack para el registro del despliegue.
+        required: true
+      strategy_deploy_k8s_strategy:
+        type: str
+        description: Nombre de la estrategia para el registro.
+        required: true
       strategy_deploy_k8s_facts_dir:
         type: path
         description: Directorio del fact local de despliegue.
