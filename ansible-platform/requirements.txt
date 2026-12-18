@@ -1,0 +1,16 @@
+# Dependencias Python del control node, instaladas en el venv /opt/ansible-venv (Python 3.12).
+# Versiones exactas: la misma combinación en el lab, en CI y en el control node real.
+ansible-core==2.18.20
+ansible-lint==26.11.0
+yamllint==1.38.0
+jsonschema==4.26.0
+openpyxl==3.1.5
+pytest==9.2.0
+Jinja2==3.1.6
+PyYAML==6.0.3
+# Callback community.general.opentelemetry: exporta cada corrida como traza OTLP por HTTP.
+opentelemetry-api==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2
+# El callback importa también el exportador gRPC aunque se use HTTP.
+opentelemetry-exporter-otlp-proto-grpc==1.45.2

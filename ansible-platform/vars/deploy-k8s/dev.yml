@@ -1,0 +1,32 @@
+---
+target: localhost
+app_name: app-demo
+namespace: demo  # noqa: var-naming[no-reserved] -- contrato del Job Template
+artifact_url: https://artifacts.example.com/app-demo.tar.gz
+k8s_manifest_kinds: [Deployment]
+artifact_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+strategy_deploy_k8s_cluster: demo
+strategy_deploy_k8s_flavor: openshift
+strategy_deploy_k8s_api_url: https://api.example.com:6443
+strategy_deploy_k8s_auth: token
+strategy_deploy_k8s_work_dir: /tmp
+artifact_workspace_min_mb: 100
+strategy_deploy_k8s_secrets_backend: ansible_vault
+strategy_deploy_k8s_secrets_fallback: []
+strategy_deploy_k8s_secrets_backend_options: {}
+strategy_deploy_k8s_secrets_map: {}
+strategy_deploy_k8s_secrets: []
+strategy_deploy_k8s_lock_dir: /tmp
+strategy_deploy_k8s_lock_host: localhost
+strategy_deploy_k8s_lock_stale_seconds: 3600
+strategy_deploy_k8s_environment: dev
+strategy_deploy_k8s_facts_dir: /tmp/facts
+strategy_deploy_k8s_record_dir: /tmp/records
+strategy_deploy_k8s_wait_timeout: 600
+strategy_deploy_k8s_restart_targets: []
+strategy_deploy_k8s_token_check: true
+strategy_deploy_k8s_token_min_days: 15
+strategy_deploy_k8s_token_duration: 2592000
+strategy_deploy_k8s_token_serviceaccount:
+  namespace: demo
+  name: despliegue

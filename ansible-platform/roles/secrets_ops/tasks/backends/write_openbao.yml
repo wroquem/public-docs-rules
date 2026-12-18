@@ -1,0 +1,31 @@
+---
+- name: Secrets_ops | Exigir las opciones del backend openbao
+  ansible.builtin.assert:
+    that:
+      - secrets_ops_backend_options.openbao is mapping
+      - secrets_ops_backend_options.openbao.url is defined
+      - secrets_ops_backend_options.openbao.url is match('^https?://')
+      - secrets_ops_backend_options.openbao.token_file is defined
+      - secrets_ops_backend_options.openbao.token_file is match('^/')
+      - secrets_ops_backend_options.openbao.mount is defined
+      - secrets_ops_backend_options.openbao.mount is match('^[A-Za-z0-9_-]+$')
+      - secrets_ops_backend_options.openbao.validate_certs is defined
+      - secrets_ops_backend_options.openbao.validate_certs is boolean
+      - secrets_ops_backend_options.openbao.timeout is defined
+      - secrets_ops_backend_options.openbao.timeout is integer
+    fail_msg: >-
+      El backend openbao necesita en secrets_ops_backend_options.openbao: url (^https?://), token_file
+      (ruta absoluta), mount (^[A-Za-z0-9_-]+$), validate_certs (booleano) y timeout (segundos).
+    quiet: true
+
+- name: Secrets_ops | Escribir cada secreto en OpenBao
+  ansible.builtin.include_tasks: write_openbao_item.yml
+  loop: "{{ __secrets_ops_requests | dict2items }}"
+  loop_control:
+    loop_var: __secrets_ops_item
+  no_log: true
+
+- name: Secrets_ops | Registrar el estado de OpenBao
+  ansible.builtin.set_fact:
+    __secrets_ops_write_status: escrito
+  no_log: true

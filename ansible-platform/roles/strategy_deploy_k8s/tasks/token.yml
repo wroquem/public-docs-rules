@@ -1,0 +1,147 @@
+---
+- name: Strategy_deploy_k8s | Comprobar y renovar el token
+  run_once: true
+  block:
+    - name: Strategy_deploy_k8s | Indicar comprobación del token
+      ansible.builtin.set_fact:
+        __strategy_deploy_k8s_token_step: comprobación del token actual
+    - name: Strategy_deploy_k8s | Consultar estado del token
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: token_check
+        apply:
+          no_log: true
+      vars:
+        k8s_ops_api_url: "{{ strategy_deploy_k8s_api_url }}"
+        k8s_ops_token_min_days: "{{ strategy_deploy_k8s_token_min_days }}"
+      no_log: true
+    - name: Strategy_deploy_k8s | Guardar estado del token
+      ansible.builtin.set_fact:
+        __strategy_deploy_k8s_token_status: "{{ k8s_ops_result.estado }}"
+        __strategy_deploy_k8s_token_exp_known: "{{ k8s_ops_result.exp_conocida }}"
+        __strategy_deploy_k8s_old_exp: "{{ k8s_ops_result.exp }}"
+      no_log: true
+    - name: Strategy_deploy_k8s | Avisar de vencimiento desconocido
+      ansible.builtin.debug:
+        msg: El token funciona pero no tiene vencimiento legible; no se puede renovar automáticamente.
+      when: not __strategy_deploy_k8s_token_exp_known | bool and __strategy_deploy_k8s_token_status == 'ok'
+    - name: Strategy_deploy_k8s | Indicar token no renovable
+      ansible.builtin.set_fact:
+        __strategy_deploy_k8s_token_step: comprobación del token actual, vencido o inoperativo y no renovable
+      when: __strategy_deploy_k8s_token_status in ['vencido', 'inoperativo']
+    - name: Strategy_deploy_k8s | Exigir token operativo y vigente
+      ansible.builtin.assert:
+        that: __strategy_deploy_k8s_token_status not in ['vencido', 'inoperativo']
+        fail_msg: >-
+          El token puede estar vencido o rechazado, la red caída o existir un error TLS.
+          Puede desactivar la comprobación con strategy_deploy_k8s_token_check.
+        quiet: true
+    - name: Strategy_deploy_k8s | Avisar de la simulación
+      ansible.builtin.debug:
+        msg: En modo check no se renueva el token.
+      when: ansible_check_mode
+    - name: Strategy_deploy_k8s | Preparar renovación
+      when: __strategy_deploy_k8s_token_status == 'por_vencer' and not ansible_check_mode
+      block:
+        - name: Strategy_deploy_k8s | Indicar requisitos de renovación
+          ansible.builtin.set_fact:
+            __strategy_deploy_k8s_token_step: requisitos de renovación, se necesita gestor de origen y ServiceAccount propio
+        - name: Strategy_deploy_k8s | Exigir origen y ServiceAccount
+          ansible.builtin.assert:
+            that:
+              - secrets_ops_sources.token is defined
+              - strategy_deploy_k8s_token_serviceaccount is defined
+              - strategy_deploy_k8s_token_serviceaccount.namespace is defined
+              - strategy_deploy_k8s_token_serviceaccount.name is defined
+              - strategy_deploy_k8s_token_serviceaccount.namespace | length > 0
+              - strategy_deploy_k8s_token_serviceaccount.name | length > 0
+            fail_msg: Se requiere un gestor de origen y el namespace y nombre del ServiceAccount para renovar.
+            quiet: true
+        - name: Strategy_deploy_k8s | Indicar solicitud de renovación
+          ansible.builtin.set_fact:
+            __strategy_deploy_k8s_token_step: solicitud TokenRequest
+        - name: Strategy_deploy_k8s | Solicitar token nuevo
+          ansible.builtin.include_role:
+            name: k8s_ops
+            tasks_from: token_renew
+            apply:
+              no_log: true
+          vars:
+            k8s_ops_api_url: "{{ strategy_deploy_k8s_api_url }}"
+            k8s_ops_namespace: "{{ strategy_deploy_k8s_token_serviceaccount.namespace }}"
+            k8s_ops_name: "{{ strategy_deploy_k8s_token_serviceaccount.name }}"
+            k8s_ops_token_duration: "{{ strategy_deploy_k8s_token_duration }}"
+          no_log: true
+        - name: Strategy_deploy_k8s | Guardar token nuevo temporalmente
+          ansible.builtin.set_fact:
+            __strategy_deploy_k8s_new_token: "{{ k8s_ops_result.token }}"
+          no_log: true
+        - name: Strategy_deploy_k8s | Indicar comprobación del token nuevo
+          ansible.builtin.set_fact:
+            __strategy_deploy_k8s_token_step: comprobación del token nuevo
+        - name: Strategy_deploy_k8s | Comprobar token nuevo
+          ansible.builtin.include_role:
+            name: k8s_ops
+            tasks_from: token_check
+            apply:
+              no_log: true
+          vars:
+            k8s_ops_api_url: "{{ strategy_deploy_k8s_api_url }}"
+            k8s_ops_token: "{{ __strategy_deploy_k8s_new_token }}"
+            k8s_ops_token_min_days: "{{ strategy_deploy_k8s_token_min_days }}"
+          no_log: true
+        - name: Strategy_deploy_k8s | Exigir token nuevo operativo y posterior
+          ansible.builtin.assert:
+            that:
+              - k8s_ops_result.estado in ['ok', 'por_vencer']
+              - k8s_ops_result.exp_conocida | bool
+              - (k8s_ops_result.exp | int) > (__strategy_deploy_k8s_old_exp | int)
+            fail_msg: El token nuevo no funciona, no tiene vencimiento legible o no vence después del anterior.
+            quiet: true
+          no_log: true
+        - name: Strategy_deploy_k8s | Avisar de duración acortada
+          ansible.builtin.debug:
+            msg: La duración del token fue acortada por el servidor y queda por debajo del umbral; se continúa.
+          when: k8s_ops_result.estado == 'por_vencer'
+        - name: Strategy_deploy_k8s | Indicar escritura del token
+          ansible.builtin.set_fact:
+            __strategy_deploy_k8s_token_step: escritura del token nuevo
+        - name: Strategy_deploy_k8s | Guardar token en el gestor de origen
+          ansible.builtin.include_role:
+            name: secrets_ops
+            tasks_from: write
+            apply:
+              no_log: true
+          vars:
+            secrets_ops_backend: "{{ secrets_ops_sources.token }}"
+            secrets_ops_backend_options: "{{ strategy_deploy_k8s_secrets_backend_options }}"
+            secrets_ops_map: "{{ strategy_deploy_k8s_secrets_map }}"
+            secrets_ops_names: [token]
+            secrets_ops_values:
+              token: "{{ __strategy_deploy_k8s_new_token }}"
+          no_log: true
+        - name: Strategy_deploy_k8s | Usar token renovado  # noqa: var-naming[no-role-prefix]
+          ansible.builtin.set_fact:
+            k8s_ops_token: "{{ __strategy_deploy_k8s_new_token }}"
+          no_log: true
+  rescue:
+    - name: Strategy_deploy_k8s | Informar fallo del paso de token
+      ansible.builtin.fail:
+        msg: >-
+          Falló la {{ __strategy_deploy_k8s_token_step }}; no se conectó para desplegar.
+          Puede tratarse de una credencial vencida o rechazada, una red caída o un error TLS.
+          Revise el origen y el ServiceAccount; puede desactivar la comprobación con strategy_deploy_k8s_token_check.
+  always:
+    - name: Strategy_deploy_k8s | Limpiar secretos temporales  # noqa: var-naming[no-role-prefix]
+      ansible.builtin.set_fact:
+        __strategy_deploy_k8s_new_token: ''
+        k8s_ops_result: {}
+        __secrets_ops_values_to_write: {}
+        __secrets_ops_infisical_login: {}
+        __k8s_ops_token_response: {}
+        __k8s_ops_token_payload: {}
+        __secrets_ops_bao_read: {}
+        __secrets_ops_bao_write: {}
+        __secrets_ops_infisical_read: {}
+        __secrets_ops_infisical_write: {}
+      no_log: true

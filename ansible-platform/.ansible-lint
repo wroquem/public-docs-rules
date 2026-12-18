@@ -1,0 +1,17 @@
+---
+# ansible-lint de la plataforma: perfil production, el más estricto.
+profile: production
+exclude_paths:
+  - logs/
+  - .ansible/
+  - tests/sample-apps/
+  - tools/
+# galaxy[no-changelog]: las versiones de la collection se describen en el README y en git, sin
+# archivo de cambios aparte.
+skip_list:
+  - galaxy[no-changelog]
+# El syntax-check de ansible-lint corre sin el archivo de valores; deploy_serial (keyword serial
+# del play, sin valor por defecto) llega en ejecución desde vars/<stack>/<entorno>.yml.
+extra_vars:
+  deploy_serial: 1
+  target: localhost

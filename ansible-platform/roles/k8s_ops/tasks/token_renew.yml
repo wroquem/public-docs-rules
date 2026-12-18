@@ -1,0 +1,90 @@
+---
+# --------------------------------------------------------------------------------------------------
+# k8s_ops | token_renew: Solicita un token mediante TokenRequest.
+#
+# Cuándo usarla: Para solicitar un token del ServiceAccount con un token operativo.
+# Cómo funciona: Envía un TokenRequest autenticado al API server; no revoca el token anterior.
+#
+# Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
+#   Obligatorias: k8s_ops_api_url, k8s_ops_token, k8s_ops_namespace, k8s_ops_name
+#   Opcionales: k8s_ops_ca_path, k8s_ops_token_duration, k8s_ops_token_timeout
+# Salida: k8s_ops_result.token, que debe comprobarse y guardarse como secreto.
+#
+# Ejemplo (tarea de una estrategia, con valores reales):
+#   - name: Pagos | Solicitar token de conexión
+#     ansible.builtin.include_role:
+#       name: k8s_ops
+#       tasks_from: token_renew
+#     vars:
+#       k8s_ops_api_url: https://api.example.com:6443
+#       k8s_ops_token: '{{ app_secrets.token }}'
+#       k8s_ops_namespace: despliegue
+#       k8s_ops_name: despliegue
+#       k8s_ops_token_duration: 2592000
+# --------------------------------------------------------------------------------------------------
+- name: K8s_ops | Aplicar default declarado de k8s_ops_token_duration
+  ansible.builtin.set_fact:
+    k8s_ops_token_duration: >-
+      {{ (lookup('ansible.builtin.file', role_path ~ '/meta/argument_specs.yml') | from_yaml)
+          .argument_specs.token_renew.options.k8s_ops_token_duration.default }}
+  when: k8s_ops_token_duration is not defined
+
+- name: K8s_ops | Aplicar default declarado de k8s_ops_token_timeout
+  ansible.builtin.set_fact:
+    k8s_ops_token_timeout: >-
+      {{ (lookup('ansible.builtin.file', role_path ~ '/meta/argument_specs.yml') | from_yaml)
+          .argument_specs.token_renew.options.k8s_ops_token_timeout.default }}
+  when: k8s_ops_token_timeout is not defined
+
+- name: K8s_ops | Validar patrones de renovación
+  ansible.builtin.import_tasks: validate.yml
+
+- name: K8s_ops | Exigir duración y espera positivas
+  ansible.builtin.assert:
+    that:
+      - (k8s_ops_token_duration | int) > 0
+      - (k8s_ops_token_timeout | int) > 0
+    fail_msg: La duración y la espera deben ser positivas.
+    quiet: true
+
+- name: K8s_ops | Ejecutar con limpieza de datos temporales
+  block:
+    - name: K8s_ops | Solicitar token al API server
+      ansible.builtin.uri:
+        url: "{{ k8s_ops_api_url | regex_replace('/+$', '') }}/api/v1/namespaces/{{ k8s_ops_namespace }}/serviceaccounts/{{ k8s_ops_name }}/token"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ k8s_ops_token }}"
+        body_format: json
+        body: >-
+          {{ {"apiVersion": "authentication.k8s.io/v1", "kind": "TokenRequest",
+              "spec": {"expirationSeconds": k8s_ops_token_duration | int}} }}
+        ca_path: "{{ k8s_ops_ca_path | default(omit) }}"
+        validate_certs: true
+        timeout: "{{ k8s_ops_token_timeout | int }}"
+        status_code: [200, 201]
+        return_content: true
+      register: __k8s_ops_token_response
+      no_log: true
+
+    - name: K8s_ops | Exigir token en la respuesta
+      ansible.builtin.assert:
+        that:
+          - __k8s_ops_token_response.json.status.token is defined
+          - __k8s_ops_token_response.json.status.token | length > 0
+        fail_msg: La respuesta de TokenRequest no contiene un token.
+        quiet: true
+      no_log: true
+      when: not ansible_check_mode
+
+    - name: K8s_ops | Publicar token solicitado
+      ansible.builtin.set_fact:
+        k8s_ops_result:
+          token: "{{ __k8s_ops_token_response.json.status.token }}"
+      no_log: true
+      when: not ansible_check_mode
+  always:
+    - name: K8s_ops | Limpiar datos temporales sensibles
+      ansible.builtin.set_fact:
+        __k8s_ops_token_response: {}
+      no_log: true

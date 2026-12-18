@@ -1,0 +1,21 @@
+---
+- name: Secrets_ops | Exigir las opciones de escritura de Ansible Vault
+  ansible.builtin.assert:
+    that:
+      - secrets_ops_backend_options.ansible_vault is mapping
+      - secrets_ops_backend_options.ansible_vault.file is defined
+      - secrets_ops_backend_options.ansible_vault.file is match('^/')
+    fail_msg: Ansible Vault necesita file con la ruta absoluta del archivo cifrado.
+    quiet: true
+
+- name: Secrets_ops | Actualizar el archivo cifrado de Ansible Vault
+  secrets_ops_vault_write:
+    file: "{{ secrets_ops_backend_options.ansible_vault.file }}"
+    requests: "{{ __secrets_ops_requests }}"
+    values: "{{ __secrets_ops_values_to_write }}"
+  no_log: true
+
+- name: Secrets_ops | Registrar el estado de Ansible Vault
+  ansible.builtin.set_fact:
+    __secrets_ops_write_status: escrito
+  no_log: true

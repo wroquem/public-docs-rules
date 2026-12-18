@@ -1,0 +1,79 @@
+---
+# --------------------------------------------------------------------------------------------------
+# secrets_ops | write: Escribe secretos por nombre estándar en un gestor sin mostrar valores.
+#
+# Cuándo usarla: Para actualizar un secreto de una aplicación en el gestor elegido.
+# Cómo funciona: Resuelve las ubicaciones por gestor y llama al adaptador de escritura, que recibe
+#   __secrets_ops_requests y __secrets_ops_values_to_write y deja __secrets_ops_write_status.
+#
+# Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
+#   Obligatorias: secrets_ops_backend, secrets_ops_backend_options, secrets_ops_map, secrets_ops_names,
+#     secrets_ops_values
+#   Opcionales: ninguna
+# Salida: secrets_ops_write_result (nombre -> booleano, sin valores).
+#
+# Ejemplo (tarea de una estrategia, con valores reales):
+#   - name: Pagos | Escribir el secreto de la aplicación
+#     ansible.builtin.include_role:
+#       name: secrets_ops
+#       tasks_from: write
+#     vars:
+#       secrets_ops_backend: ansible_vault
+#       secrets_ops_backend_options:
+#         ansible_vault:
+#           file: /srv/ansible/secretos/dev.vault.yml
+#       secrets_ops_map:
+#         db_password:
+#           path: dev/pagos-api/db#password
+#       secrets_ops_names:
+#         - db_password
+#       secrets_ops_values:
+#         db_password: '{{ app_secrets.db_password }}'
+# --------------------------------------------------------------------------------------------------
+- name: Secrets_ops | Validar la escritura
+  ansible.builtin.import_tasks: write_validate.yml
+
+- name: Secrets_ops | Inicializar solicitudes de escritura
+  ansible.builtin.set_fact:
+    __secrets_ops_requests: {}
+  no_log: true
+
+- name: Secrets_ops | Ejecutar con limpieza de datos temporales
+  block:
+    - name: Secrets_ops | Preparar solicitudes y valores de escritura
+      ansible.builtin.set_fact:
+        __secrets_ops_requests: >-
+          {{ __secrets_ops_requests | combine({item:
+               secrets_ops_map[item].backends[secrets_ops_backend]
+               if secrets_ops_map[item].backends is defined and secrets_ops_backend in secrets_ops_map[item].backends
+               else secrets_ops_map[item].path}) }}
+        __secrets_ops_values_to_write: "{{ secrets_ops_values }}"
+      loop: "{{ secrets_ops_names }}"
+      no_log: true
+
+    - name: Secrets_ops | Escribir con el gestor
+      ansible.builtin.include_tasks: "backends/write_{{ secrets_ops_backend }}.yml"
+
+    - name: Secrets_ops | Publicar el resultado de escritura
+      ansible.builtin.set_fact:
+        secrets_ops_write_result: "{{ dict(secrets_ops_names | zip([not ansible_check_mode] * (secrets_ops_names | length))) }}"
+        __secrets_ops_requests: {}
+        __secrets_ops_values_to_write: {}
+      no_log: true
+
+    - name: Secrets_ops | Informar el resultado de escritura
+      ansible.builtin.debug:
+        msg: >-
+          secrets_ops {{ secrets_ops_backend }}: {{ 'no escrito (check)' if ansible_check_mode else __secrets_ops_write_status }}
+          ({{ secrets_ops_names | join(', ') }})
+  always:
+    - name: Secrets_ops | Limpiar datos temporales sensibles
+      ansible.builtin.set_fact:
+        __secrets_ops_requests: {}
+        __secrets_ops_values_to_write: {}
+        __secrets_ops_bao_read: {}
+        __secrets_ops_bao_write: {}
+        __secrets_ops_infisical_read: {}
+        __secrets_ops_infisical_write: {}
+        __secrets_ops_infisical_login: {}
+      no_log: true
