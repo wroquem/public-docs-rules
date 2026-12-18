@@ -8,6 +8,8 @@ Del rol atómico al Job Template: cómo se arman las capas, cómo viaja cada var
 
 ## Qué es el golden path
 
+El Golden Path tiene un único playbook, `playbooks/deploy_k8s.yml`, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm.
+
 Usa este camino repetible para desplegar manifiestos: la herramienta de release o AAP lanza el playbook, que ejecuta `strategy_deploy_k8s`. La estrategia coordina el adaptador OpenShift de `k8s_ops` para conectar con la API, clasificar y aplicar objetos, verificar el rollout y recuperar ante fallos. También encadena `secrets_ops`, `file_ops`, `k8s_ops` y `deploy_record` para gestionar secretos, artefactos, operaciones y registro.
 
 <a id="capas"></a>
@@ -100,10 +102,10 @@ El paquete puede contener uno o varios manifiestos, en archivos separados o en u
 
 ```json
 {
-  "target": "ocp-dev-pagos",
-  "app_name": "ms-pagos",
-  "namespace": "pagos-dev",
-  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/ms-pagos/1.4.2/manifests.tar.gz",
+  "target": "k8s-dev",
+  "app_name": "app-demo",
+  "namespace": "demo",
+  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz",
   "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
   "k8s_manifest_kinds": ["Deployment"]
 }
@@ -112,23 +114,25 @@ El paquete puede contener uno o varios manifiestos, en archivos separados o en u
 <a id="mapeo"></a>
 ## Cómo viaja cada variable, capa por capa
 
-El ejemplo concreto es el despliegue de `ms-pagos` `1.4.2`, con `namespace: pagos-dev` y `target: ocp-dev-pagos`. En cada capa se muestra la **clave y el valor**. La variable solo cambia de nombre al llegar al rol atómico (el prefijo `file_ops_`, `k8s_ops_`, `deploy_record_` o `secrets_ops_`).
+El Golden Path tiene un único playbook, `playbooks/deploy_k8s.yml`, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm.
+
+El ejemplo concreto es el despliegue de `app-demo` `1.4.2`, con `namespace: demo` y `target: k8s-dev`. En cada capa se muestra la **clave y el valor**. La variable solo cambia de nombre al llegar al rol atómico (el prefijo `file_ops_`, `k8s_ops_`, `deploy_record_` o `secrets_ops_`).
 
 ```mermaid
 flowchart TD
-  N0["<b>Fuente A — JSON del Job Template (extra_vars)</b><br/><b>Las únicas variables que envía el release</b><br/><b>Obligatorias</b><br/><code>target: &quot;ocp-dev-pagos&quot;</code><br/><code>app_name: &quot;ms-pagos&quot;</code><br/><code>namespace: &quot;pagos-dev&quot;</code><br/><code>artifact_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>artifact_sha256: &quot;e5f6...cdef&quot;</code><br/><code>k8s_manifest_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><b>Opcionales</b><br/><code>strategy_deploy_k8s_render_manifests: false</code><br/><code>k8s_restart_after_config: false</code>"]
-  N1["<b>Fuente B — Inventario AAP</b><br/><b>Se carga automáticamente al elegir target</b><br/><b>host_vars/ocp-dev-pagos.yml</b><br/><code>ansible_connection: local</code><br/><code>strategy_deploy_k8s_cluster: &quot;ocp-dev&quot;</code><br/><code>strategy_deploy_k8s_api_url: &quot;https://api.ocp-dev...:6443&quot;</code><br/><code>strategy_deploy_k8s_environment: &quot;dev&quot;</code><br/><code>strategy_deploy_k8s_secrets:</code><br/><code>&nbsp;&nbsp;- ocp_token</code><br/><b>Agrega jfrog_repo solo si el repositorio exige autenticación</b><br/><code>&nbsp;&nbsp;- jfrog_repo (opc.)</code><br/><code>strategy_deploy_k8s_secrets_map:</code><br/><code>&nbsp;&nbsp;ocp_token.path: &quot;Safe=OCP-DEV;Object=sa-deploy-pagos&quot;</code><br/><code>&nbsp;&nbsp;jfrog_repo.path: &quot;Safe=ARTIFACTS;Object=jfrog-ro-ms-pagos&quot; (opc.)</code><br/><code>strategy_deploy_k8s_secrets_backend_options:</code><br/><code>&nbsp;&nbsp;cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</code><br/><b>group_vars/k8s_api.yml</b><br/><code>strategy_deploy_k8s_flavor: &quot;openshift&quot;</code><br/><code>strategy_deploy_k8s_auth: &quot;token&quot;</code><br/><code>strategy_deploy_k8s_ca_path: &quot;/etc/pki/ca-trust/corporate-ca.pem&quot;</code><br/><code>validate_certs: true</code>"]
+  N0["<b>Fuente A — JSON del Job Template (extra_vars)</b><br/><b>Las únicas variables que envía el release</b><br/><b>Obligatorias</b><br/><code>target: &quot;k8s-dev&quot;</code><br/><code>app_name: &quot;app-demo&quot;</code><br/><code>namespace: &quot;demo&quot;</code><br/><code>artifact_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>artifact_sha256: &quot;e5f6...cdef&quot;</code><br/><code>k8s_manifest_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><b>Opcionales</b><br/><code>strategy_deploy_k8s_render_manifests: false</code><br/><code>k8s_restart_after_config: false</code>"]
+  N1["<b>Fuente B — Inventario AAP</b><br/><b>Se carga automáticamente al elegir target</b><br/><b>host_vars/k8s-dev.yml</b><br/><code>ansible_connection: local</code><br/><code>strategy_deploy_k8s_cluster: &quot;ocp-dev&quot;</code><br/><code>strategy_deploy_k8s_api_url: &quot;https://api.ocp-dev...:6443&quot;</code><br/><code>strategy_deploy_k8s_environment: &quot;dev&quot;</code><br/><code>strategy_deploy_k8s_secrets:</code><br/><code>&nbsp;&nbsp;- ocp_token</code><br/><b>Agrega jfrog_repo solo si el repositorio exige autenticación</b><br/><code>&nbsp;&nbsp;- jfrog_repo (opc.)</code><br/><code>strategy_deploy_k8s_secrets_map:</code><br/><code>&nbsp;&nbsp;ocp_token.path: &quot;Safe=OCP-DEV;Object=sa-deploy-app-demo&quot;</code><br/><code>&nbsp;&nbsp;jfrog_repo.path: &quot;Safe=ARTIFACTS;Object=jfrog-ro-app-demo&quot; (opc.)</code><br/><code>strategy_deploy_k8s_secrets_backend_options:</code><br/><code>&nbsp;&nbsp;cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</code><br/><b>group_vars/k8s_api.yml</b><br/><code>strategy_deploy_k8s_flavor: &quot;openshift&quot;</code><br/><code>strategy_deploy_k8s_auth: &quot;token&quot;</code><br/><code>strategy_deploy_k8s_ca_path: &quot;/etc/pki/ca-trust/corporate-ca.pem&quot;</code><br/><code>validate_certs: true</code>"]
   N2["<b>Fuente C — Credenciales AAP y Execution Environment</b><br/><b>Montadas en el contenedor; nunca en Git ni en el JSON</b><br/><b>CYBERARK_APP_ID (credencial AAP)</b><br/><b>Certificado y clave de cliente mTLS CyberArk (archivos montados por AAP)</b><br/><b>CA corporativa (imagen del EE)</b><br/><code>SSL_CERT_FILE: &quot;/etc/pki/ca-trust/corporate-ca.pem&quot;</code><br/><b>Proxy, si se utiliza</b><br/><code>https_proxy: &quot;http://proxy.example.com:8080&quot;</code><br/><code>no_proxy: &quot;localhost&quot;</code><br/><b>Helm v3 (imagen del EE, para renderizar)</b>"]
-  N3["<b>Playbook deploy_k8s.yml</b><br/><b>Sin vars: locales; elige el host con target y pasa todo a la estrategia.</b><br/><code>hosts: &quot;{{ target }}&quot;</code>"]
-  N4["<b>strategy_deploy_k8s — defaults/main.yml + variables ensambladas</b><br/><b>Defaults y valores derivados del JSON y del inventario</b><br/><code>strategy_deploy_k8s_secrets_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_names: [ocp_token]</code><br/><code>secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</code><br/><code>secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</code><br/><code>secrets_ops_fact: &quot;deploy_secrets&quot;</code><br/><code>secrets_ops_warn_before_days: 7</code><br/><code>file_ops_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>file_ops_checksum: &quot;e5f6...cdef&quot;</code><br/><code>file_ops_dest: &quot;/tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz&quot;</code><br/><code>file_ops_paths: &quot;extraido/&quot;</code><br/><code>file_ops_patterns: &quot;*.yaml&quot;</code><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_reject_jinja: true</code><br/><code>k8s_ops_wait_timeout: 600</code><br/><code>deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</code><br/><code>deploy_record_stack: &quot;openshift&quot;</code><br/><code>deploy_record_facts_dir: &quot;/etc/ansible/facts.d&quot;</code><br/><code>deploy_record_log_dir: &quot;/var/log/despliegues&quot;</code>"]
-  N5["<b>1. Preflight (tarea de la estrategia)</b><br/><b>Entradas</b><br/><code>target: &quot;ocp-dev-pagos&quot;</code><br/><code>app_name: &quot;ms-pagos&quot;</code><br/><code>namespace: &quot;pagos-dev&quot;</code><br/><code>artifact_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>artifact_sha256: &quot;e5f6...cdef&quot;</code><br/><code>k8s_manifest_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><code>strategy_deploy_k8s_api_url: &quot;https://api.ocp-dev...:6443&quot;</code><br/><code>secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com:443&quot;</code><br/><b>Salida</b><br/><b>Continúa o falla indicando el parámetro o host:puerto.</b>"]
+  N3["<b>playbooks/deploy_k8s.yml</b><br/><code>playbooks/deploy_k8s.yml -e @deploy-vars.json</code><br/><b>Sin vars: locales; elige el host con target y pasa todo a la estrategia.</b><br/><code>hosts: &quot;{{ target }}&quot;</code>"]
+  N4["<b>strategy_deploy_k8s — defaults/main.yml + variables ensambladas</b><br/><b>Defaults y valores derivados del JSON y del inventario</b><br/><code>strategy_deploy_k8s_secrets_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_names: [ocp_token]</code><br/><code>secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</code><br/><code>secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</code><br/><code>secrets_ops_fact: &quot;deploy_secrets&quot;</code><br/><code>secrets_ops_warn_before_days: 7</code><br/><code>file_ops_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>file_ops_checksum: &quot;e5f6...cdef&quot;</code><br/><code>file_ops_dest: &quot;/tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz&quot;</code><br/><code>file_ops_paths: &quot;extraido/&quot;</code><br/><code>file_ops_patterns: &quot;*.yaml&quot;</code><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_reject_jinja: true</code><br/><code>k8s_ops_wait_timeout: 600</code><br/><code>deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</code><br/><code>deploy_record_stack: &quot;openshift&quot;</code><br/><code>deploy_record_facts_dir: &quot;/etc/ansible/facts.d&quot;</code><br/><code>deploy_record_log_dir: &quot;/var/log/despliegues&quot;</code>"]
+  N5["<b>1. Preflight (tarea de la estrategia)</b><br/><b>Entradas</b><br/><code>target: &quot;k8s-dev&quot;</code><br/><code>app_name: &quot;app-demo&quot;</code><br/><code>namespace: &quot;demo&quot;</code><br/><code>artifact_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>artifact_sha256: &quot;e5f6...cdef&quot;</code><br/><code>k8s_manifest_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><code>strategy_deploy_k8s_api_url: &quot;https://api.ocp-dev...:6443&quot;</code><br/><code>secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com:443&quot;</code><br/><b>Salida</b><br/><b>Continúa o falla indicando el parámetro o host:puerto.</b>"]
   N6["<b>2. secrets_ops.read</b><br/><b>Entradas</b><br/><code>secrets_ops_backend: &quot;cyberark&quot;</code><br/><code>secrets_ops_names: &quot;strategy_deploy_k8s_secrets&quot;</code><br/><code>secrets_ops_map: &quot;strategy_deploy_k8s_secrets_map&quot;</code><br/><code>secrets_ops_backend_options: &quot;strategy_deploy_k8s_secrets_backend_options&quot;</code><br/><code>secrets_ops_fact: &quot;deploy_secrets&quot;</code><br/><code>secrets_ops_warn_before_days: 7</code><br/><b>Opciones CyberArk</b><br/><code>secrets_ops_backend_options.cyberark.ccp_url: &quot;https://cyberark.example.com&quot;</code><br/><code>secrets_ops_backend_options.cyberark.app_id: &quot;CYBERARK_APP_ID&quot;</code><br/><code>secrets_ops_backend_options.cyberark.validate_certs: true</code><br/><code>secrets_ops_backend_options.cyberark.timeout: 30</code><br/><code>secrets_ops_backend_options.cyberark.client_cert: &quot;/run/secrets/client.crt&quot; (opc.)</code><br/><code>secrets_ops_backend_options.cyberark.client_key: &quot;/run/secrets/client.key&quot; (opc.)</code><br/><code>secrets_ops_backend_options.cyberark.reason: &quot;despliegue&quot; (opc.)</code><br/><b>Salida</b><br/><code>deploy_secrets.ocp_token: &quot;&lt;token&gt;&quot;</code><br/><b>Opcional si el repositorio exige autenticación</b><br/><code>deploy_secrets.jfrog_repo.username: &quot;&lt;usuario&gt;&quot;</code><br/><code>deploy_secrets.jfrog_repo.access_token: &quot;&lt;token de acceso&gt;&quot;</code><br/><b>ERR_SECRET_MISSING</b><br/><b>ERR_SECRET_EXPIRED</b><br/><b>WARN_SECRET_EXPIRING</b><br/><b>expiry_unknown</b>"]
-  N7["<b>3 y 15. deploy_record.start / finish</b><br/><b>Entradas</b><br/><code>deploy_record_app: &quot;ms-pagos&quot;</code><br/><code>deploy_record_version: &quot;1.4.2&quot;</code><br/><code>deploy_record_artifact_checksum: &quot;e5f6...cdef&quot;</code><br/><code>deploy_record_environment: &quot;dev&quot;</code><br/><code>deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</code><br/><code>deploy_record_stack: &quot;openshift&quot;</code><br/><code>deploy_record_facts_dir: &quot;/etc/ansible/facts.d&quot;</code><br/><code>deploy_record_log_dir: &quot;/var/log/despliegues&quot;</code><br/><code>deploy_record_ship_url: &quot;https://logs.example.com&quot; (opc.)</code><br/><code>deploy_record_log_max_bytes: 10485760</code><br/><code>deploy_record_log_keep: 5</code><br/><code>deploy_record_result: &quot;ok&quot;</code><br/><b>Salida</b><br/><b>Registro de inicio y resultado; incluye el aviso de vencimiento.</b>"]
-  N8["<b>4. file_ops.download (default) / 5. archive_ops.extract / 15. file_ops.delete</b><br/><b>Entradas</b><br/><code>file_ops_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>file_ops_checksum: &quot;e5f6...cdef&quot;</code><br/><code>file_ops_dest: &quot;/tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz&quot;</code><br/><b>download_auth (opc.): credenciales desde deploy_secrets.jfrog_repo</b><br/><code>file_ops_url_username: &quot;deploy_secrets.jfrog_repo.username&quot; (opc.)</code><br/><code>file_ops_url_password: &quot;deploy_secrets.jfrog_repo.access_token&quot; (opc.)</code><br/><b>Salida</b><br/><b>extraido/ (paso 5); limpieza en el paso 15.</b>"]
-  N9["<b>6. k8s_ops.render_manifests (opc.)</b><br/><b>Entradas</b><br/><code>strategy_deploy_k8s_render_manifests: false</code><br/><code>k8s_ops_chart_ref: &quot;charts/k8s-app/&quot;</code><br/><code>k8s_ops_values_files:</code><br/><code>&nbsp;&nbsp;- &quot;values-dev.yaml&quot;</code><br/><code>k8s_ops_release_values: {}</code><br/><code>k8s_ops_release_name: &quot;ms-pagos&quot;</code><br/><code>k8s_ops_release_namespace: &quot;pagos-dev&quot;</code><br/><code>k8s_ops_render_dir: &quot;renderizado/&quot;</code><br/><b>Salida</b><br/><code>k8s_ops_render_checksums: &quot;checksums de renderizado/&quot;</code>"]
-  N10["<b>7. k8s_ops.classify / file_ops.find</b><br/><b>Entradas</b><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><code>k8s_ops_namespace: &quot;pagos-dev&quot;</code><br/><code>k8s_ops_reject_jinja: true</code><br/><code>file_ops_paths: &quot;extraido/&quot;</code><br/><code>file_ops_patterns: &quot;*.yaml&quot;</code><br/><b>Salida</b><br/><code>k8s_ops_classified: &quot;manifiestos clasificados&quot;</code>"]
+  N7["<b>3 y 15. deploy_record.start / finish</b><br/><b>Entradas</b><br/><code>deploy_record_app: &quot;app-demo&quot;</code><br/><code>deploy_record_version: &quot;1.4.2&quot;</code><br/><code>deploy_record_artifact_checksum: &quot;e5f6...cdef&quot;</code><br/><code>deploy_record_environment: &quot;dev&quot;</code><br/><code>deploy_record_strategy: &quot;strategy_deploy_k8s&quot;</code><br/><code>deploy_record_stack: &quot;openshift&quot;</code><br/><code>deploy_record_facts_dir: &quot;/etc/ansible/facts.d&quot;</code><br/><code>deploy_record_log_dir: &quot;/var/log/despliegues&quot;</code><br/><code>deploy_record_ship_url: &quot;https://logs.example.com&quot; (opc.)</code><br/><code>deploy_record_log_max_bytes: 10485760</code><br/><code>deploy_record_log_keep: 5</code><br/><code>deploy_record_result: &quot;ok&quot;</code><br/><b>Salida</b><br/><b>Registro de inicio y resultado; incluye el aviso de vencimiento.</b>"]
+  N8["<b>4. file_ops.download (default) / 5. archive_ops.extract / 15. file_ops.delete</b><br/><b>Entradas</b><br/><code>file_ops_url: &quot;https://.../manifests.tar.gz&quot;</code><br/><code>file_ops_checksum: &quot;e5f6...cdef&quot;</code><br/><code>file_ops_dest: &quot;/tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz&quot;</code><br/><b>download_auth (opc.): credenciales desde deploy_secrets.jfrog_repo</b><br/><code>file_ops_url_username: &quot;deploy_secrets.jfrog_repo.username&quot; (opc.)</code><br/><code>file_ops_url_password: &quot;deploy_secrets.jfrog_repo.access_token&quot; (opc.)</code><br/><b>Salida</b><br/><b>extraido/ (paso 5); limpieza en el paso 15.</b>"]
+  N9["<b>6. k8s_ops.render_manifests (opc.)</b><br/><b>Entradas</b><br/><code>strategy_deploy_k8s_render_manifests: false</code><br/><code>k8s_ops_chart_ref: &quot;charts/k8s-app/&quot;</code><br/><code>k8s_ops_values_files:</code><br/><code>&nbsp;&nbsp;- &quot;values-dev.yaml&quot;</code><br/><code>k8s_ops_release_values: {}</code><br/><code>k8s_ops_release_name: &quot;app-demo&quot;</code><br/><code>k8s_ops_release_namespace: &quot;demo&quot;</code><br/><code>k8s_ops_render_dir: &quot;renderizado/&quot;</code><br/><b>Salida</b><br/><code>k8s_ops_render_checksums: &quot;checksums de renderizado/&quot;</code>"]
+  N10["<b>7. k8s_ops.classify / file_ops.find</b><br/><b>Entradas</b><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_kinds:</code><br/><code>&nbsp;&nbsp;- &quot;ConfigMap&quot;</code><br/><code>&nbsp;&nbsp;- &quot;Deployment&quot;</code><br/><code>k8s_ops_namespace: &quot;demo&quot;</code><br/><code>k8s_ops_reject_jinja: true</code><br/><code>file_ops_paths: &quot;extraido/&quot;</code><br/><code>file_ops_patterns: &quot;*.yaml&quot;</code><br/><b>Salida</b><br/><code>k8s_ops_classified: &quot;manifiestos clasificados&quot;</code>"]
   N11["<b>8. k8s_ops.connect</b><br/><b>Entradas</b><br/><code>k8s_ops_cluster: &quot;ocp-dev&quot;</code><br/><code>k8s_ops_api_url: &quot;https://api.ocp-dev...:6443&quot;</code><br/><code>k8s_ops_flavor: &quot;openshift&quot;</code><br/><code>k8s_ops_auth: &quot;token&quot;</code><br/><code>k8s_ops_token: &quot;deploy_secrets.ocp_token&quot;</code><br/><code>validate_certs: true</code><br/><b>Salida</b><br/><code>k8s_ops_connection: &quot;conexión al clúster&quot;</code>"]
-  N12["<b>9. dry-run / 10. info / 11. apply / 12. rollout_restart / 13. rollout_status / 14. rollback</b><br/><b>Entradas</b><br/><code>k8s_ops_connection: &quot;conexión al clúster&quot;</code><br/><code>k8s_ops_classified: &quot;manifiestos clasificados&quot;</code><br/><code>k8s_ops_namespace: &quot;pagos-dev&quot;</code><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_state: &quot;present&quot;</code><br/><code>k8s_ops_wait_timeout: 600</code><br/><code>k8s_ops_kind: &quot;Deployment&quot;</code><br/><code>k8s_ops_name: &quot;ms-pagos&quot;</code><br/><code>k8s_ops_save_as: &quot;k8s_app_anterior&quot;</code><br/><code>k8s_ops_definition: &quot;manifiesto&quot;</code><br/><code>k8s_restart_after_config: false</code><br/><code>k8s_ops_container: &quot;ms-pagos&quot;</code><br/><code>k8s_ops_previous_image: &quot;imagen anterior&quot;</code><br/><code>k8s_ops_force_conflicts: true</code><br/><b>Salida</b><br/><code>k8s_app_anterior: &quot;estado anterior&quot;</code><br/><code>strategy_deploy_k8s_result: &quot;ok&quot;</code>"]
+  N12["<b>9. dry-run / 10. info / 11. apply / 12. rollout_restart / 13. rollout_status / 14. rollback</b><br/><b>Entradas</b><br/><code>k8s_ops_connection: &quot;conexión al clúster&quot;</code><br/><code>k8s_ops_classified: &quot;manifiestos clasificados&quot;</code><br/><code>k8s_ops_namespace: &quot;demo&quot;</code><br/><code>k8s_ops_src: &quot;extraido/&quot;</code><br/><code>k8s_ops_state: &quot;present&quot;</code><br/><code>k8s_ops_wait_timeout: 600</code><br/><code>k8s_ops_kind: &quot;Deployment&quot;</code><br/><code>k8s_ops_name: &quot;app-demo&quot;</code><br/><code>k8s_ops_save_as: &quot;k8s_app_anterior&quot;</code><br/><code>k8s_ops_definition: &quot;manifiesto&quot;</code><br/><code>k8s_restart_after_config: false</code><br/><code>k8s_ops_container: &quot;app-demo&quot;</code><br/><code>k8s_ops_previous_image: &quot;imagen anterior&quot;</code><br/><code>k8s_ops_force_conflicts: true</code><br/><b>Salida</b><br/><code>k8s_app_anterior: &quot;estado anterior&quot;</code><br/><code>strategy_deploy_k8s_result: &quot;ok&quot;</code>"]
   N0 --> N3
   N1 --> N3
   N2 --> N3
@@ -154,40 +158,40 @@ Los nombres atómicos salen de `argument_specs.yml` del laboratorio v2.13.0. Son
 | Variable | 1. JSON del Job Template | 2. AAP extra_vars | 3. Execution Environment | 4. Playbook deploy_k8s.yml | 5. strategy_deploy_k8s | 6. Rol atómico · paso |
 | --- | --- | --- | --- | --- | --- | --- |
 | Variables del JSON del Job Template | | | | | | |
-| `target` JSON (obligatorio) | `target: ocp-dev-pagos` | `target: ocp-dev-pagos` | `extra_vars.json target: ocp-dev-pagos` | `hosts: "{{ target }}" → host del inventario ocp-dev-pagos` | `El preflight valida target en el paso 1; hosts selecciona el inventario.` | `No aplica a un atómico. Resuelve el inventario.` |
-| `app_name` JSON (obligatorio) | `app_name: ms-pagos` | `app_name: ms-pagos` | `extra_vars.json app_name: ms-pagos` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: ms-pagos` | `deploy_record.start / .finish deploy_record_app: ms-pagos pasos 3 y 15` |
-| `namespace` JSON (obligatorio) | `namespace: pagos-dev` | `namespace: pagos-dev` | `extra_vars.json namespace: pagos-dev` | `Sin vars: en el playbook. El rol lee namespace por su nombre.` | `namespace: pagos-dev Default; gana metadata.namespace del YAML, si viene.` | `k8s_ops.classify / info / apply / rollout_* / rollback k8s_ops_namespace: pagos-dev pasos 7, 10, 11, 12, 13 y 14` |
-| `artifact_url` JSON (obligatorio) | `artifact_url: https://artifactory.example.com/artifactory/generic-local/ms-pagos/1.4.2/manifests.tar.gz` | `artifact_url: https://artifactory.example.com/artifactory/generic-local/ms-pagos/1.4.2/manifests.tar.gz` | `extra_vars.json artifact_url: https://artifactory.example.com/artifactory/generic-local/ms-pagos/1.4.2/manifests.tar.gz` | `Sin vars: en el playbook. El rol lee artifact_url por su nombre.` | `artifact_url: https://artifactory.example.com/artifactory/generic-local/ms-pagos/1.4.2/manifests.tar.gz` | `file_ops.download file_ops_url: https://artifactory.example.com/artifactory/generic-local/ms-pagos/1.4.2/manifests.tar.gz paso 4` |
+| `target` JSON (obligatorio) | `target: k8s-dev` | `target: k8s-dev` | `extra_vars.json target: k8s-dev` | `hosts: "{{ target }}" → host del inventario k8s-dev` | `El preflight valida target en el paso 1; hosts selecciona el inventario.` | `No aplica a un atómico. Resuelve el inventario.` |
+| `app_name` JSON (obligatorio) | `app_name: app-demo` | `app_name: app-demo` | `extra_vars.json app_name: app-demo` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: app-demo` | `deploy_record.start / .finish deploy_record_app: app-demo pasos 3 y 15` |
+| `namespace` JSON (obligatorio) | `namespace: demo` | `namespace: demo` | `extra_vars.json namespace: demo` | `Sin vars: en el playbook. El rol lee namespace por su nombre.` | `namespace: demo Default; gana metadata.namespace del YAML, si viene.` | `k8s_ops.classify / info / apply / rollout_* / rollback k8s_ops_namespace: demo pasos 7, 10, 11, 12, 13 y 14` |
+| `artifact_url` JSON (obligatorio) | `artifact_url: https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz` | `artifact_url: https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz` | `extra_vars.json artifact_url: https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz` | `Sin vars: en el playbook. El rol lee artifact_url por su nombre.` | `artifact_url: https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz` | `file_ops.download file_ops_url: https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz paso 4` |
 | `artifact_sha256` JSON (obligatorio) | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `extra_vars.json artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `Sin vars: en el playbook. El rol lee artifact_sha256 por su nombre.` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `file_ops.download file_ops_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890 paso 4 También: deploy_record_artifact_checksum pasos 3 y 15` |
 | `k8s_manifest_kinds` JSON (obligatorio) | `k8s_manifest_kinds: ["Deployment"] Obligatorio en el JSON.` | `extra_vars del Job Template. Obligatorio en el JSON.` | `extra_vars.json: ["Deployment"]` | `Sin vars: en el playbook. El rol lee k8s_manifest_kinds por su nombre.` | `k8s_manifest_kinds: ["Deployment"]` | `k8s_ops.classify k8s_ops_kinds: ["Deployment"] (declaración: el paquete debe traer esos tipos) paso 7` |
 | `k8s_restart_after_config` JSON (opcional) | `No viene en este ejemplo. Default del rol: false` | `No es extra_vars en este job. Vale el default: false` | `No está en extra_vars.json. El rol aplica false.` | `Sin vars: en el playbook. El rol lee k8s_restart_after_config por su nombre.` | `k8s_restart_after_config: false. Se evalúa con ConfigMap sin workload.` | `La estrategia lo evalúa en el paso 12. Si fuera true con ConfigMap sin workload: k8s_ops.rollout_restart` |
 | Variables del inventario (no van en el JSON) | | | | | | |
-| `ansible_connection` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml ansible_connection: local` | `El playbook corre en ocp-dev-pagos con conexión local (API del clúster, no SSH).` | `La estrategia no la pisa.` | `No es variable de un atómico. AAP/Ansible la usa al conectar.` |
-| `cluster` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml cluster: ocp-dev` | `Disponible como host_vars del host ocp-dev-pagos.` | `cluster: ocp-dev` | `k8s_ops.connect k8s_ops_cluster: ocp-dev paso 8` |
-| `strategy_deploy_k8s_api_url` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `Disponible como host_vars del host ocp-dev-pagos.` | `strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `k8s_ops.connect k8s_ops_api_url: https://api.ocp-dev.example.com:6443 paso 8` |
-| `strategy_deploy_k8s_secrets` Inventario | `—` | `—` | `host_vars/ocp-dev-pagos.yml strategy_deploy_k8s_secrets: [ocp_token] (por defecto; jfrog_repo opcional)` | `El playbook recibe los nombres, sin valores secretos.` | `strategy_deploy_k8s_secrets: [ocp_token]` | `secrets_ops.read recibe secrets_ops_names en el paso 2 y resuelve ocp_token y, si se declara, jfrog_repo.` |
+| `ansible_connection` Inventario | `—` | `—` | `host_vars/k8s-dev.yml ansible_connection: local` | `El playbook corre en k8s-dev con conexión local (API del clúster, no SSH).` | `La estrategia no la pisa.` | `No es variable de un atómico. AAP/Ansible la usa al conectar.` |
+| `cluster` Inventario | `—` | `—` | `host_vars/k8s-dev.yml cluster: ocp-dev` | `Disponible como host_vars del host k8s-dev.` | `cluster: ocp-dev` | `k8s_ops.connect k8s_ops_cluster: ocp-dev paso 8` |
+| `strategy_deploy_k8s_api_url` Inventario | `—` | `—` | `host_vars/k8s-dev.yml strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `Disponible como host_vars del host k8s-dev.` | `strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443` | `k8s_ops.connect k8s_ops_api_url: https://api.ocp-dev.example.com:6443 paso 8` |
+| `strategy_deploy_k8s_secrets` Inventario | `—` | `—` | `host_vars/k8s-dev.yml strategy_deploy_k8s_secrets: [ocp_token] (por defecto; jfrog_repo opcional)` | `El playbook recibe los nombres, sin valores secretos.` | `strategy_deploy_k8s_secrets: [ocp_token]` | `secrets_ops.read recibe secrets_ops_names en el paso 2 y resuelve ocp_token y, si se declara, jfrog_repo.` |
 | `strategy_deploy_k8s_ca_path` Inventario | `—` | `—` | `group_vars/k8s_api.yml validate_certs: true (en connect)` | `Disponible como group_vars del grupo k8s_api.` | `validate_certs: true (en connect)` | `k8s_ops.connect (y el resto de operaciones) usan validate_certs: true en el lab v2.13.0. No hay variable k8s_ops_* equivalente.` |
 | Credenciales (nunca van en el JSON ni en el repositorio) | | | | | | |
 | `strategy_deploy_k8s_secrets_backend` Estrategia / gestor de secretos | `—` | `—` | `AAP monta la credencial en el EE (archivo o variable de entorno). No va en extra_vars.json.` | `El playbook no declara el secreto. La estrategia llama a secrets_ops.read.` | `strategy_deploy_k8s_secrets_backend: cyberark` | `secrets_ops.read strategy_deploy_k8s_secrets_backend: cyberark paso 2` |
 | `strategy_deploy_k8s_secrets` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_names: [ocp_token]` | `secrets_ops.read secrets_ops_names: [ocp_token] paso 2` |
-| `strategy_deploy_k8s_secrets_map` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_map: ocp_token: {path: Safe=OCP-DEV;Object=sa-deploy-pagos} (jfrog_repo opcional)` | `secrets_ops.read Mismo mapa, paso 2. Los valores nunca se imprimen.` |
+| `strategy_deploy_k8s_secrets_map` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_map: ocp_token: {path: Safe=OCP-DEV;Object=sa-deploy-app-demo} (jfrog_repo opcional)` | `secrets_ops.read Mismo mapa, paso 2. Los valores nunca se imprimen.` |
 | `secrets_ops_fact` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_fact: deploy_secrets` | `secrets_ops.read secrets_ops_fact: deploy_secrets Salida: deploy_secrets.ocp_token y deploy_secrets.jfrog_repo, paso 2` |
 | `strategy_deploy_k8s_secrets_backend_options` Estrategia | `—` | `—` | `—` | `—` | `secrets_ops_backend_options: cyberark: ccp_url: https://secrets.example.com validate_certs: true` | `secrets_ops.read Mismas opciones, paso 2. El token del gestor no va aquí.` |
 | `ocp_token / k8s_ops_token` Credencial AAP / gestor de secretos | `—` | `—` | `CyberArk devuelve el token a secrets_ops.read; AAP inyecta la autenticación de CyberArk.` | `El playbook no la declara.` | `k8s_ops_token: {{ deploy_secrets.ocp_token }} (secreto)` | `k8s_ops.connect k8s_ops_auth: token k8s_ops_token: (secreto) paso 8` |
 | Variables que arma la estrategia (prefijos atómicos) | | | | | | |
-| `file_ops_dest` La elige la estrategia | `—` | `—` | `—` | `—` | `file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz` | `file_ops.download file_ops_dest: /tmp/strategy-deploy-k8s/ms-pagos/manifests.tar.gz paso 4; archive_ops.extract extrae en extraido/ paso 5` |
-| `file_ops_paths / file_ops_patterns` classify usa file_ops.find | `—` | `—` | `—` | `—` | `file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos] file_ops_patterns: [*.yml, *.yaml]` | `file_ops.find (lo llama classify) file_ops_paths: [/tmp/strategy-deploy-k8s/ms-pagos] file_ops_patterns: [*.yml, *.yaml] paso 7` |
-| `k8s_ops_src` Lo arma la estrategia | `—` | `—` | `—` | `—` | `k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos` | `k8s_ops.classify k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos paso 7 Después, apply puede usar k8s_ops_src o k8s_ops_definition con cada manifiesto, paso 11.` |
-| `k8s_ops_classified` Salida de classify | `—` | `—` | `—` | `—` | `Lo deja classify; la estrategia lo lee para apply, info y rollout.` | `k8s_ops.classify k8s_ops_classified: pagos-dev: config: [] service: [] workload: [deployment.yml] route: [] paso 7 (salida)` |
+| `file_ops_dest` La elige la estrategia | `—` | `—` | `—` | `—` | `file_ops_dest: /tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz` | `file_ops.download file_ops_dest: /tmp/strategy-deploy-k8s/app-demo/manifests.tar.gz paso 4; archive_ops.extract extrae en extraido/ paso 5` |
+| `file_ops_paths / file_ops_patterns` classify usa file_ops.find | `—` | `—` | `—` | `—` | `file_ops_paths: [/tmp/strategy-deploy-k8s/app-demo] file_ops_patterns: [*.yml, *.yaml]` | `file_ops.find (lo llama classify) file_ops_paths: [/tmp/strategy-deploy-k8s/app-demo] file_ops_patterns: [*.yml, *.yaml] paso 7` |
+| `k8s_ops_src` Lo arma la estrategia | `—` | `—` | `—` | `—` | `k8s_ops_src: /tmp/strategy-deploy-k8s/app-demo` | `k8s_ops.classify k8s_ops_src: /tmp/strategy-deploy-k8s/app-demo paso 7 Después, apply puede usar k8s_ops_src o k8s_ops_definition con cada manifiesto, paso 11.` |
+| `k8s_ops_classified` Salida de classify | `—` | `—` | `—` | `—` | `Lo deja classify; la estrategia lo lee para apply, info y rollout.` | `k8s_ops.classify k8s_ops_classified: demo: config: [] service: [] workload: [deployment.yml] route: [] paso 7 (salida)` |
 | `k8s_ops_flavor / k8s_ops_auth` Default de la estrategia | `—` | `—` | `—` | `—` | `k8s_ops_flavor: openshift k8s_ops_auth: token` | `k8s_ops.connect k8s_ops_flavor: openshift k8s_ops_auth: token paso 8` |
 | `k8s_ops_connection` Salida de k8s_ops.connect | `—` | `—` | `—` | `—` | `Lo deja connect; se reusa en info, apply, rollout y rollback.` | `k8s_ops.connect (salida) k8s_ops_connection: (dict de sesión) Entrada de info, apply, rollout_restart, rollout_status y rollback pasos 8, 10, 11, 12, 13 y 14` |
-| `k8s_ops_kind / k8s_ops_name / k8s_ops_save_as` Sale de k8s_ops_classified | `—` | `—` | `—` | `—` | `k8s_ops_kind: Deployment k8s_ops_name: ms-pagos k8s_ops_save_as: k8s_app_anterior` | `k8s_ops.info k8s_ops_kind: Deployment k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_save_as: k8s_app_anterior paso 10` |
-| `k8s_ops_definition / k8s_ops_state` Sale de los manifiestos | `—` | `—` | `—` | `—` | `k8s_ops_src o k8s_ops_definition: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml k8s_ops_state: present` | `k8s_ops.apply k8s_ops_src: /tmp/strategy-deploy-k8s/ms-pagos/deployment.yml k8s_ops_namespace: pagos-dev k8s_ops_state: present k8s_ops_connection: (sesión) paso 11` |
-| `k8s_ops_wait_timeout` Default de la estrategia | `—` | `—` | `—` | `—` | `k8s_ops_wait_timeout: 600` | `k8s_ops.rollout_status k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_wait_timeout: 600 paso 13` |
-| `k8s_ops.rollout_restart (vars)` Lo arma la estrategia | `—` | `—` | `—` | `—` | `En este ejemplo no se llama. Solo si hay ConfigMap sin workload y el flag es true.` | `k8s_ops.rollout_restart k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_connection: (sesión) paso 12 (omitido aquí)` |
-| `k8s_ops_container / k8s_ops_previous_image` Salida de k8s_ops.info | `—` | `—` | `—` | `—` | `Las lee del fact k8s_app_anterior si el job entra en Rescue.` | `k8s_ops.rollback k8s_ops_name: ms-pagos k8s_ops_namespace: pagos-dev k8s_ops_container: ms-pagos k8s_ops_previous_image: (imagen anterior, la dejó info) paso 14 (solo si falla)` |
+| `k8s_ops_kind / k8s_ops_name / k8s_ops_save_as` Sale de k8s_ops_classified | `—` | `—` | `—` | `—` | `k8s_ops_kind: Deployment k8s_ops_name: app-demo k8s_ops_save_as: k8s_app_anterior` | `k8s_ops.info k8s_ops_kind: Deployment k8s_ops_name: app-demo k8s_ops_namespace: demo k8s_ops_save_as: k8s_app_anterior paso 10` |
+| `k8s_ops_definition / k8s_ops_state` Sale de los manifiestos | `—` | `—` | `—` | `—` | `k8s_ops_src o k8s_ops_definition: /tmp/strategy-deploy-k8s/app-demo/deployment.yml k8s_ops_state: present` | `k8s_ops.apply k8s_ops_src: /tmp/strategy-deploy-k8s/app-demo/deployment.yml k8s_ops_namespace: demo k8s_ops_state: present k8s_ops_connection: (sesión) paso 11` |
+| `k8s_ops_wait_timeout` Default de la estrategia | `—` | `—` | `—` | `—` | `k8s_ops_wait_timeout: 600` | `k8s_ops.rollout_status k8s_ops_name: app-demo k8s_ops_namespace: demo k8s_ops_wait_timeout: 600 paso 13` |
+| `k8s_ops.rollout_restart (vars)` Lo arma la estrategia | `—` | `—` | `—` | `—` | `En este ejemplo no se llama. Solo si hay ConfigMap sin workload y el flag es true.` | `k8s_ops.rollout_restart k8s_ops_name: app-demo k8s_ops_namespace: demo k8s_ops_connection: (sesión) paso 12 (omitido aquí)` |
+| `k8s_ops_container / k8s_ops_previous_image` Salida de k8s_ops.info | `—` | `—` | `—` | `—` | `Las lee del fact k8s_app_anterior si el job entra en Rescue.` | `k8s_ops.rollback k8s_ops_name: app-demo k8s_ops_namespace: demo k8s_ops_container: app-demo k8s_ops_previous_image: (imagen anterior, la dejó info) paso 14 (solo si falla)` |
 | Registro del despliegue (deploy_record) | | | | | | |
-| `deploy_record_app` Desde app_name | `app_name: ms-pagos` | `app_name: ms-pagos` | `extra_vars.json app_name: ms-pagos` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: ms-pagos → deploy_record_app: ms-pagos` | `deploy_record.start / .finish deploy_record_app: ms-pagos pasos 3 y 15` |
+| `deploy_record_app` Desde app_name | `app_name: app-demo` | `app_name: app-demo` | `extra_vars.json app_name: app-demo` | `Sin vars: en el playbook. El rol lee app_name por su nombre.` | `app_name: app-demo → deploy_record_app: app-demo` | `deploy_record.start / .finish deploy_record_app: app-demo pasos 3 y 15` |
 | `deploy_record_version` Versión del paquete (URL) | `No es un campo del JSON. Se deduce de la versión del paquete (1.4.2 en artifact_url).` | `—` | `—` | `El playbook no la declara.` | `deploy_record_version: 1.4.2` | `deploy_record.start / .finish deploy_record_version: 1.4.2 pasos 3 y 15` |
 | `deploy_record_artifact_checksum` Desde artifact_sha256 | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `extra_vars.json artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `Sin vars: en el playbook. El rol lee artifact_sha256 por su nombre.` | `deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` | `deploy_record.start / .finish deploy_record_artifact_checksum: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890 pasos 3 y 15` |
 | `deploy_record_strategy / stack / environment` Defaults de la estrategia | `—` | `—` | `—` | `—` | `deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev` | `deploy_record.start / .finish deploy_record_strategy: strategy_deploy_k8s deploy_record_stack: openshift deploy_record_environment: dev pasos 3 y 15` |
@@ -258,9 +262,9 @@ all:
   children:
     k8s_api:
       hosts:
-        ocp-dev-pagos:
+        k8s-dev:
 
-# inventories/dev/host_vars/ocp-dev-pagos.yml
+# inventories/dev/host_vars/k8s-dev.yml
 ansible_connection: local
 strategy_deploy_k8s_cluster: ocp-dev
 strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443
@@ -268,7 +272,7 @@ strategy_deploy_k8s_environment: dev
 strategy_deploy_k8s_secrets: [ocp_token]
 strategy_deploy_k8s_secrets_map:
   ocp_token:
-    path: Safe=OCP-DEV;Object=sa-deploy-pagos
+    path: Safe=OCP-DEV;Object=sa-deploy-app-demo
 
 # inventories/dev/group_vars/k8s_api.yml
 ansible_connection: local
@@ -339,10 +343,10 @@ Estándar de Ansible
 
 ### Fact local
 
-`/etc/ansible/facts.d/deploy_ms-pagos.fact`
+`/etc/ansible/facts.d/deploy_app-demo.fact`
 
 * La carpeta `/etc/ansible/facts.d` es el directorio estándar de custom facts locales de Ansible. El formato JSON es el que Ansible acepta para esos archivos `.fact`.
-* Ansible lo lee solo durante `gather_facts` y lo expone como `ansible_local.deploy_ms-pagos`. `start` también lo lee de forma directa, así funciona aunque el playbook tenga `gather_facts: false`.
+* Ansible lo lee solo durante `gather_facts` y lo expone como `ansible_local.deploy_app-demo`. `start` también lo lee de forma directa, así funciona aunque el playbook tenga `gather_facts: false`.
 * El contenido lo definimos nosotros: `version` (la versión activa), `estado_nodo` y `artifact_checksum`.
 * `finish` lo escribe; `start` lo lee en el siguiente despliegue.
 * La ruta se configura con `deploy_record_facts_dir`.
@@ -351,7 +355,7 @@ Nuestro (no es de Ansible)
 
 ### Log de despliegues
 
-`/var/log/despliegues/ms-pagos.log`
+`/var/log/despliegues/app-demo.log`
 
 * Este archivo no es de Ansible: el nombre y la ruta los definimos nosotros y se pueden cambiar (`deploy_record_log_dir`).
 * Cada despliegue agrega una línea JSON con la versión intentada, el resultado (`ok`, `fallido` o `rollback`), la fecha y los orígenes de los secretos (nunca los valores).
@@ -694,9 +698,9 @@ strategy_deploy_k8s_secrets_backend: cyberark
 strategy_deploy_k8s_secrets: [ocp_token, jfrog_repo]
 strategy_deploy_k8s_secrets_map:
   ocp_token:
-    path: "Safe=OCP-DEV;Object=sa-deploy-pagos"
+    path: "Safe=OCP-DEV;Object=sa-deploy-app-demo"
   jfrog_repo:
-    path: "Safe=ARTIFACTS;Object=jfrog-ro-ms-pagos"
+    path: "Safe=ARTIFACTS;Object=jfrog-ro-app-demo"
     fields: [username, access_token]
 ```
 
@@ -709,7 +713,7 @@ Inmediatamente después de la lectura en el paso 2, inspecciona los secretos loc
 
 | Código | Cuándo | Paso | Acción | Mensaje de ejemplo (sin valores secretos) |
 | --- | --- | --- | --- | --- |
-| `ERR_SECRET_MISSING` | Falta, está vacío o no hay permiso en la bóveda. | 2 | Aborta con clave lógica y path. | `ERR_SECRET_MISSING: ocp_token, Safe=OCP-DEV;Object=sa-deploy-pagos` |
+| `ERR_SECRET_MISSING` | Falta, está vacío o no hay permiso en la bóveda. | 2 | Aborta con clave lógica y path. | `ERR_SECRET_MISSING: ocp_token, Safe=OCP-DEV;Object=sa-deploy-app-demo` |
 | `ERR_SECRET_EXPIRED` | Vencimiento menor o igual a ahora. | 2 | Aborta con clave y fecha; solicita rotación en la bóveda, distinguiendo el fallo de credencial del artefacto o playbook. | `ERR_SECRET_EXPIRED: ocp_token venció 2026-01-01T00:00:00Z; requiere rotación en la bóveda` |
 | `WARN_SECRET_EXPIRING` | Vence dentro de `secrets_ops_warn_before_days` (default 7 días). | 2 | Emite warning y conserva el aviso para registrarlo en `deploy_record` al abrirlo en el paso 3; no bloquea. | `WARN_SECRET_EXPIRING: ocp_token vence 2026-01-08T00:00:00Z` |
 | `ERR_AUTH_REJECTED` | El destino responde 401 o 403 después de una lectura fresca y un reintento. | 4 u 8 | Aborta e identifica la clave rechazada para verificar su rotación. | `ERR_AUTH_REJECTED: jfrog_repo rechazado por el repositorio` |
@@ -762,8 +766,8 @@ Se usa **una cuenta de CyberArk por cada clave**: una cuenta guarda un solo secr
 Cada entrada de `secrets_map` tiene `path` y, si hace falta, `backends.cyberark`. Usa la consulta CCP `Safe=...;Folder=...;Object=...`; `Folder` es opcional y por defecto es `Root`. Safe, Folder y Object deben ser valores no vacíos, sin espacios ni `;`, `+`, `&` o `%`.
 
 ```text
-Safe=OCP-DEV;Object=sa-deploy-pagos
-Safe=ARTIFACTS;Folder=Root;Object=jfrog-ro-ms-pagos
+Safe=OCP-DEV;Object=sa-deploy-app-demo
+Safe=ARTIFACTS;Folder=Root;Object=jfrog-ro-app-demo
 ```
 
 ### 4 Qué pasa con los errores (resumen del diseño)
@@ -808,11 +812,11 @@ PVWA recorta espacios al inicio y al final del valor al actualizarlo, por lo que
 
 ## Ejemplo de ejecución del playbook deploy-k8s
 
-Organiza los archivos así. El playbook publicado recibe las variables del inventario y del JSON sin definirlas dentro del playbook ni de los roles.
+El Golden Path tiene un único playbook, `playbooks/deploy_k8s.yml`, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm. Organiza los archivos así. El playbook publicado recibe las variables del inventario y del JSON sin definirlas dentro del playbook ni de los roles.
 
 ```text
 inventories/dev/hosts.yml
-inventories/dev/host_vars/ocp-dev-pagos.yml
+inventories/dev/host_vars/k8s-dev.yml
 inventories/dev/group_vars/k8s_api.yml
 playbooks/deploy_k8s.yml
 deploy-vars.json
@@ -826,11 +830,11 @@ all: # raíz del inventario
   children: # grupos
     k8s_api: # destinos por API
       hosts: # hosts del grupo
-        ocp-dev-pagos: # alias del clúster
+        k8s-dev: # alias del clúster
 ```
 
 ```yaml
-# inventories/dev/host_vars/ocp-dev-pagos.yml
+# inventories/dev/host_vars/k8s-dev.yml
 ansible_connection: local # ejecuta en el EE
 strategy_deploy_k8s_cluster: ocp-dev # nombre del clúster
 strategy_deploy_k8s_api_url: https://api.ocp-dev.example.com:6443 # API del clúster
@@ -838,7 +842,7 @@ strategy_deploy_k8s_environment: dev # ambiente
 strategy_deploy_k8s_secrets: [ocp_token] # secreto lógico requerido
 strategy_deploy_k8s_secrets_map: # ubicaciones de secretos
   ocp_token: # token del clúster
-    path: "Safe=OCP-DEV;Object=sa-deploy-pagos" # objeto CyberArk
+    path: "Safe=OCP-DEV;Object=sa-deploy-app-demo" # objeto CyberArk
 strategy_deploy_k8s_secrets_backend_options: # conexión al backend
   cyberark: # opciones de CyberArk CCP
     ccp_url: https://cyberark.example.com # URL del CCP
@@ -885,80 +889,193 @@ ansible-navigator:
 
 Configura `SSL_CERT_FILE=/etc/pki/ca-trust/corporate-ca.pem` y proporciona los demás valores mediante el entorno o la credencial de AAP, sin valores reales en archivos versionados. La ejecución con `ansible-playbook` requiere el mismo entorno, dependencias y montajes que el EE. En AAP, selecciona este inventario, proyecto y EE en el Job Template.
 
-### Ejemplo 1: sin renderizar
+### Caso 1: con renderizado (Helm)
 
-El paquete contiene un Deployment listo para aplicar. Usa el inventario común sin cambios y crea `deploy-vars.json`:
+El paquete de JFrog Artifactory contiene un único archivo de ambiente `values-dev.yaml`. El JSON activa `strategy_deploy_k8s_render_manifests: true`; en el paso 6, `k8s_ops.render_manifests` ejecuta `helm template` con `charts/k8s-app` y genera el YAML multi-documento que valida el paso 7. Declara exactamente los kinds renderizados: un kind extra o faltante detiene la ejecución antes de conectar. Sustituye el checksum de ejemplo de cada JSON por el SHA-256 real del paquete.
 
-```json
-{
-  "target": "ocp-dev-pagos",
-  "app_name": "ms-pagos",
-  "namespace": "pagos-dev",
-  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/ms-pagos/1.4.2/manifests.tar.gz",
-  "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
-  "k8s_manifest_kinds": ["Deployment"],
-  "strategy_deploy_k8s_render_manifests": false,
-  "k8s_restart_after_config": false
-}
-```
+#### 1A. Solo Deployment
 
-Sustituye el checksum de ejemplo por el SHA-256 real del paquete. Ejecuta una de estas llamadas:
-
-```text
-ansible-navigator run playbooks/deploy_k8s.yml -i inventories/dev/hosts.yml --eei <imagen-ee> --extra-vars @deploy-vars.json -m stdout
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy_k8s.yml -e @deploy-vars.json
-awx job_templates launch <id> --extra_vars @deploy-vars.json
-POST /api/controller/v2/job_templates/<id>/launch/
-```
-
-Para la API envía `{"extra_vars": {...}}`, con el objeto completo de `deploy-vars.json` en `extra_vars`. La variante de descarga autenticada y los códigos comunes se indican después del segundo ejemplo.
-
-Salida esperada resumida:
-
-```text
-1 preflight: parámetros y conectividad válidos
-2 secrets_ops.read: ocp_token disponible
-3 deploy_record.start: registro abierto
-4 file_ops.download: paquete descargado y checksum válido
-5 archive_ops.extract: paquete extraído
-6 k8s_ops.render_manifests: omitido
-7 k8s_ops.classify: Deployment validado
-8 k8s_ops.connect: conexión y permisos válidos
-9 dry-run server-side: validado
-10 k8s_ops.info: estado anterior guardado
-11 k8s_ops.apply: Deployment aplicado
-12 k8s_ops.rollout_restart: omitido
-13 k8s_ops.rollout_status: Deployment disponible
-14 rescue: omitido
-15 always: temporales eliminados y registro cerrado; ok
-```
-
-### Ejemplo 2: con render con Helm
-
-El paquete de JFrog Artifactory aporta únicamente `values-dev.yaml`, un archivo de valores para el ambiente. Usa el inventario común; el JSON sobrescribe `strategy_deploy_k8s_render_manifests` con `true`. El chart corporativo aporta sus valores base. Pasa el archivo de ambiente extraído como entrada de `k8s_ops_values_files`.
+Crea `deploy-vars.json`:
 
 ```json
 {
-  "target": "ocp-dev-pagos",
-  "app_name": "ms-pagos",
-  "namespace": "pagos-dev",
-  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/ms-pagos/1.4.2/values.tar.gz",
+  "target": "k8s-dev",
+  "app_name": "app-demo",
+  "namespace": "demo",
+  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/values.tar.gz",
   "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
-  "k8s_manifest_kinds": ["ConfigMap", "Deployment", "Service", "Route", "HorizontalPodAutoscaler"],
+  "k8s_manifest_kinds": [
+    "Deployment"
+  ],
   "strategy_deploy_k8s_render_manifests": true,
   "k8s_restart_after_config": false
 }
 ```
 
-Sustituye el checksum por el del paquete real. Ejemplo de `values-dev.yaml`, sujeto al esquema del Golden Chart:
+Extracto de `values-dev.yaml`:
 
 ```yaml
 image:
-  repository: registry.example.com/ms-pagos
+  repository: registry.example.com/app-demo
   tag: "1.4.2"
 config:
+  enabled: false
   LOG_LEVEL: info
 service:
+  enabled: false
+  port: 8080
+route:
+  enabled: false
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+```
+
+YAML renderizado:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: app-demo, namespace: demo}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: app-demo}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: app-demo}
+    spec:
+      containers:
+        - name: app-demo
+          image: registry.example.com/app-demo:1.4.2
+```
+
+Ejecuta una de estas llamadas:
+
+```text
+ansible-navigator run playbooks/deploy_k8s.yml -i inventories/dev/hosts.yml --eei <imagen-ee> --extra-vars @deploy-vars.json -m stdout
+ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy_k8s.yml -e @deploy-vars.json
+```
+
+En AAP usa las llamadas del caso 1C.
+
+#### 1B. ConfigMap + Deployment + Route
+
+Crea `deploy-vars.json`:
+
+```json
+{
+  "target": "k8s-dev",
+  "app_name": "app-demo",
+  "namespace": "demo",
+  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/values.tar.gz",
+  "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
+  "k8s_manifest_kinds": [
+    "ConfigMap",
+    "Deployment",
+    "Route"
+  ],
+  "strategy_deploy_k8s_render_manifests": true,
+  "k8s_restart_after_config": true
+}
+```
+
+Extracto de `values-dev.yaml`:
+
+```yaml
+image:
+  repository: registry.example.com/app-demo
+  tag: "1.4.2"
+config:
+  enabled: true
+  LOG_LEVEL: info
+service:
+  enabled: false
+  port: 8080
+route:
+  enabled: true
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+```
+
+YAML renderizado:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: app-demo, namespace: demo}
+data:
+  LOG_LEVEL: info
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: app-demo, namespace: demo}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: app-demo}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: app-demo}
+    spec:
+      containers:
+        - name: app-demo
+          image: registry.example.com/app-demo:1.4.2
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata: {name: app-demo, namespace: demo}
+spec:
+  to: {kind: Service, name: app-demo}
+  port: {targetPort: 8080}
+```
+
+Ejecuta una de estas llamadas:
+
+```text
+ansible-navigator run playbooks/deploy_k8s.yml -i inventories/dev/hosts.yml --eei <imagen-ee> --extra-vars @deploy-vars.json -m stdout
+ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy_k8s.yml -e @deploy-vars.json
+```
+
+En AAP usa las llamadas del caso 1C.
+
+#### 1C. Completo
+
+Crea `deploy-vars.json`:
+
+```json
+{
+  "target": "k8s-dev",
+  "app_name": "app-demo",
+  "namespace": "demo",
+  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/values.tar.gz",
+  "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
+  "k8s_manifest_kinds": [
+    "ConfigMap",
+    "Deployment",
+    "Service",
+    "Route",
+    "HorizontalPodAutoscaler"
+  ],
+  "strategy_deploy_k8s_render_manifests": true,
+  "k8s_restart_after_config": false
+}
+```
+
+Extracto de `values-dev.yaml`:
+
+```yaml
+image:
+  repository: registry.example.com/app-demo
+  tag: "1.4.2"
+config:
+  enabled: true
+  LOG_LEVEL: info
+service:
+  enabled: true
   port: 8080
 route:
   enabled: true
@@ -968,31 +1085,61 @@ autoscaling:
   maxReplicas: 5
 ```
 
-En el paso 6, `k8s_ops.render_manifests` ejecuta Helm template con `charts/k8s-app` y genera los cinco kinds en YAML multi-documento. El paso 7, `k8s_ops.classify`, exige que los kinds coincidan exactamente con los cinco declarados; un kind extra o faltante detiene la ejecución antes de conectar al clúster. Extracto de los documentos renderizados:
+YAML renderizado:
 
 ```yaml
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: ms-pagos, namespace: pagos-dev}
+metadata: {name: app-demo, namespace: demo}
+data:
+  LOG_LEVEL: info
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: ms-pagos, namespace: pagos-dev}
+metadata: {name: app-demo, namespace: demo}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: app-demo}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: app-demo}
+    spec:
+      containers:
+        - name: app-demo
+          image: registry.example.com/app-demo:1.4.2
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: ms-pagos, namespace: pagos-dev}
+metadata: {name: app-demo, namespace: demo}
+spec:
+  selector: {app.kubernetes.io/name: app-demo}
+  ports:
+    - port: 8080
+      targetPort: 8080
 ---
 apiVersion: route.openshift.io/v1
 kind: Route
-metadata: {name: ms-pagos, namespace: pagos-dev}
+metadata: {name: app-demo, namespace: demo}
+spec:
+  to: {kind: Service, name: app-demo}
+  port: {targetPort: 8080}
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
-metadata: {name: ms-pagos, namespace: pagos-dev}
+metadata: {name: app-demo, namespace: demo}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: app-demo}
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 80}
 ```
 
-Ejecuta una de estas llamadas con el JSON de este ejemplo:
+Ejecuta una de estas llamadas:
 
 ```text
 ansible-navigator run playbooks/deploy_k8s.yml -i inventories/dev/hosts.yml --eei <imagen-ee> --extra-vars @deploy-vars.json -m stdout
@@ -1010,7 +1157,7 @@ Salida esperada resumida:
 2 secrets_ops.read: ocp_token disponible
 3 deploy_record.start: registro abierto
 4 file_ops.download: paquete descargado y checksum válido
-5 archive_ops.extract: values-dev.yaml extraído
+5 archive_ops.extract: paquete extraído
 6 k8s_ops.render_manifests: cinco kinds renderizados
 7 k8s_ops.classify: cinco kinds declarados validados
 8 k8s_ops.connect: conexión y permisos válidos
@@ -1023,16 +1170,66 @@ Salida esperada resumida:
 15 always: temporales eliminados y registro cerrado; ok
 ```
 
-Para cualquiera de los dos ejemplos, si JFrog Artifactory exige autenticación, sustituye en `host_vars/ocp-dev-pagos.yml` la lista y el mapa por este fragmento; conserva las demás variables. El JSON no lleva credenciales. El paso 4 usa `file_ops.download_auth` y CyberArk aporta el usuario y token de acceso.
+### Caso 2: sin renderizado (descarga, validación y aplicación directa)
+
+El paquete de JFrog Artifactory contiene manifiestos YAML ya renderizados. Con `strategy_deploy_k8s_render_manifests: false`, el paso 6 se omite y el paso 7 lee `extraido/`, rechaza marcadores sin resolver y exige coincidencia exacta entre los kinds presentes y `k8s_manifest_kinds` antes de conectar. Crea `deploy-vars.json` para un Deployment:
+
+```json
+{
+  "target": "k8s-dev",
+  "app_name": "app-demo",
+  "namespace": "demo",
+  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz",
+  "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
+  "k8s_manifest_kinds": [
+    "Deployment"
+  ],
+  "strategy_deploy_k8s_render_manifests": false,
+  "k8s_restart_after_config": false
+}
+```
+
+Sustituye el checksum de ejemplo por el SHA-256 real del paquete. Ejecuta una de estas llamadas:
+
+```text
+ansible-navigator run playbooks/deploy_k8s.yml -i inventories/dev/hosts.yml --eei <imagen-ee> --extra-vars @deploy-vars.json -m stdout
+ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy_k8s.yml -e @deploy-vars.json
+awx job_templates launch <id> --extra_vars @deploy-vars.json
+POST /api/controller/v2/job_templates/<id>/launch/
+```
+
+Para la API envía `{"extra_vars": {...}}`, con el objeto completo de `deploy-vars.json` en `extra_vars`.
+
+Si JFrog Artifactory exige autenticación, aplica esta variante a ambos casos: sustituye en `host_vars/k8s-dev.yml` la lista y el mapa por el siguiente fragmento y conserva las demás variables. El JSON no lleva credenciales. El paso 4 usa `file_ops.download_auth` y CyberArk aporta el usuario y token de acceso.
 
 ```yaml
 strategy_deploy_k8s_secrets: [ocp_token, jfrog_repo]
 strategy_deploy_k8s_secrets_map:
   ocp_token:
-    path: "Safe=OCP-DEV;Object=sa-deploy-pagos"
+    path: "Safe=OCP-DEV;Object=sa-deploy-app-demo"
   jfrog_repo:
-    path: "Safe=ARTIFACTS;Object=jfrog-ro-ms-pagos"
+    path: "Safe=ARTIFACTS;Object=jfrog-ro-app-demo"
     fields: [username, access_token]
+```
+
+Salida esperada resumida:
+
+```text
+1 preflight: parámetros y conectividad válidos
+2 secrets_ops.read: ocp_token disponible
+3 deploy_record.start: registro abierto
+4 file_ops.download: paquete descargado y checksum válido
+5 archive_ops.extract: paquete extraído
+6 k8s_ops.render_manifests: omitido
+7 k8s_ops.classify: Deployment declarado validado
+8 k8s_ops.connect: conexión y permisos válidos
+9 dry-run server-side: validado
+10 k8s_ops.info: estado anterior guardado
+11 k8s_ops.apply: objetos aplicados
+12 k8s_ops.rollout_restart: omitido; hay workload
+13 k8s_ops.rollout_status: Deployment disponible
+14 rescue: omitido
+15 always: temporales eliminados y registro cerrado; ok
 ```
 
 | Código | Resultado |
