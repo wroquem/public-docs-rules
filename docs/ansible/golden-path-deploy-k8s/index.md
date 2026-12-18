@@ -245,6 +245,45 @@ Las rutas `deploy_record_facts_dir` y `deploy_record_log_dir` se detallan en [Qu
 # Con gathering = explicit en ansible.cfg no hace falta gather_facts.
 ```
 
+El playbook recibe estos siete atributos obligatorios desde el JSON:
+
+| Atributo | Valor de ejemplo |
+| --- | --- |
+| `target` | `k8s-dev` |
+| `app_name` | `app-demo` |
+| `namespace` | `demo` |
+| `artifact_url` | `https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz` |
+| `artifact_sha256` | `ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890` |
+| `k8s_manifest_kinds` | `["Deployment"]` |
+| `k8s_restart_after_config` | `false` |
+
+Contenido de `deploy-vars.json`:
+
+```json
+{
+  "target": "k8s-dev",
+  "app_name": "app-demo",
+  "namespace": "demo",
+  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz",
+  "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
+  "k8s_manifest_kinds": ["Deployment"],
+  "k8s_restart_after_config": false
+}
+```
+
+Ejecución pasando el archivo de atributos:
+
+```bash
+ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @deploy-vars.json
+```
+
+La misma ejecución pasando los atributos directamente:
+
+```bash
+ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml \
+  -e '{"target": "k8s-dev", "app_name": "app-demo", "namespace": "demo", "artifact_url": "https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz", "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890", "k8s_manifest_kinds": ["Deployment"], "k8s_restart_after_config": false}'
+```
+
 Para ejecutarlo directamente, selecciona el inventario y el archivo de variables del entorno:
 
 ```bash

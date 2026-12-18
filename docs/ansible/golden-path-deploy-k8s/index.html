@@ -227,6 +227,31 @@
 # Con gathering = explicit en ansible.cfg no hace falta gather_facts.
 </code></pre></div>
 </div>
+<p>El playbook recibe estos siete atributos obligatorios desde el JSON:</p>
+<div class="table-wrap"><table><thead><tr><th>Atributo</th><th>Valor de ejemplo</th></tr></thead><tbody>
+<tr><td><code>target</code></td><td><code>k8s-dev</code></td></tr>
+<tr><td><code>app_name</code></td><td><code>app-demo</code></td></tr>
+<tr><td><code>namespace</code></td><td><code>demo</code></td></tr>
+<tr><td><code>artifact_url</code></td><td><code>https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz</code></td></tr>
+<tr><td><code>artifact_sha256</code></td><td><code>ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890</code></td></tr>
+<tr><td><code>k8s_manifest_kinds</code></td><td><code>["Deployment"]</code></td></tr>
+<tr><td><code>k8s_restart_after_config</code></td><td><code>false</code></td></tr>
+</tbody></table></div>
+<p>Contenido de <code>deploy-vars.json</code>:</p>
+<pre class="code" tabindex="0"><code class="language-json">{
+  "target": "k8s-dev",
+  "app_name": "app-demo",
+  "namespace": "demo",
+  "artifact_url": "https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz",
+  "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
+  "k8s_manifest_kinds": ["Deployment"],
+  "k8s_restart_after_config": false
+}</code></pre>
+<p>Ejecución pasando el archivo de atributos:</p>
+<pre tabindex="0"><code>ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @deploy-vars.json</code></pre>
+<p>La misma ejecución pasando los atributos directamente:</p>
+<pre tabindex="0"><code>ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml \
+  -e '{"target": "k8s-dev", "app_name": "app-demo", "namespace": "demo", "artifact_url": "https://artifactory.example.com/artifactory/generic-local/app-demo/1.4.2/manifests.tar.gz", "artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890", "k8s_manifest_kinds": ["Deployment"], "k8s_restart_after_config": false}'</code></pre>
 <p>Para ejecutarlo directamente, selecciona el inventario y el archivo de variables del entorno:</p><pre tabindex="0"><code>ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml</code></pre><p>En AAP, configura el Job Template con el playbook, inventario, credenciales y variables. El adaptador recibe la URL HTTPS y la autenticación desde el inventario y el gestor de secretos; devuelve una conexión usada para consultar, aplicar y verificar los objetos. El resultado de la estrategia se publica en <code>strategy_deploy_k8s_result</code>.</p><h3>Inventario: el alias y la conexión</h3>
 <p class="lead">El valor de <code>target</code> tiene que existir como host en el inventario. Ahí viven la URL de la API y el nombre de la credencial. El token no va en el inventario.</p>
 <pre class="code" tabindex="0"><code class="language-yaml"># inventories/dev/hosts.yml  (extracto)
