@@ -34,7 +34,7 @@
     quiet: true
   loop: >-
     {{ query('ansible.builtin.varnames', '(?i)(password|passwd|token|secret|api_key|client_key|kubeconfig)')
-    | difference(['strategy_deploy_k8s_secrets_backend', 'strategy_deploy_k8s_secrets_fallback',
+    | difference(['strategy_deploy_k8s_secrets_warn_before_days', 'strategy_deploy_k8s_secrets_backend', 'strategy_deploy_k8s_secrets_fallback',
     'strategy_deploy_k8s_secrets_backend_options', 'strategy_deploy_k8s_secrets_map', 'strategy_deploy_k8s_secrets',
     'strategy_deploy_k8s_token_check', 'strategy_deploy_k8s_token_min_days',
     'strategy_deploy_k8s_token_serviceaccount', 'strategy_deploy_k8s_token_duration']) }}
