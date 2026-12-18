@@ -1,4 +1,13 @@
 ---
+- name: Strategy_deploy_k8s | Exigir variables de registro válidas
+  ansible.builtin.assert:
+    that:
+      - vars[item] is defined and vars[item] is string and vars[item] | length > 0
+    fail_msg: "La variable {{ item }} debe estar definida, ser texto y no estar vacía."
+    quiet: true
+  loop:
+    - strategy_deploy_k8s_stack
+    - strategy_deploy_k8s_strategy
 - name: Strategy_deploy_k8s | Exigir entradas válidas
   ansible.builtin.assert:
     that:
