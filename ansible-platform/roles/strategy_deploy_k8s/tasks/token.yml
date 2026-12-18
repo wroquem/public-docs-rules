@@ -46,10 +46,14 @@
         - name: Strategy_deploy_k8s | Indicar requisitos de renovación
           ansible.builtin.set_fact:
             __strategy_deploy_k8s_token_step: requisitos de renovación, se necesita gestor de origen y ServiceAccount propio
+        - name: Strategy_deploy_k8s | Seleccionar nombre del token
+          ansible.builtin.set_fact:
+            __strategy_deploy_k8s_token_name: "{{ 'ocp_token' if 'ocp_token' in secrets_ops_sources else 'token' }}"
+          no_log: true
         - name: Strategy_deploy_k8s | Exigir origen y ServiceAccount
           ansible.builtin.assert:
             that:
-              - secrets_ops_sources.token is defined
+              - secrets_ops_sources[__strategy_deploy_k8s_token_name] is defined
               - strategy_deploy_k8s_token_serviceaccount is defined
               - strategy_deploy_k8s_token_serviceaccount.namespace is defined
               - strategy_deploy_k8s_token_serviceaccount.name is defined
@@ -113,12 +117,12 @@
             apply:
               no_log: true
           vars:
-            secrets_ops_backend: "{{ secrets_ops_sources.token }}"
+            secrets_ops_backend: "{{ secrets_ops_sources[__strategy_deploy_k8s_token_name] }}"
             secrets_ops_backend_options: "{{ strategy_deploy_k8s_secrets_backend_options }}"
             secrets_ops_map: "{{ strategy_deploy_k8s_secrets_map }}"
-            secrets_ops_names: [token]
+            secrets_ops_names: "{{ [__strategy_deploy_k8s_token_name] }}"
             secrets_ops_values:
-              token: "{{ __strategy_deploy_k8s_new_token }}"
+              "{{ __strategy_deploy_k8s_token_name }}": "{{ __strategy_deploy_k8s_new_token }}"
           no_log: true
         - name: Strategy_deploy_k8s | Usar token renovado  # noqa: var-naming[no-role-prefix]
           ansible.builtin.set_fact:
