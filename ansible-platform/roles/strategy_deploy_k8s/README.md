@@ -14,7 +14,7 @@ Tras extraer el paquete, `strategy_deploy_k8s_render_manifests: true` ejecuta `k
 
 El target debe ser un único nodo de ejecución local con acceso al API; el lock y el registro se escriben en ese nodo.
 
-Los valores específicos de cada entorno pueden definirse en `group_vars` o `host_vars`. En el lab se usa `vars/deploy-k8s/<entorno>.yml`, pasado con `-e @` como en las demás estrategias. Las opciones obligatorias de conexión y entorno se suministran en el inventario o el archivo de entorno; las opciones opcionales se resuelven dentro del rol en las tareas o mediante `vars/main.yml`; el lab prohíbe directorios `defaults/` mediante `check_rules.py`.
+Los valores específicos de cada entorno pueden definirse en `group_vars` o `host_vars`. En el lab se usa `vars/deploy-k8s/<entorno>.yml`, pasado con `-e @` como en las demás estrategias. Las opciones obligatorias de conexión y entorno se suministran en el inventario o el archivo de entorno; las opciones de entrada se suministran desde fuera; el lab prohíbe directorios `defaults/` mediante `check_rules.py`.
 
 Las extra_vars del Job Template tienen la máxima precedencia. El archivo pasado con `-e @` también aporta extra_vars: si se suministran varias fuentes de extra_vars, el valor definido en último lugar prevalece. Configure el Job Template para que sus entradas se apliquen después del archivo de entorno.
 
@@ -50,7 +50,7 @@ Los secretos `token`, `client_key` y `password` se obtienen mediante `secrets_op
 
 ## Token de conexión
 
-Con autenticación por token, la estrategia consulta el clúster en solo lectura y comprueba localmente el vencimiento antes de conectar para desplegar. `strategy_deploy_k8s_token_check` activa la comprobación por defecto; `strategy_deploy_k8s_token_min_days` fija el umbral, por defecto 15 días. Si el token funciona pero vence pronto, se solicita otro para el ServiceAccount propio indicado por `strategy_deploy_k8s_token_serviceaccount` (namespace y name). `strategy_deploy_k8s_token_duration` solicita 2592000 segundos por defecto; el servidor puede acortar esa duración. El token nuevo se comprueba y guarda en el mismo gestor y ubicación de origen antes de usarlo.
+Con autenticación por token, la estrategia consulta el clúster en solo lectura y comprueba localmente el vencimiento antes de conectar para desplegar. `strategy_deploy_k8s_token_check` activa la comprobación; `strategy_deploy_k8s_token_min_days` fija el umbral en días. Si el token funciona pero vence pronto, se solicita otro para el ServiceAccount propio indicado por `strategy_deploy_k8s_token_serviceaccount` (namespace y name). `strategy_deploy_k8s_token_duration` fija la duración solicitada en segundos; el servidor puede acortar esa duración. El token nuevo se comprueba y guarda en el mismo gestor y ubicación de origen antes de usarlo.
 
 El administrador del clúster debe conceder una sola vez al ServiceAccount permiso `create` sobre `serviceaccounts/token` de sí mismo, restringido por `resourceNames` a su propio nombre. TokenRequest no revoca el token anterior. No hay una rutina programada aparte. Los tokens opacos que funcionan continúan con un aviso: no se pueden renovar automáticamente sin un vencimiento legible.
 

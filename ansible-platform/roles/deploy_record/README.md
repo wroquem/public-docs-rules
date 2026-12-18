@@ -10,7 +10,7 @@ Registro de despliegues: `deploy_record_facts_dir/deploy_<app>.fact` y `deploy_r
 
 | Propiedad | Valor |
 |---|---|
-| Atómico | No: rol transversal; para el registro usa `file_ops` (en Windows, `win_file_ops`) |
+| Atómico | No: rol transversal; para el registro usa `file_ops` |
 | Idempotente | No (cada corrida deja su registro) |
 | Vuelta atrás | No aplica: registra el resultado, incluido `rollback` y `rollback_fallido`. |
 
@@ -28,13 +28,9 @@ Registro de despliegues: `deploy_record_facts_dir/deploy_<app>.fact` y `deploy_r
 - Idempotencia: con `ok`, la misma versión y un fact `consistente` no escribe nada (segunda pasada
   `changed=0`). Con otro resultado siempre agrega una línea: cada intento fallido queda auditado.
 
-## Windows
-
-Rol compartido (ADR-010). En un nodo del grupo `windows` el fact es `deploy_<app>.json` (el setup de Windows lee `*.json` de su `fact_path`), las rutas llevan letra de unidad, el fact anterior se comprueba con `win_stat` (`validate_windows.yml`) y la escritura va por `win_file_ops` y `win_uri` (`finish_windows.yml`). El contenido del registro es el mismo en las dos plataformas. `deploy_record_ship_ca_path` no aplica en Windows. Las tareas Windows van siempre después de las Linux: una tarea saltada con `register` pisa la variable.
-
 ## Rotación y envío
 
-Antes de escribir, el rol rota el registro cuando supera `deploy_record_log_max_bytes` (10485760 bytes por defecto) y conserva `deploy_record_log_keep` archivos (5 por defecto). La última línea puede superar el umbral hasta la siguiente escritura. La operación usa `lineinfile` para conservar su comportamiento idempotente; la rotación limita el tamaño que debe reescribir. En Windows se aplica el mismo criterio.
+Antes de escribir, el rol rota el registro cuando supera `deploy_record_log_max_bytes` (10485760 bytes por defecto) y conserva `deploy_record_log_keep` archivos (5 por defecto). La última línea puede superar el umbral hasta la siguiente escritura. La operación usa `lineinfile` para conservar su comportamiento idempotente; la rotación limita el tamaño que debe reescribir.
 
 En Linux, `deploy_record_logrotate: true` instala una configuración de logrotate con los mismos límites y desactiva la rotación propia. Configure `deploy_record_logrotate_dir: /etc/logrotate.d`. El envío usa HTTPS; también admite HTTP dirigido a 127.0.0.1 para un colector local. Los avisos muestran solo el esquema, el host y el puerto, sin credenciales ni ruta.
 
@@ -113,7 +109,7 @@ Escribe fact y registro solo si hubo cambio de versión o el resultado no fue ok
     deploy_record_artifact_checksum: '{{ pagos_artifact_checksum }}'
     deploy_record_result: ok
     deploy_record_secret_sources:
-      db_password: ansible_vault
+      db_password: cyberark
     deploy_record_facts_dir: /etc/ansible/facts.d
     deploy_record_log_dir: /var/log/despliegues
     deploy_record_log_max_bytes: 10485760

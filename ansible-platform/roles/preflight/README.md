@@ -24,8 +24,6 @@ Comprobaciones previas al despliegue: disco, puertos, runtime, repositorio y art
 - `image` (`tasks_from: image`): Comprueba que la imagen existe en el registro y que su digest es el esperado (ECR, ACR, Artifact Registry, OCIR, OpenShift o genérico).
 - `platform` (`tasks_from: platform`): Exige que el nodo sea de la plataforma de la estrategia (grupo del inventario y sistema real) y de una versión de la matriz.
 
-**Windows (ADR-010):** rol compartido. Cada operación elige su camino por el grupo `windows` del inventario: en Linux corre como siempre y en Windows incluye `<op>_windows.yml` (win_powershell, win_service_info, win_wait_for, win_command, win_uri). En Windows, `disk` exige una ruta con letra de unidad, `window` lee la hora en el controlador (Windows PowerShell 5.1 no conoce las zonas IANA) y `signature` e `image` fallan con un mensaje claro porque no aplican. `platform` cruza el grupo del inventario con el sistema real y sirve en las dos plataformas.
-
 Las opciones de cada entry point, su tipo, si son obligatorias y su descripción están en `meta/argument_specs.yml`.
 
 Los tiempos de espera no van fijos en las tareas. `artifact` y `repository` aceptan `preflight_http_timeout`
@@ -219,19 +217,19 @@ Comprueba que la imagen existe en el registro y que su digest es el esperado.
 
 Exige que el nodo sea de la plataforma de la estrategia (grupo del inventario y sistema real) y de una versión de la matriz.
 
-**Cuándo usarla:** Primera comprobación de una estrategia Windows (o Linux), para que un nodo mal clasificado en el CMDB falle antes de tocar nada.
+**Cuándo usarla:** Primera comprobación de una estrategia Linux, para que un nodo mal clasificado en el CMDB falle antes de tocar nada.
 
 **Salida:** Ninguna; falla si la plataforma o la versión del nodo no son las esperadas.
 
 ```yaml
-- name: Pagos | Exigir Windows Server de la matriz
+- name: Pagos | Exigir Linux de la matriz
   ansible.builtin.include_role:
     name: preflight
     tasks_from: platform
   vars:
-    preflight_platform: windows
+    preflight_platform: linux
     preflight_platform_versions:
-      - '2022'
+      - '9'
       - '2025'
 ```
 

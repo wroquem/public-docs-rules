@@ -6,6 +6,7 @@ exclude_paths:
   - .ansible/
   - tests/sample-apps/
   - tools/
+  - vars/deploy-k8s/values-*.yaml
 # galaxy[no-changelog]: las versiones de la collection se describen en el README y en git, sin
 # archivo de cambios aparte.
 skip_list:

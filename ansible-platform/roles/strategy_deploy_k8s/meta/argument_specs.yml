@@ -59,7 +59,7 @@ argument_specs:
       strategy_deploy_k8s_secrets_fallback:
         type: list
         description: Gestores de respaldo en orden de consulta.
-        required: false
+        required: true
         elements: str
       strategy_deploy_k8s_secrets_backend_options:
         type: dict
@@ -150,20 +150,17 @@ argument_specs:
         required: false
         description: Segundos entre comprobaciones de salud.
       strategy_deploy_k8s_token_check:
-        required: false
+        required: true
         type: bool
         description: Activa la comprobación del token de conexión.
-        default: true
       strategy_deploy_k8s_token_min_days:
-        required: false
+        required: true
         type: int
         description: 'Días mínimos restantes, entero no negativo.'
-        default: 15
       strategy_deploy_k8s_token_duration:
-        required: false
+        required: true
         type: int
         description: 'Duración solicitada en segundos, entero positivo.'
-        default: 2592000
       strategy_deploy_k8s_token_serviceaccount:
         required: false
         type: dict

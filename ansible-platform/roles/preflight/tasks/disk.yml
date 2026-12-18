@@ -23,7 +23,6 @@
   ansible.builtin.import_tasks: validate.yml
 
 - name: Preflight | Medir el disco en Linux
-  when: "'windows' not in group_names"
   block:
     - name: Preflight | Medir el espacio libre
       ansible.builtin.command:
@@ -39,7 +38,3 @@
           Espacio libre insuficiente en {{ preflight_disk_path }}: {{ __preflight_df.stdout_lines[-1] | trim }}
           y se exigen {{ preflight_disk_min_mb }}M.
         quiet: true
-
-- name: Preflight | Medir el disco en Windows
-  ansible.builtin.include_tasks: disk_windows.yml
-  when: "'windows' in group_names"

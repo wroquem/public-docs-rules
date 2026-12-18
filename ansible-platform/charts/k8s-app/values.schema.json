@@ -14,10 +14,8 @@
           "minLength": 1
         },
         "tag": {
-          "type": [
-            "string",
-            "number"
-          ]
+          "type": "string",
+          "minLength": 1
         },
         "pullPolicy": {
           "enum": [
@@ -27,7 +25,12 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "tag",
+        "pullPolicy"
+      ]
     },
     "serviceAccount": {
       "type": "object",
@@ -36,7 +39,10 @@
           "type": "boolean"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
     },
     "config": {
       "type": "object",
@@ -51,7 +57,10 @@
           "number",
           "boolean"
         ]
-      }
+      },
+      "required": [
+        "enabled"
+      ]
     },
     "secret": {
       "type": "object",
@@ -66,7 +75,29 @@
           }
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ]
+          }
+        }
+      ]
     },
     "service": {
       "type": "object",
@@ -80,7 +111,11 @@
           "maximum": 65535
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "port"
+      ]
     },
     "route": {
       "type": "object",
@@ -92,7 +127,34 @@
           "type": "string"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "host"
+            ],
+            "properties": {
+              "host": {
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
     },
     "autoscaling": {
       "type": "object",
@@ -113,7 +175,31 @@
           "minimum": 1
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "minReplicas",
+              "maxReplicas",
+              "targetCPUUtilizationPercentage"
+            ]
+          }
+        }
+      ]
     },
     "pdb": {
       "type": "object",
@@ -126,7 +212,29 @@
           "minimum": 0
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "minAvailable"
+            ]
+          }
+        }
+      ]
     },
     "networkPolicy": {
       "type": "object",
@@ -141,7 +249,29 @@
           }
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "ingress"
+            ]
+          }
+        }
+      ]
     },
     "pvc": {
       "type": "object",
@@ -161,17 +291,76 @@
           "minLength": 1
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "required": [
+              "accessModes",
+              "size"
+            ]
+          }
+        }
+      ]
     },
     "securityContext": {
-      "type": "object"
+      "type": "object",
+      "minProperties": 1
     },
     "probes": {
-      "type": "object"
+      "type": "object",
+      "required": [
+        "liveness",
+        "readiness"
+      ],
+      "properties": {
+        "liveness": {
+          "type": "object",
+          "minProperties": 1
+        },
+        "readiness": {
+          "type": "object",
+          "minProperties": 1
+        }
+      }
     },
     "resources": {
-      "type": "object"
+      "type": "object",
+      "minProperties": 1
+    },
+    "automountServiceAccountToken": {
+      "type": "boolean"
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "required": [
+    "replicaCount",
+    "image",
+    "serviceAccount",
+    "config",
+    "secret",
+    "service",
+    "route",
+    "autoscaling",
+    "pdb",
+    "networkPolicy",
+    "pvc",
+    "securityContext",
+    "probes",
+    "resources",
+    "automountServiceAccountToken"
+  ]
 }

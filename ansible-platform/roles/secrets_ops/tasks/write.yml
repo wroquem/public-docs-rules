@@ -12,23 +12,6 @@
 #   Opcionales: ninguna
 # Salida: secrets_ops_write_result (nombre -> booleano, sin valores).
 #
-# Ejemplo (tarea de una estrategia, con valores reales):
-#   - name: Pagos | Escribir el secreto de la aplicación
-#     ansible.builtin.include_role:
-#       name: secrets_ops
-#       tasks_from: write
-#     vars:
-#       secrets_ops_backend: ansible_vault
-#       secrets_ops_backend_options:
-#         ansible_vault:
-#           file: /srv/ansible/secretos/dev.vault.yml
-#       secrets_ops_map:
-#         db_password:
-#           path: dev/pagos-api/db#password
-#       secrets_ops_names:
-#         - db_password
-#       secrets_ops_values:
-#         db_password: '{{ app_secrets.db_password }}'
 # --------------------------------------------------------------------------------------------------
 - name: Secrets_ops | Validar la escritura
   ansible.builtin.import_tasks: write_validate.yml

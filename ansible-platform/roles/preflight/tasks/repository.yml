@@ -23,7 +23,6 @@
   ansible.builtin.import_tasks: validate.yml
 
 - name: Preflight | Consultar el repositorio desde Linux
-  when: "'windows' not in group_names"
   block:
     - name: Preflight | Consultar el repositorio
       ansible.builtin.uri:
@@ -37,7 +36,3 @@
              else __preflight_specs.argument_specs.repository.options.preflight_http_timeout.default }}
       check_mode: false
       changed_when: false
-
-- name: Preflight | Consultar el repositorio desde Windows
-  ansible.builtin.include_tasks: repository_windows.yml
-  when: "'windows' in group_names"
