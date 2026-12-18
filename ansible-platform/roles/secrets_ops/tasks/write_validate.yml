@@ -1,0 +1,61 @@
+---
+- name: Secrets_ops | Exigir gestor y opciones de escritura válidos
+  ansible.builtin.assert:
+    that:
+      - secrets_ops_backend in ['ansible_vault', 'openbao', 'infisical', 'cyberark']
+      - secrets_ops_backend in secrets_ops_backend_options
+    fail_msg: "Gestor {{ secrets_ops_backend }} inválido o sin opciones para escribir secretos."
+    quiet: true
+
+- name: Secrets_ops | Exigir nombres estándar válidos y presentes en el mapa
+  ansible.builtin.assert:
+    that:
+      - item is match('^[a-z][a-z0-9_]*$')
+      - item in secrets_ops_map
+    fail_msg: "Secreto '{{ item }}': el nombre debe cumplir ^[a-z][a-z0-9_]*$ y estar en secrets_ops_map."
+    quiet: true
+  loop: "{{ secrets_ops_names }}"
+
+- name: Secrets_ops | Exigir nombres estándar únicos y al menos uno
+  ansible.builtin.assert:
+    that:
+      - secrets_ops_names | length > 0
+      - secrets_ops_names | unique | length == secrets_ops_names | length
+    fail_msg: secrets_ops_names no puede estar vacío ni repetir nombres.
+    quiet: true
+
+- name: Secrets_ops | Exigir ubicaciones válidas en el mapa
+  ansible.builtin.assert:
+    that:
+      - secrets_ops_map[__secrets_ops_name] is mapping
+      - secrets_ops_map[__secrets_ops_name].path is defined
+      - secrets_ops_map[__secrets_ops_name].path is string
+      - secrets_ops_map[__secrets_ops_name].path is match('^[A-Za-z0-9][A-Za-z0-9/_.-]*#[A-Za-z0-9_.-]+$')
+      - >-
+        secrets_ops_map[__secrets_ops_name].backends is not defined
+        or (secrets_ops_map[__secrets_ops_name].backends is mapping
+            and secrets_ops_map[__secrets_ops_name].backends | dict2items | map(attribute='key')
+                | reject('in', ['ansible_vault', 'infisical', 'openbao', 'cyberark']) | list | length == 0
+            and secrets_ops_map[__secrets_ops_name].backends | dict2items | map(attribute='value')
+                | reject('match', '^[A-Za-z0-9][A-Za-z0-9/_.-]*#[A-Za-z0-9_.-]+$') | list | length == 0)
+    fail_msg: >-
+      secrets_ops_map['{{ __secrets_ops_name }}'] necesita path (ruta#clave) y, opcionalmente, backends
+      (gestor -> ruta#clave) solo con gestores conocidos.
+    quiet: true
+  loop: "{{ secrets_ops_names }}"
+  loop_control:
+    loop_var: __secrets_ops_name
+
+- name: Secrets_ops | Comprobar los valores de escritura
+  ansible.builtin.set_fact:
+    __secrets_ops_invalid_values: >-
+      {{ secrets_ops_names | reject('in', secrets_ops_values) | list
+         + (secrets_ops_values | dict2items | selectattr('value', 'in', ['', none])
+            | map(attribute='key') | intersect(secrets_ops_names) | list) }}
+  no_log: true
+
+- name: Secrets_ops | Exigir valores presentes y no vacíos
+  ansible.builtin.assert:
+    that: __secrets_ops_invalid_values | length == 0
+    fail_msg: "Gestor {{ secrets_ops_backend }}: faltan o están vacíos los valores de {{ __secrets_ops_invalid_values | join(', ') }}."
+    quiet: true

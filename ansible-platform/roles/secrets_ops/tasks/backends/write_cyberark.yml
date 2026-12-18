@@ -1,0 +1,4 @@
+---
+- name: Secrets_ops | Informar que CyberArk no está integrado
+  ansible.builtin.fail:
+    msg: "CyberArk: adaptador sin integrar."

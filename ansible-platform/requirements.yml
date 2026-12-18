@@ -1,0 +1,36 @@
+---
+# Collections del control node con versión exacta. community.general 12.x es la última
+# rama compatible con ansible-core 2.18 (la 14.x exige 2.19). Se instalan con:
+#   ansible-galaxy collection install -r requirements.yml
+collections:
+  # archive, opentelemetry (callback), sefcontext y seport (selinux_ops), haproxy (lb_ops) y npm
+  # (node_ops), zypper (system_ops), zypper_repository (repo_ops) y ufw (firewall_ops).
+  - name: community.general
+    version: "12.6.0"
+  # Callback profile_tasks (tiempo por tarea), firewalld (firewall_ops), seboolean (selinux_ops) y
+  # authorized_key (user_ops).
+  - name: ansible.posix
+    version: "2.2.2"
+  # Certificados y llaves (tls_ops): CA del lab, CSR, firma y lectura para validar la cadena.
+  # La 3.x exige ansible-core >= 2.17.
+  - name: community.crypto
+    version: "3.5.1"
+  # Imágenes y contenedores podman (container_ops).
+  - name: containers.podman
+    version: "1.21.2"
+  # Roles Windows (win_*_ops y win_common_handlers, v2.11.0): módulos win_* y conexión psrp/winrm.
+  - name: ansible.windows
+    version: "2.8.0"
+  - name: community.windows
+    version: "2.3.0"
+  # Sitios, grupos de aplicaciones, aplicaciones y directorios virtuales de IIS (win_iis_ops).
+  - name: microsoft.iis
+    version: "1.3.0"
+  # Kubernetes y OpenShift (k8s_ops, helm_ops, argocd_ops): k8s, k8s_info, helm y openshift_auth.
+  - name: kubernetes.core
+    version: "6.6.0"
+  - name: community.okd
+    version: "6.0.0"
+  # Cambios en ServiceNow (change_ops, proveedor servicenow).
+  - name: servicenow.itsm
+    version: "2.17.0"

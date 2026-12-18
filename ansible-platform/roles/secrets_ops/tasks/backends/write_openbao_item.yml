@@ -1,0 +1,62 @@
+---
+- name: Secrets_ops | Leer la versión actual de OpenBao
+  ansible.builtin.uri:
+    url: "{{ secrets_ops_backend_options.openbao.url }}/v1/{{ secrets_ops_backend_options.openbao.mount }}/data/{{ __secrets_ops_item.value.split('#')[0] }}"
+    method: GET
+    headers:
+      X-Vault-Token: "{{ lookup('ansible.builtin.file', secrets_ops_backend_options.openbao.token_file) }}"
+    return_content: true
+    status_code: [200, 404]
+    validate_certs: "{{ secrets_ops_backend_options.openbao.validate_certs }}"
+    timeout: "{{ secrets_ops_backend_options.openbao.timeout }}"
+  check_mode: false
+  register: __secrets_ops_bao_read
+  failed_when: false
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Secrets_ops | Clasificar la respuesta de la lectura en OpenBao
+  ansible.builtin.set_fact:
+    __secrets_ops_http_status: "{{ __secrets_ops_bao_read.status if __secrets_ops_bao_read.status is defined else -1 }}"
+  no_log: true
+
+- name: Secrets_ops | Exigir lectura válida de OpenBao
+  ansible.builtin.assert:
+    that: __secrets_ops_http_status | int in [200, 404]
+    fail_msg: "OpenBao falló al leer {{ __secrets_ops_item.key }} (HTTP {{ __secrets_ops_http_status }})."
+    quiet: true
+
+- name: Secrets_ops | Actualizar la versión de OpenBao
+  ansible.builtin.uri:
+    url: "{{ secrets_ops_backend_options.openbao.url }}/v1/{{ secrets_ops_backend_options.openbao.mount }}/data/{{ __secrets_ops_item.value.split('#')[0] }}"
+    method: POST
+    headers:
+      X-Vault-Token: "{{ lookup('ansible.builtin.file', secrets_ops_backend_options.openbao.token_file) }}"
+    body_format: json
+    body: >-
+      {{ {'options': {'cas': (__secrets_ops_bao_read.json.data.metadata.version | int
+          if __secrets_ops_bao_read.status == 200 else 0)},
+          'data': (__secrets_ops_bao_read.json.data.data if __secrets_ops_bao_read.status == 200 else {})
+          | combine({__secrets_ops_item.value.split('#')[1]: __secrets_ops_values_to_write[__secrets_ops_item.key]})} }}
+    status_code: [200, 204]
+    validate_certs: "{{ secrets_ops_backend_options.openbao.validate_certs }}"
+    timeout: "{{ secrets_ops_backend_options.openbao.timeout }}"
+  register: __secrets_ops_bao_write
+  failed_when: false
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Secrets_ops | Clasificar la respuesta de la escritura en OpenBao
+  ansible.builtin.set_fact:
+    __secrets_ops_http_status: "{{ __secrets_ops_bao_write.status if __secrets_ops_bao_write.status is defined else -1 }}"
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Secrets_ops | Exigir escritura válida en OpenBao
+  ansible.builtin.assert:
+    that: __secrets_ops_http_status | int in [200, 204]
+    fail_msg: "OpenBao falló al escribir {{ __secrets_ops_item.key }} (HTTP {{ __secrets_ops_http_status }})."
+    quiet: true
+  when: not ansible_check_mode

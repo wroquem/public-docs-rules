@@ -1,0 +1,91 @@
+---
+# --------------------------------------------------------------------------------------------------
+# k8s_ops | token_check: Comprueba acceso y vencimiento local de un token.
+#
+# Cuándo usarla: Antes de conectar, para comprobar el acceso y vencimiento del token.
+# Cómo funciona: Consulta el clúster y decodifica el claim exp sin verificar la firma.
+#
+# Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
+#   Obligatorias: k8s_ops_api_url, k8s_ops_token
+#   Opcionales: k8s_ops_ca_path, k8s_ops_token_min_days
+# Salida: k8s_ops_result con estado y exp_conocida.
+#
+# Ejemplo (tarea de una estrategia, con valores reales):
+#   - name: Pagos | Comprobar token de conexión
+#     ansible.builtin.include_role:
+#       name: k8s_ops
+#       tasks_from: token_check
+#     vars:
+#       k8s_ops_api_url: https://api.example.com:6443
+#       k8s_ops_token: '{{ app_secrets.token }}'
+#       k8s_ops_token_min_days: 15
+# --------------------------------------------------------------------------------------------------
+- name: K8s_ops | Aplicar default declarado de k8s_ops_token_min_days
+  ansible.builtin.set_fact:
+    k8s_ops_token_min_days: >-
+      {{ (lookup('ansible.builtin.file', role_path ~ '/meta/argument_specs.yml') | from_yaml)
+          .argument_specs.token_check.options.k8s_ops_token_min_days.default }}
+  when: k8s_ops_token_min_days is not defined
+
+- name: K8s_ops | Validar patrones del token
+  ansible.builtin.import_tasks: validate.yml
+
+- name: K8s_ops | Exigir umbral válido
+  ansible.builtin.assert:
+    that: (k8s_ops_token_min_days | int) >= 0
+    fail_msg: El umbral de días debe ser no negativo.
+    quiet: true
+
+- name: K8s_ops | Consultar el clúster con el token
+  kubernetes.core.k8s_cluster_info:
+    host: "{{ k8s_ops_api_url }}"
+    api_key: "{{ k8s_ops_token }}"
+    ca_cert: "{{ k8s_ops_ca_path | default(omit) }}"
+    validate_certs: true
+  register: __k8s_ops_token_probe
+  ignore_errors: true
+  no_log: true
+  check_mode: false
+
+- name: K8s_ops | Inicializar vencimiento desconocido
+  ansible.builtin.set_fact:
+    __k8s_ops_token_exp: 0
+    __k8s_ops_token_exp_known: false
+  no_log: true
+
+- name: K8s_ops | Ejecutar con limpieza de datos temporales
+  block:
+    - name: K8s_ops | Decodificar payload del JWT
+      ansible.builtin.set_fact:
+        __k8s_ops_token_payload: "{{ (k8s_ops_token.split('.')[1] | replace('-', '+') | replace('_', '/') + '===') | b64decode | from_json }}"
+      when: k8s_ops_token | token_payload_valido
+      no_log: true
+
+    - name: K8s_ops | Registrar vencimiento numérico
+      ansible.builtin.set_fact:
+        __k8s_ops_token_exp: "{{ __k8s_ops_token_payload.exp | int }}"
+        __k8s_ops_token_exp_known: true
+      when:
+        - k8s_ops_token | token_payload_valido
+        - __k8s_ops_token_payload.exp is defined
+        - __k8s_ops_token_payload.exp | token_exp_valido
+      no_log: true
+
+    - name: K8s_ops | Publicar estado del token
+      ansible.builtin.set_fact:
+        k8s_ops_result:
+          estado: >-
+            {%- if __k8s_ops_token_exp_known and (__k8s_ops_token_exp | int) <= (now(utc=true).timestamp() | int) -%}vencido
+            {%- elif __k8s_ops_token_probe is failed -%}inoperativo
+            {%- elif __k8s_ops_token_exp_known and (__k8s_ops_token_exp | int) <
+              (now(utc=true).timestamp() | int + (k8s_ops_token_min_days | int * 86400)) -%}por_vencer
+            {%- else -%}ok{%- endif -%}
+          exp_conocida: "{{ __k8s_ops_token_exp_known }}"
+          exp: "{{ __k8s_ops_token_exp }}"
+      no_log: true
+
+  always:
+    - name: K8s_ops | Limpiar datos temporales sensibles
+      ansible.builtin.set_fact:
+        __k8s_ops_token_payload: {}
+      no_log: true

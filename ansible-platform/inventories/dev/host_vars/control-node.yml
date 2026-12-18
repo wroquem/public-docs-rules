@@ -1,0 +1,3 @@
+---
+# El control node se gestiona a sí mismo sin SSH.
+ansible_connection: local
