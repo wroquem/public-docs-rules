@@ -1,0 +1,8 @@
+download_url: https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/cyberark-pas-1.0.40.tar.gz
+format_version: 1.0.0
+name: pas
+namespace: cyberark
+server: https://galaxy.ansible.com/api/
+signatures: []
+version: 1.0.40
+version_url: /api/content/published/v3/plugin/ansible/content/published/collections/index/cyberark/pas/versions/1.0.40/
