@@ -2,7 +2,7 @@
 - name: Secrets_ops | Exigir gestor y opciones de escritura válidos
   ansible.builtin.assert:
     that:
-      - secrets_ops_backend in ['ansible_vault', 'openbao', 'infisical', 'cyberark']
+      - secrets_ops_backend in ['openbao', 'infisical', 'cyberark']
       - secrets_ops_backend in secrets_ops_backend_options
     fail_msg: "Gestor {{ secrets_ops_backend }} inválido o sin opciones para escribir secretos."
     quiet: true
@@ -35,7 +35,7 @@
         secrets_ops_map[__secrets_ops_name].backends is not defined
         or (secrets_ops_map[__secrets_ops_name].backends is mapping
             and secrets_ops_map[__secrets_ops_name].backends | dict2items | map(attribute='key')
-                | reject('in', ['ansible_vault', 'infisical', 'openbao', 'cyberark']) | list | length == 0
+                | reject('in', ['infisical', 'openbao', 'cyberark']) | list | length == 0
             and secrets_ops_map[__secrets_ops_name].backends | dict2items | map(attribute='value')
                 | reject('match', '^[A-Za-z0-9][A-Za-z0-9/_.-]*#[A-Za-z0-9_.-]+$') | list | length == 0)
     fail_msg: >-

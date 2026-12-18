@@ -34,7 +34,6 @@
     shell_ops_readonly: true
     shell_ops_changed_when: false
   when:
-    - "'windows' not in group_names"
     - postflight_command_chdir is not defined
     - postflight_command_become_user is not defined
 
@@ -49,7 +48,6 @@
     shell_ops_readonly: true
     shell_ops_changed_when: false
   when:
-    - "'windows' not in group_names"
     - postflight_command_chdir is defined
     - postflight_command_become_user is not defined
 
@@ -64,7 +62,6 @@
     shell_ops_readonly: true
     shell_ops_changed_when: false
   when:
-    - "'windows' not in group_names"
     - postflight_command_chdir is not defined
     - postflight_command_become_user is defined
 
@@ -80,12 +77,10 @@
     shell_ops_readonly: true
     shell_ops_changed_when: false
   when:
-    - "'windows' not in group_names"
     - postflight_command_chdir is defined
     - postflight_command_become_user is defined
 
 - name: Postflight | Exigir la salida esperada
-  when: "'windows' not in group_names"
   ansible.builtin.assert:
     that: >-
       (postflight_command_match in (shell_ops_result.stdout_lines | map('trim') | list))
@@ -93,7 +88,3 @@
       (postflight_command_match in (shell_ops_result.stdout ~ shell_ops_result.stderr))
     fail_msg: "La salida del comando no contiene '{{ postflight_command_match }}'."
     quiet: true
-
-- name: Postflight | Comprobar el comando en Windows
-  ansible.builtin.include_tasks: command_windows.yml
-  when: "'windows' in group_names"

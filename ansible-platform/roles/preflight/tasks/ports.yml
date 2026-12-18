@@ -28,7 +28,6 @@
   ansible.builtin.import_tasks: validate.yml
 
 - name: Preflight | Comprobar los puertos en Linux
-  when: "'windows' not in group_names"
   block:
     - name: Preflight | Consultar el estado del servicio
       ansible.builtin.systemd_service:
@@ -64,7 +63,3 @@
           Hay puertos ocupados ({{ preflight_ports | join(', ') }}) y el servicio {{ preflight_service }}
           no está activo, así que los ocupa otro proceso.
         quiet: true
-
-- name: Preflight | Comprobar los puertos en Windows
-  ansible.builtin.include_tasks: ports_windows.yml
-  when: "'windows' in group_names"

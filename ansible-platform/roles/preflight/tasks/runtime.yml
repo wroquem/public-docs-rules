@@ -24,7 +24,6 @@
 #       preflight_runtime_match: version "21
 # --------------------------------------------------------------------------------------------------
 - name: Preflight | Comprobar el runtime en Linux
-  when: "'windows' not in group_names"
   block:
     - name: Preflight | Ejecutar el comando de versión
       ansible.builtin.command:
@@ -38,7 +37,3 @@
         that: preflight_runtime_match in (__preflight_runtime.stdout ~ __preflight_runtime.stderr)
         fail_msg: "La salida de {{ preflight_runtime_argv | join(' ') }} no contiene '{{ preflight_runtime_match }}'."
         quiet: true
-
-- name: Preflight | Comprobar el runtime en Windows
-  ansible.builtin.include_tasks: runtime_windows.yml
-  when: "'windows' in group_names"

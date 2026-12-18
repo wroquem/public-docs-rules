@@ -38,7 +38,7 @@
 #       deploy_record_artifact_checksum: '{{ pagos_artifact_checksum }}'
 #       deploy_record_result: ok
 #       deploy_record_secret_sources:
-#         db_password: ansible_vault
+#         db_password: cyberark
 #       deploy_record_facts_dir: /etc/ansible/facts.d
 #       deploy_record_log_dir: /var/log/despliegues
 #       deploy_record_log_max_bytes: 10485760
@@ -68,7 +68,6 @@
     dest: "{{ deploy_record_logrotate_dir }}/deploy-record-{{ deploy_record_app }}"
     mode: "0644"
   when:
-    - "'windows' not in group_names"
     - __deploy_record_logrotate | bool
 
 - name: Deploy_record | Escribir el registro
@@ -106,7 +105,6 @@
       when: deploy_record_secret_sources is defined and deploy_record_secret_sources | length > 0
 
     - name: Deploy_record | Escribir en un nodo Linux
-      when: "'windows' not in group_names"
       block:
         - name: Deploy_record | Crear los directorios del registro
           ansible.builtin.include_role:
@@ -173,11 +171,6 @@
           failed_when: false
           no_log: true
           when: deploy_record_ship_url is defined
-
-    # Va después del bloque Linux: si fuera antes, las tareas saltadas de Linux pisarían __deploy_record_ship.
-    - name: Deploy_record | Escribir en un nodo Windows
-      ansible.builtin.include_tasks: finish_windows.yml
-      when: "'windows' in group_names"
 
     - name: Deploy_record | Calcular si el envío llegó
       ansible.builtin.set_fact:

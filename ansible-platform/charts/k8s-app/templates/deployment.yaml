@@ -19,7 +19,7 @@ spec:
       {{- if .Values.serviceAccount.enabled }}
       serviceAccountName: {{ include "k8s-app.name" . }}
       {{- end }}
-      automountServiceAccountToken: false
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
       containers:
         - name: {{ include "k8s-app.name" . }}
           image: {{ printf "%s:%s" .Values.image.repository (.Values.image.tag | toString) | quote }}

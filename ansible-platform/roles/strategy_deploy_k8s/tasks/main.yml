@@ -1,25 +1,4 @@
 ---
-- name: Strategy_deploy_k8s | Aplicar default declarado de strategy_deploy_k8s_token_check
-  ansible.builtin.set_fact:
-    strategy_deploy_k8s_token_check: >-
-      {{ (lookup('ansible.builtin.file', role_path ~ '/meta/argument_specs.yml') | from_yaml)
-          .argument_specs.main.options.strategy_deploy_k8s_token_check.default }}
-  when: strategy_deploy_k8s_token_check is not defined
-
-- name: Strategy_deploy_k8s | Aplicar default declarado de strategy_deploy_k8s_token_min_days
-  ansible.builtin.set_fact:
-    strategy_deploy_k8s_token_min_days: >-
-      {{ (lookup('ansible.builtin.file', role_path ~ '/meta/argument_specs.yml') | from_yaml)
-          .argument_specs.main.options.strategy_deploy_k8s_token_min_days.default }}
-  when: strategy_deploy_k8s_token_min_days is not defined
-
-- name: Strategy_deploy_k8s | Aplicar default declarado de strategy_deploy_k8s_token_duration
-  ansible.builtin.set_fact:
-    strategy_deploy_k8s_token_duration: >-
-      {{ (lookup('ansible.builtin.file', role_path ~ '/meta/argument_specs.yml') | from_yaml)
-          .argument_specs.main.options.strategy_deploy_k8s_token_duration.default }}
-  when: strategy_deploy_k8s_token_duration is not defined
-
 - name: Strategy_deploy_k8s | Validar patrones
   ansible.builtin.import_tasks: validate.yml
 
@@ -62,7 +41,7 @@
       no_log: true
   vars:
     secrets_ops_backend: "{{ strategy_deploy_k8s_secrets_backend }}"
-    secrets_ops_fallback: "{{ strategy_deploy_k8s_secrets_fallback | default([]) }}"
+    secrets_ops_fallback: "{{ strategy_deploy_k8s_secrets_fallback }}"
     secrets_ops_backend_options: "{{ strategy_deploy_k8s_secrets_backend_options }}"
     secrets_ops_map: "{{ strategy_deploy_k8s_secrets_map }}"
     secrets_ops_names: "{{ strategy_deploy_k8s_secrets }}"
@@ -174,7 +153,7 @@
               no_log: true
           vars:
             secrets_ops_backend: "{{ strategy_deploy_k8s_secrets_backend }}"
-            secrets_ops_fallback: "{{ strategy_deploy_k8s_secrets_fallback | default([]) }}"
+            secrets_ops_fallback: "{{ strategy_deploy_k8s_secrets_fallback }}"
             secrets_ops_backend_options: "{{ strategy_deploy_k8s_secrets_backend_options }}"
             secrets_ops_map: "{{ strategy_deploy_k8s_secrets_map }}"
             secrets_ops_names: [jfrog_repo]

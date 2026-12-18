@@ -11,6 +11,7 @@ strategy_deploy_k8s_api_url: https://api.example.com:6443
 strategy_deploy_k8s_auth: token
 strategy_deploy_k8s_work_dir: /tmp
 strategy_deploy_k8s_secrets_backend: cyberark
+strategy_deploy_k8s_secrets_fallback: []
 strategy_deploy_k8s_secrets_backend_options:
   cyberark:
     ccp_url: https://cyberark.example.com

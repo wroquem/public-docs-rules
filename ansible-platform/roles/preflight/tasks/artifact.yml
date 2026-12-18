@@ -25,7 +25,6 @@
   ansible.builtin.import_tasks: validate.yml
 
 - name: Preflight | Comprobar el artefacto desde Linux
-  when: "'windows' not in group_names"
   block:
     - name: Preflight | Comprobar que el artefacto existe
       ansible.builtin.uri:
@@ -58,7 +57,3 @@
         that: (__preflight_published.content | trim | split | first) == preflight_artifact_checksum
         fail_msg: "El checksum publicado en {{ preflight_artifact_url }}.sha256 no coincide con el declarado."
         quiet: true
-
-- name: Preflight | Comprobar el artefacto desde Windows
-  ansible.builtin.include_tasks: artifact_windows.yml
-  when: "'windows' in group_names"

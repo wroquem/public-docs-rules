@@ -28,7 +28,6 @@
   ansible.builtin.include_role:
     name: flow_ops
     tasks_from: http_health
-  when: "'windows' not in group_names"
   vars:
     flow_ops_url: "{{ postflight_url }}"
     flow_ops_status_code: "{{ postflight_status_code }}"
@@ -36,7 +35,3 @@
     flow_ops_retries: "{{ postflight_retries }}"
     flow_ops_delay: "{{ postflight_delay }}"
     flow_ops_ca_path: "{{ postflight_ca_path | default(omit) }}"
-
-- name: Postflight | Hacer la prueba de humo en Windows
-  ansible.builtin.include_tasks: smoke_windows.yml
-  when: "'windows' in group_names"

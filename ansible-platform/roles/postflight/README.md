@@ -8,11 +8,9 @@ Verificaciones posteriores al despliegue: salud, humo y versión por HTTP, y un 
 
 | Propiedad | Valor |
 |---|---|
-| Atómico | No: rol transversal; delega en `flow_ops` y `shell_ops` (en Windows, `win_flow_ops` y `win_shell_ops`) |
+| Atómico | No: rol transversal; delega en `flow_ops` y `shell_ops` |
 | Idempotente | Sí (solo comprueba) |
 | Vuelta atrás | No aplica: si falla, la estrategia hace la vuelta atrás. |
-
-**Windows (ADR-010):** rol compartido. En un nodo del grupo `windows` cada operación incluye `<op>_windows.yml`, que llama a `win_flow_ops` (win_uri desde el nodo) en vez de `flow_ops`, con las mismas opciones; `command` llama a `win_shell_ops` (kind command) en vez de `shell_ops`, sin `postflight_command_become_user`. Los atómicos `win_flow_ops` y `win_shell_ops` solo hacen falta en proyectos con nodos Windows. `postflight_ca_path` no aplica en Windows: win_uri usa el almacén de certificados del sistema, donde la CA interna se instala con `win_cert_ops`.
 
 ## Entry points
 

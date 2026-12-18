@@ -37,16 +37,11 @@
         (deploy_record_logrotate_dir is defined and deploy_record_logrotate_dir is match('^/'))
     fail_msg: deploy_record_logrotate_dir debe ser absoluto cuando se activa logrotate.
     quiet: true
-  when: "'windows' not in group_names"
 
 - name: Deploy_record | Fijar la identidad y las rutas del registro
   ansible.builtin.set_fact:
-    # En Windows el fact es deploy_<app>.json: el setup de Windows lee *.json (y *.ps1) de su fact_path.
-    __deploy_record_fact_file: >-
-      {{ (deploy_record_facts_dir ~ '\\deploy_' ~ deploy_record_app ~ '.json') if 'windows' in group_names
-         else (deploy_record_facts_dir ~ '/deploy_' ~ deploy_record_app ~ '.fact') }}
-    __deploy_record_log_file: >-
-      {{ deploy_record_log_dir ~ ('\\' if 'windows' in group_names else '/') ~ deploy_record_app ~ '.log' }}
+    __deploy_record_fact_file: "{{ deploy_record_facts_dir }}/deploy_{{ deploy_record_app }}.fact"
+    __deploy_record_log_file: "{{ deploy_record_log_dir }}/{{ deploy_record_app }}.log"
     # run_id lo fija tools/run-playbook.sh; sin él se usa ANSIBLE_RUN_ID y, si tampoco existe, la marca manual.
     __deploy_record_max_bytes: "{{ deploy_record_log_max_bytes if deploy_record_log_max_bytes is defined else 10485760 }}"
     __deploy_record_keep: "{{ deploy_record_log_keep if deploy_record_log_keep is defined else 5 }}"
@@ -58,12 +53,6 @@
     path: "{{ __deploy_record_fact_file }}"
   register: __deploy_record_stat
   check_mode: false
-  when: "'windows' not in group_names"
-
-# Va después de la tarea Linux: si fuera antes, el stat saltado de Linux pisaría su registro.
-- name: Deploy_record | Leer el fact local anterior en Windows
-  ansible.builtin.include_tasks: validate_windows.yml
-  when: "'windows' in group_names"
 
 - name: Deploy_record | Leer el contenido del fact anterior
   ansible.builtin.slurp:

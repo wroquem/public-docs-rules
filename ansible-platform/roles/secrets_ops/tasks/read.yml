@@ -20,23 +20,6 @@
 # Salida: El fact nombrado en secrets_ops_fact (nombre -> valor, nunca se imprime) y secrets_ops_sources (nombre
 #   -> gestor que lo resolvió).
 #
-# Ejemplo (tarea de una estrategia, con valores reales):
-#   - name: Pagos | Leer los secretos de la aplicación
-#     ansible.builtin.include_role:
-#       name: secrets_ops
-#       tasks_from: read
-#     vars:
-#       secrets_ops_backend: ansible_vault
-#       secrets_ops_fallback: []
-#       secrets_ops_names:
-#         - db_password
-#       secrets_ops_map:
-#         db_password:
-#           path: dev/pagos-api/db#password
-#       secrets_ops_fact: pagos_secrets
-#       secrets_ops_backend_options:
-#         ansible_vault:
-#           file: /srv/ansible/secretos/dev.vault.yml
 # --------------------------------------------------------------------------------------------------
 - name: Secrets_ops | Validar patrones, mapa y cadena
   ansible.builtin.import_tasks: validate.yml

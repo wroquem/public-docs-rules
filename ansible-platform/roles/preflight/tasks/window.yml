@@ -45,11 +45,7 @@
   register: __preflight_now
   changed_when: false
   check_mode: false
-  when: "'windows' not in group_names"
 
-- name: Preflight | Leer la hora de la ventana para un nodo Windows
-  ansible.builtin.include_tasks: window_windows.yml
-  when: "'windows' in group_names"
 
 - name: Preflight | Calcular la fecha, la hora y el día
   ansible.builtin.set_fact:
