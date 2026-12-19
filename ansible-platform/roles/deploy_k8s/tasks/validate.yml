@@ -36,7 +36,7 @@
     quiet: true
   loop: >-
     {{ query('ansible.builtin.varnames', '(?i)(password|passwd|token|secret|api_key|client_key|kubeconfig)')
-    | difference(['deploy_k8s_secrets', 'deploy_k8s_token']) }}
+    | difference(['deploy_k8s_credentials', 'deploy_k8s_token']) }}
   loop_control:
     label: "{{ item }}"
 
@@ -49,7 +49,6 @@
     quiet: true
   loop:
     - "{{ deploy_k8s_cluster }}"
-    - "{{ deploy_k8s_secrets }}"
     - "{{ deploy_k8s_lock }}"
     - "{{ deploy_k8s_token }}"
     - "{{ deploy_k8s_record }}"
@@ -57,4 +56,15 @@
     - "{{ deploy_k8s_restart_targets if deploy_k8s_restart_targets is defined else [] }}"
   loop_control:
     label: configuración
+  no_log: true
+
+- name: Deploy_k8s | Validar credencial del clúster
+  ansible.builtin.assert:
+    that:
+      - deploy_k8s_cluster.auth != 'token' or deploy_k8s_credentials.cluster_token | default('') | length > 0
+      - deploy_k8s_cluster.auth != 'oauth' or deploy_k8s_credentials.cluster_password | default('') | length > 0
+      - deploy_k8s_cluster.auth != 'client_cert' or deploy_k8s_credentials.cluster_client_key | default('') | length > 0
+      - deploy_k8s_connectivity_timeout | int > 0
+    fail_msg: Falta la credencial requerida para el método de autenticación o el timeout es inválido.
+    quiet: true
   no_log: true

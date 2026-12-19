@@ -1,3 +1,3 @@
 # secrets_ops
 
-Resuelve secretos de CyberArk CCP para el golden path Kubernetes. Las entradas obligatorias y sus tipos están en `meta/argument_specs.yml`; declara el umbral de vencimiento en `secrets_ops_warn_before_days`. La escritura CyberArk aún no está integrada y falla explícitamente.
+Use `secrets_ops` para escritura en CyberArk PVWA, rotación y validación de vencimiento mediante `warn_before_days`. Consulte `meta/argument_specs.yml` para las entradas. Resuelva las credenciales de entrada con el lookup `secret` en Ansible Core o con un External Credential Plugin en AAP.

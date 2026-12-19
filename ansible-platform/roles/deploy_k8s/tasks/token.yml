@@ -46,14 +46,14 @@
         - name: Deploy_k8s | Indicar requisitos de renovación
           ansible.builtin.set_fact:
             __deploy_k8s_token_step: requisitos de renovación, se necesita gestor de origen y ServiceAccount propio
-        - name: Deploy_k8s | Seleccionar nombre del token
-          ansible.builtin.set_fact:
-            __deploy_k8s_token_name: "{{ 'ocp_token' if 'ocp_token' in secrets_ops_sources else 'token' }}"
-          no_log: true
         - name: Deploy_k8s | Exigir origen y ServiceAccount
           ansible.builtin.assert:
             that:
-              - secrets_ops_sources[__deploy_k8s_token_name] is defined
+              - deploy_k8s_token.renewal is defined
+              - deploy_k8s_token.renewal.backend is defined
+              - deploy_k8s_token.renewal.backend_options is defined
+              - deploy_k8s_token.renewal.map is defined
+              - deploy_k8s_token.renewal.name is defined
               - deploy_k8s_token.serviceaccount is defined
               - deploy_k8s_token.serviceaccount.namespace is defined
               - deploy_k8s_token.serviceaccount.name is defined
@@ -117,12 +117,12 @@
             apply:
               no_log: true
           vars:
-            secrets_ops_backend: "{{ secrets_ops_sources[__deploy_k8s_token_name] }}"
-            secrets_ops_backend_options: "{{ deploy_k8s_secrets.backend_options }}"
-            secrets_ops_map: "{{ deploy_k8s_secrets.map }}"
-            secrets_ops_names: "{{ [__deploy_k8s_token_name] }}"
+            secrets_ops_backend: "{{ deploy_k8s_token.renewal.backend }}"
+            secrets_ops_backend_options: "{{ deploy_k8s_token.renewal.backend_options }}"
+            secrets_ops_map: "{{ deploy_k8s_token.renewal.map }}"
+            secrets_ops_names: "{{ [deploy_k8s_token.renewal.name] }}"
             secrets_ops_values:
-              "{{ __deploy_k8s_token_name }}": "{{ __deploy_k8s_new_token }}"
+              "{{ deploy_k8s_token.renewal.name }}": "{{ __deploy_k8s_new_token }}"
           no_log: true
         - name: Deploy_k8s | Usar token renovado  # noqa: var-naming[no-role-prefix]
           ansible.builtin.set_fact:
