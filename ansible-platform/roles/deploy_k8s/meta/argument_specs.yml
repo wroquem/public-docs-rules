@@ -106,79 +106,40 @@ argument_specs:
             type: str
             description: Usuario para autenticación compatible.
             required: false
-      deploy_k8s_secrets:
+      deploy_k8s_connectivity_timeout:
+        type: int
+        required: true
+        description: Timeout de conectividad en segundos.
+      deploy_k8s_credentials:
         type: dict
         required: true
-        description: Configuración de secrets.
+        description: Credenciales resueltas externamente.
         options:
-          backend:
+          cluster_token:
             type: str
-            description: Gestor principal de secretos.
-            required: true
-          fallback:
-            type: list
-            description: Gestores de respaldo en orden de consulta.
-            required: true
-            elements: str
-          names:
-            type: list
-            description: Nombres de secretos que se deben resolver.
-            required: true
-            elements: str
-          warn_before_days:
-            type: int
-            description: Días de anticipación para avisar vencimientos.
-            required: true
-          map:
-            type: dict
-            description: Asignación de nombres de secretos en el gestor.
-            required: true
-          backend_options:
-            type: dict
-            description: Opciones de conexión de los gestores de secretos.
-            required: true
-            options:
-              cyberark:
-                type: dict
-                required: false
-                description: Opciones de CyberArk.
-                options:
-                  pvwa_url:
-                    type: str
-                    required: false
-                    description: Configuración pvwa_url de CyberArk.
-                  username_env:
-                    type: str
-                    required: false
-                    description: Configuración username_env de CyberArk.
-                  password_env:
-                    type: str
-                    required: false
-                    description: Configuración password_env de CyberArk.
-                  auth_type:
-                    type: str
-                    required: false
-                    description: Configuración auth_type de CyberArk.
-                  concurrent_session:
-                    type: bool
-                    required: false
-                    description: Configuración concurrent_session de CyberArk.
-                  ccp_url:
-                    type: str
-                    required: false
-                    description: Configuración ccp_url de CyberArk.
-                  app_id:
-                    type: str
-                    required: false
-                    description: Configuración app_id de CyberArk.
-                  validate_certs:
-                    type: bool
-                    required: false
-                    description: Configuración validate_certs de CyberArk.
-                  timeout:
-                    type: int
-                    required: false
-                    description: Configuración timeout de CyberArk.
+            required: false
+            no_log: true
+            description: Credencial de conexión.
+          cluster_password:
+            type: str
+            required: false
+            no_log: true
+            description: Credencial de conexión.
+          cluster_client_key:
+            type: str
+            required: false
+            no_log: true
+            description: Credencial de conexión.
+          registry_username:
+            type: str
+            required: false
+            no_log: true
+            description: Credencial de conexión.
+          registry_token:
+            type: str
+            required: false
+            no_log: true
+            description: Credencial de conexión.
       deploy_k8s_lock:
         type: dict
         required: true
@@ -213,6 +174,10 @@ argument_specs:
             required: true
             type: int
             description: Duración solicitada en segundos, entero positivo.
+          renewal:
+            type: dict
+            required: false
+            description: Backend, backend_options, map y name para escritura del token.
           serviceaccount:
             required: false
             type: dict

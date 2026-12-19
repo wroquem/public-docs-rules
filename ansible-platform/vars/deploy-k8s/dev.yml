@@ -22,27 +22,10 @@ deploy_k8s_cluster:
   flavor: openshift
   api_url: https://api.example.com:6443
   auth: token
-# Secretos
-deploy_k8s_secrets:
-  backend: cyberark
-  fallback: []
-  names:
-    - ocp_token
-  warn_before_days: 7
-  map:
-    ocp_token:
-      path: Safe=OCP-DEV;Object=sa-deploy-app-demo
-  backend_options:
-    cyberark:
-      pvwa_url: https://pvwa.example.com
-      username_env: CYBERARK_PVWA_USERNAME
-      password_env: CYBERARK_PVWA_AUTH
-      auth_type: cyberark
-      concurrent_session: false
-      ccp_url: https://cyberark.example.com
-      app_id: "{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}"
-      validate_certs: true
-      timeout: 30
+# Credenciales resueltas fuera del rol
+deploy_k8s_connectivity_timeout: 30
+deploy_k8s_credentials:
+  cluster_token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
 # Lock
 deploy_k8s_lock:
   dir: /tmp
@@ -53,6 +36,21 @@ deploy_k8s_token:
   check: true
   min_days: 15
   duration: 2592000
+  renewal:
+    backend: cyberark
+    name: ocp_token
+    map:
+      ocp_token:
+        path: Safe=OCP-DEV;Object=sa-deploy-app-demo
+    backend_options:
+      cyberark:
+        pvwa_url: https://pvwa.example.com
+        username_env: CYBERARK_PVWA_USERNAME
+        password_env: CYBERARK_PVWA_AUTH
+        auth_type: cyberark
+        concurrent_session: false
+        validate_certs: true
+        timeout: 30
   serviceaccount:
     namespace: demo
     name: despliegue

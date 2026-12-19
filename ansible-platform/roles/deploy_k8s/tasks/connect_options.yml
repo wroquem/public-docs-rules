@@ -2,10 +2,7 @@
 - name: Deploy_k8s | Preparar token de conexión  # noqa: var-naming[no-role-prefix]
   no_log: true
   ansible.builtin.set_fact:
-    k8s_ops_token: >-
-      {{ __deploy_k8s_secrets.ocp_token if __deploy_k8s_secrets.ocp_token is defined else
-      (__deploy_k8s_secrets.token if __deploy_k8s_secrets.token is defined and
-      __deploy_k8s_secrets.token else lookup('ansible.builtin.env', 'K8S_AUTH_API_KEY')) }}
+    k8s_ops_token: "{{ deploy_k8s_credentials.cluster_token }}"
   when: deploy_k8s_cluster.auth == 'token'
 - name: Deploy_k8s | Preparar CA de conexión  # noqa: var-naming[no-role-prefix]
   no_log: true
@@ -20,12 +17,8 @@
 - name: Deploy_k8s | Preparar clave de conexión  # noqa: var-naming[no-role-prefix]
   no_log: true
   ansible.builtin.set_fact:
-    k8s_ops_client_key: >-
-      {{ (__deploy_k8s_secrets.client_key if __deploy_k8s_secrets.client_key is defined and
-      __deploy_k8s_secrets.client_key else lookup('ansible.builtin.env', 'K8S_AUTH_KEY_FILE')) }}
-  when: >-
-    ((__deploy_k8s_secrets.client_key if __deploy_k8s_secrets.client_key is defined and
-      __deploy_k8s_secrets.client_key else lookup('ansible.builtin.env', 'K8S_AUTH_KEY_FILE'))) | length > 0
+    k8s_ops_client_key: "{{ deploy_k8s_credentials.cluster_client_key }}"
+  when: deploy_k8s_credentials.cluster_client_key | default('') | length > 0
 - name: Deploy_k8s | Preparar usuario de conexión  # noqa: var-naming[no-role-prefix]
   no_log: true
   ansible.builtin.set_fact:
@@ -34,9 +27,5 @@
 - name: Deploy_k8s | Preparar contraseña de conexión  # noqa: var-naming[no-role-prefix]
   no_log: true
   ansible.builtin.set_fact:
-    k8s_ops_password: >-
-      {{ (__deploy_k8s_secrets.password if __deploy_k8s_secrets.password is defined and
-      __deploy_k8s_secrets.password else lookup('ansible.builtin.env', 'K8S_AUTH_PASSWORD')) }}
-  when: >-
-    ((__deploy_k8s_secrets.password if __deploy_k8s_secrets.password is defined and
-      __deploy_k8s_secrets.password else lookup('ansible.builtin.env', 'K8S_AUTH_PASSWORD'))) | length > 0
+    k8s_ops_password: "{{ deploy_k8s_credentials.cluster_password }}"
+  when: deploy_k8s_credentials.cluster_password | default('') | length > 0

@@ -21,7 +21,7 @@
     tasks_from: connectivity
   vars:
     preflight_required_vars: [target, deploy_k8s_app_name, deploy_k8s_namespace, deploy_k8s_artifact_url, deploy_k8s_artifact_sha256, deploy_k8s_manifest_kinds]
-    preflight_connectivity_timeout: "{{ deploy_k8s_secrets.backend_options.cyberark.timeout }}"
+    preflight_connectivity_timeout: "{{ deploy_k8s_connectivity_timeout }}"
     preflight_endpoints:
       - host: "{{ deploy_k8s_artifact_url | urlsplit('hostname') }}"
         port: "{{ deploy_k8s_artifact_url | urlsplit('port') or (443 if deploy_k8s_artifact_url | urlsplit('scheme') == 'https' else 80) }}"
@@ -29,27 +29,6 @@
       - host: "{{ deploy_k8s_cluster.api_url | urlsplit('hostname') }}"
         port: "{{ deploy_k8s_cluster.api_url | urlsplit('port') or 443 }}"
         label: clúster
-      - host: "{{ deploy_k8s_secrets.backend_options.cyberark.ccp_url | urlsplit('hostname') }}"
-        port: "{{ deploy_k8s_secrets.backend_options.cyberark.ccp_url | urlsplit('port') or 443 }}"
-        label: bóveda
-
-- name: Deploy_k8s | Leer secretos
-  ansible.builtin.include_role:
-    name: secrets_ops
-    tasks_from: read
-    apply:
-      no_log: true
-  vars:
-    secrets_ops_warn_before_days: "{{ deploy_k8s_secrets.warn_before_days }}"
-    secrets_ops_backend: "{{ deploy_k8s_secrets.backend }}"
-    secrets_ops_fallback: "{{ deploy_k8s_secrets.fallback }}"
-    secrets_ops_backend_options: "{{ deploy_k8s_secrets.backend_options }}"
-    secrets_ops_map: "{{ deploy_k8s_secrets.map }}"
-    secrets_ops_names: "{{ deploy_k8s_secrets.names }}"
-    secrets_ops_fact: __deploy_k8s_secrets
-  no_log: true
-  when: deploy_k8s_secrets.names | length > 0
-
 - name: Deploy_k8s | Fijar el lock del despliegue
   ansible.builtin.set_fact:
     __deploy_k8s_run_id: "{{ run_id if run_id is defined and run_id else (lookup('ansible.builtin.env', 'ANSIBLE_RUN_ID') or 'manual') }}"
@@ -125,9 +104,9 @@
         file_ops_url: "{{ deploy_k8s_artifact_url }}"
         file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
         file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
-      when: "'jfrog_repo' not in deploy_k8s_secrets.names"
-    - name: Deploy_k8s | Descargar con credenciales y renovar ante rechazo
-      when: "'jfrog_repo' in deploy_k8s_secrets.names"
+      when: deploy_k8s_credentials.registry_token | default('') | length == 0
+    - name: Deploy_k8s | Descargar con credenciales y reintentar ante rechazo
+      when: deploy_k8s_credentials.registry_token | default('') | length > 0
       block:
         - name: Deploy_k8s | Descargar artefacto autenticado
           ansible.builtin.include_role:
@@ -139,8 +118,8 @@
             file_ops_url: "{{ deploy_k8s_artifact_url }}"
             file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
             file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
-            file_ops_url_username: "{{ __deploy_k8s_secrets.jfrog_repo.username }}"
-            file_ops_url_password: "{{ __deploy_k8s_secrets.jfrog_repo.access_token }}"
+            file_ops_url_username: "{{ deploy_k8s_credentials.registry_username | default('') }}"
+            file_ops_url_password: "{{ deploy_k8s_credentials.registry_token }}"
           no_log: true
       rescue:
         - name: Deploy_k8s | Propagar fallos distintos de rechazo de autenticación
@@ -149,28 +128,9 @@
           when: >-
             ('status_code' not in ansible_failed_result or ansible_failed_result.status_code | int not in [401, 403]) and
             ('msg' not in ansible_failed_result or ansible_failed_result.msg is not search('HTTP Error (401|403)'))
-        - name: Deploy_k8s | Leer nuevamente jfrog_repo
-          ansible.builtin.include_role:
-            name: secrets_ops
-            tasks_from: read
-            apply:
-              no_log: true
-          vars:
-            secrets_ops_warn_before_days: "{{ deploy_k8s_secrets.warn_before_days }}"
-            secrets_ops_backend: "{{ deploy_k8s_secrets.backend }}"
-            secrets_ops_fallback: "{{ deploy_k8s_secrets.fallback }}"
-            secrets_ops_backend_options: "{{ deploy_k8s_secrets.backend_options }}"
-            secrets_ops_map: "{{ deploy_k8s_secrets.map }}"
-            secrets_ops_names: [jfrog_repo]
-            secrets_ops_fact: __deploy_k8s_refreshed
-          no_log: true
-        - name: Deploy_k8s | Actualizar credencial del repositorio
-          ansible.builtin.set_fact:
-            __deploy_k8s_secrets: "{{ __deploy_k8s_secrets | combine(__deploy_k8s_refreshed) }}"
-          no_log: true
         - name: Deploy_k8s | Reintentar descarga autenticada una vez
           block:
-            - name: Deploy_k8s | Descargar con credencial renovada
+            - name: Deploy_k8s | Descargar con credencial recibida
               ansible.builtin.include_role:
                 name: file_ops
                 tasks_from: download_auth
