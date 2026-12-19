@@ -69,7 +69,7 @@ Valores reales de ejemplo con una aplicación ficticia (`pagos-api`, usuario `pa
 
 Arma la sesión con el clúster según su sabor y comprueba que responde y es del sabor declarado.
 
-**Cuándo usarla:** Al inicio de una estrategia de Kubernetes, antes de operar sobre el clúster (strategy_deploy_k8s conecta dentro del block, ver ADR-011), para armar la sesión y comprobar que es del sabor declarado en la CMDB.
+**Cuándo usarla:** Al inicio de una estrategia de Kubernetes, antes de operar sobre el clúster (deploy_k8s conecta dentro del block, ver ADR-011), para armar la sesión y comprobar que es del sabor declarado en la CMDB.
 
 **Salida:** k8s_ops_session (sesión para las demás operaciones; nunca se imprime) y k8s_ops_result (cluster, flavor, version).
 

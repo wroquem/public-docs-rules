@@ -1,49 +1,62 @@
 ---
+# Playbook
 target: localhost
-app_name: app-demo
-namespace: demo  # noqa: var-naming[no-reserved] -- contrato del Job Template
-artifact_url: https://artifacts.example.com/app-demo.tar.gz
-k8s_manifest_kinds: [Deployment]
-artifact_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
-strategy_deploy_k8s_cluster: demo
-strategy_deploy_k8s_flavor: openshift
-strategy_deploy_k8s_api_url: https://api.example.com:6443
-strategy_deploy_k8s_auth: token
-strategy_deploy_k8s_work_dir: /tmp
-strategy_deploy_k8s_secrets_backend: cyberark
-strategy_deploy_k8s_secrets_fallback: []
-strategy_deploy_k8s_secrets_backend_options:
-  cyberark:
-    pvwa_url: https://pvwa.example.com
-    username_env: CYBERARK_PVWA_USERNAME
-    password_env: CYBERARK_PVWA_AUTH
-    auth_type: cyberark
-    concurrent_session: false
-    ccp_url: https://cyberark.example.com
-    app_id: "{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}"
-    validate_certs: true
-    timeout: 30
-strategy_deploy_k8s_secrets_map:
-  ocp_token:
-    path: "Safe=OCP-DEV;Object=sa-deploy-app-demo"
-strategy_deploy_k8s_secrets: [ocp_token]
-strategy_deploy_k8s_render_manifests: false
-strategy_deploy_k8s_lock_dir: /tmp
-strategy_deploy_k8s_lock_host: localhost
-strategy_deploy_k8s_lock_stale_seconds: 3600
-strategy_deploy_k8s_environment: dev
-strategy_deploy_k8s_stack: deploy-k8s
-strategy_deploy_k8s_strategy: rolling
-strategy_deploy_k8s_facts_dir: /tmp/facts
-strategy_deploy_k8s_record_dir: /tmp/records
-strategy_deploy_k8s_wait_timeout: 600
-strategy_deploy_k8s_restart_targets: []
-strategy_deploy_k8s_token_check: true
-strategy_deploy_k8s_token_min_days: 15
-strategy_deploy_k8s_token_duration: 2592000
-strategy_deploy_k8s_token_serviceaccount:
-  namespace: demo
-  name: despliegue
-
-k8s_restart_after_config: false
-strategy_deploy_k8s_secrets_warn_before_days: 7
+# Despliegue
+deploy_k8s_app_name: app-demo
+deploy_k8s_namespace: demo
+deploy_k8s_environment: dev
+deploy_k8s_stack: deploy-k8s
+deploy_k8s_strategy: rolling
+deploy_k8s_artifact_url: https://artifacts.example.com/app-demo.tar.gz
+deploy_k8s_artifact_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+deploy_k8s_manifest_kinds:
+  - Deployment
+deploy_k8s_render_manifests: false
+deploy_k8s_restart_after_config: false
+deploy_k8s_restart_targets: []
+deploy_k8s_work_dir: /tmp
+deploy_k8s_wait_timeout: 600
+# Clúster
+deploy_k8s_cluster:
+  name: demo
+  flavor: openshift
+  api_url: https://api.example.com:6443
+  auth: token
+# Secretos
+deploy_k8s_secrets:
+  backend: cyberark
+  fallback: []
+  names:
+    - ocp_token
+  warn_before_days: 7
+  map:
+    ocp_token:
+      path: Safe=OCP-DEV;Object=sa-deploy-app-demo
+  backend_options:
+    cyberark:
+      pvwa_url: https://pvwa.example.com
+      username_env: CYBERARK_PVWA_USERNAME
+      password_env: CYBERARK_PVWA_AUTH
+      auth_type: cyberark
+      concurrent_session: false
+      ccp_url: https://cyberark.example.com
+      app_id: "{{ lookup('ansible.builtin.env', 'CYBERARK_APP_ID') }}"
+      validate_certs: true
+      timeout: 30
+# Lock
+deploy_k8s_lock:
+  dir: /tmp
+  host: localhost
+  stale_seconds: 3600
+# Token
+deploy_k8s_token:
+  check: true
+  min_days: 15
+  duration: 2592000
+  serviceaccount:
+    namespace: demo
+    name: despliegue
+# Registro
+deploy_k8s_record:
+  facts_dir: /tmp/facts
+  log_dir: /tmp/records

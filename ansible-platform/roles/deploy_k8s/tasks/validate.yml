@@ -1,0 +1,60 @@
+---
+- name: Deploy_k8s | Exigir variables de registro válidas
+  ansible.builtin.assert:
+    that:
+      - vars[item] is defined and vars[item] is string and vars[item] | length > 0
+    fail_msg: "La variable {{ item }} debe estar definida, ser texto y no estar vacía."
+    quiet: true
+  loop:
+    - deploy_k8s_stack
+    - deploy_k8s_strategy
+- name: Deploy_k8s | Exigir entradas válidas
+  ansible.builtin.assert:
+    that:
+      - deploy_k8s_token.min_days | int >= 0
+      - deploy_k8s_token.duration | int > 0
+      - >-
+        deploy_k8s_manifest_kinds is defined and deploy_k8s_manifest_kinds is sequence and
+        deploy_k8s_manifest_kinds is not string and deploy_k8s_manifest_kinds | length > 0
+      - target is string and target | length > 0
+      - ansible_connection is defined and ansible_connection == 'local'
+      - deploy_k8s_lock.host == inventory_hostname or deploy_k8s_lock.host == 'localhost'
+      - deploy_k8s_app_name is match('^[a-z0-9]+(-[a-z0-9]+)*$')
+      - deploy_k8s_namespace is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+      - deploy_k8s_artifact_url is match('^https?://')
+      - deploy_k8s_artifact_sha256 is match('^[0-9a-f]{64}$')
+      - deploy_k8s_work_dir is match('^/')
+      - deploy_k8s_lock.dir is match('^/')
+      - deploy_k8s_lock.host is match('^[A-Za-z0-9_.-]+$')
+      - deploy_k8s_health.url is not defined or (deploy_k8s_health.retries is defined and deploy_k8s_health.delay is defined)
+    fail_msg: Entradas de despliegue inválidas.
+    quiet: true
+- name: Deploy_k8s | Rechazar credenciales en variables de ejecución
+  ansible.builtin.assert:
+    that: vars[item] is not defined or not vars[item]
+    fail_msg: "No se admiten credenciales en la variable {{ item }}."
+    quiet: true
+  loop: >-
+    {{ query('ansible.builtin.varnames', '(?i)(password|passwd|token|secret|api_key|client_key|kubeconfig)')
+    | difference(['deploy_k8s_secrets', 'deploy_k8s_token']) }}
+  loop_control:
+    label: "{{ item }}"
+
+- name: Deploy_k8s | Rechazar credenciales literales anidadas
+  ansible.builtin.assert:
+    that:
+      - >-
+        (item | to_json) is not search('(?i)"(password|passwd|token|secret|api_key|client_key|kubeconfig)"\\s*:\s*"[^" ]+')
+    fail_msg: No se admiten credenciales literales en la configuración de conexión.
+    quiet: true
+  loop:
+    - "{{ deploy_k8s_cluster }}"
+    - "{{ deploy_k8s_secrets }}"
+    - "{{ deploy_k8s_lock }}"
+    - "{{ deploy_k8s_token }}"
+    - "{{ deploy_k8s_record }}"
+    - "{{ deploy_k8s_health if deploy_k8s_health is defined else {} }}"
+    - "{{ deploy_k8s_restart_targets if deploy_k8s_restart_targets is defined else [] }}"
+  loop_control:
+    label: configuración
+  no_log: true
