@@ -121,8 +121,7 @@
             secrets_ops_backend_options: "{{ deploy_k8s_token.renewal.backend_options }}"
             secrets_ops_map: "{{ deploy_k8s_token.renewal.map }}"
             secrets_ops_names: "{{ [deploy_k8s_token.renewal.name] }}"
-            secrets_ops_values:
-              "{{ deploy_k8s_token.renewal.name }}": "{{ __deploy_k8s_new_token }}"
+            secrets_ops_values: "{{ dict([(deploy_k8s_token.renewal.name, __deploy_k8s_new_token)]) }}"
           no_log: true
         - name: Deploy_k8s | Usar token renovado  # noqa: var-naming[no-role-prefix]
           ansible.builtin.set_fact:
