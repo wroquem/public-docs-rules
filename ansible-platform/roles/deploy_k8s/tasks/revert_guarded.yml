@@ -1,0 +1,9 @@
+---
+- name: Deploy_k8s | Proteger vuelta atrás del objeto
+  block:
+    - name: Deploy_k8s | Restaurar objeto
+      ansible.builtin.include_tasks: revert.yml
+  rescue:
+    - name: Deploy_k8s | Acumular fallo de vuelta atrás
+      ansible.builtin.set_fact:
+        __deploy_k8s_rollback_errors: "{{ __deploy_k8s_rollback_errors + [__applied.object.namespace ~ '/' ~ __applied.object.name] }}"

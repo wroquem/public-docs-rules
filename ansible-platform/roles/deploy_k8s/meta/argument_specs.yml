@@ -1,0 +1,258 @@
+---
+argument_specs:
+  main:
+    short_description: Despliega manifiestos Kubernetes.
+    options:
+      deploy_k8s_app_name:
+        type: str
+        description: Nombre de la aplicación.
+        required: true
+      deploy_k8s_namespace:
+        type: str
+        description: Namespace predeterminado para manifiestos sin namespace.
+        required: true
+      deploy_k8s_artifact_url:
+        type: str
+        description: URL HTTP o HTTPS del paquete.
+        required: true
+      deploy_k8s_artifact_sha256:
+        type: str
+        description: SHA-256 del paquete.
+        required: true
+      deploy_k8s_manifest_kinds:
+        type: list
+        description: Tipos declarados que deben estar presentes en el paquete.
+        required: true
+        elements: str
+      deploy_k8s_restart_after_config:
+        type: bool
+        description: Reinicia las cargas afectadas tras cambios exclusivos de configuración.
+        required: true
+      deploy_k8s_environment:
+        type: str
+        description: Nombre del entorno para el registro.
+        required: true
+      deploy_k8s_stack:
+        type: str
+        description: Nombre del stack para el registro del despliegue.
+        required: true
+      deploy_k8s_strategy:
+        type: str
+        description: Nombre de la estrategia para el registro.
+        required: true
+      deploy_k8s_render_manifests:
+        type: bool
+        description: Renderizar el chart incluido antes de clasificar.
+        required: true
+      deploy_k8s_restart_targets:
+        type: list
+        description: Cargas adicionales a reiniciar tras cambios de configuración.
+        required: false
+        elements: dict
+        options:
+          kind:
+            type: str
+            required: true
+            choices:
+              - Deployment
+              - StatefulSet
+            description: Tipo de carga.
+          name:
+            type: str
+            required: true
+            description: Nombre de la carga.
+          namespace:
+            type: str
+            required: true
+            description: Namespace de la carga.
+      deploy_k8s_work_dir:
+        type: path
+        description: 'Directorio temporal del despliegue. Patrón: ^/.'
+        required: true
+      deploy_k8s_wait_timeout:
+        type: int
+        description: Tiempo máximo en segundos de cada rollout.
+        required: true
+      deploy_k8s_cluster:
+        type: dict
+        required: true
+        description: Configuración de cluster.
+        options:
+          name:
+            type: str
+            description: Identificador del clúster de destino.
+            required: true
+          flavor:
+            type: str
+            description: Sabor del clúster para el adaptador de conexión.
+            required: true
+          api_url:
+            type: str
+            description: URL HTTPS del API del clúster.
+            required: true
+          auth:
+            type: str
+            description: Método de autenticación del clúster.
+            required: true
+          ca_path:
+            type: path
+            description: Ruta de la CA para verificar el API.
+            required: false
+          client_cert:
+            type: path
+            description: Ruta del certificado de cliente.
+            required: false
+          username:
+            type: str
+            description: Usuario para autenticación compatible.
+            required: false
+      deploy_k8s_secrets:
+        type: dict
+        required: true
+        description: Configuración de secrets.
+        options:
+          backend:
+            type: str
+            description: Gestor principal de secretos.
+            required: true
+          fallback:
+            type: list
+            description: Gestores de respaldo en orden de consulta.
+            required: true
+            elements: str
+          names:
+            type: list
+            description: Nombres de secretos que se deben resolver.
+            required: true
+            elements: str
+          warn_before_days:
+            type: int
+            description: Días de anticipación para avisar vencimientos.
+            required: true
+          map:
+            type: dict
+            description: Asignación de nombres de secretos en el gestor.
+            required: true
+          backend_options:
+            type: dict
+            description: Opciones de conexión de los gestores de secretos.
+            required: true
+            options:
+              cyberark:
+                type: dict
+                required: false
+                description: Opciones de CyberArk.
+                options:
+                  pvwa_url:
+                    type: str
+                    required: false
+                    description: Configuración pvwa_url de CyberArk.
+                  username_env:
+                    type: str
+                    required: false
+                    description: Configuración username_env de CyberArk.
+                  password_env:
+                    type: str
+                    required: false
+                    description: Configuración password_env de CyberArk.
+                  auth_type:
+                    type: str
+                    required: false
+                    description: Configuración auth_type de CyberArk.
+                  concurrent_session:
+                    type: bool
+                    required: false
+                    description: Configuración concurrent_session de CyberArk.
+                  ccp_url:
+                    type: str
+                    required: false
+                    description: Configuración ccp_url de CyberArk.
+                  app_id:
+                    type: str
+                    required: false
+                    description: Configuración app_id de CyberArk.
+                  validate_certs:
+                    type: bool
+                    required: false
+                    description: Configuración validate_certs de CyberArk.
+                  timeout:
+                    type: int
+                    required: false
+                    description: Configuración timeout de CyberArk.
+      deploy_k8s_lock:
+        type: dict
+        required: true
+        description: Configuración de lock.
+        options:
+          dir:
+            type: path
+            description: 'Directorio del lock. Patrón: ^/.'
+            required: true
+          host:
+            type: str
+            description: 'Nodo del lock. Patrón: ^[A-Za-z0-9_.-]+$.'
+            required: true
+          stale_seconds:
+            type: int
+            description: Tiempo en segundos para considerar huérfano un lock.
+            required: true
+      deploy_k8s_token:
+        type: dict
+        required: true
+        description: Configuración de token.
+        options:
+          check:
+            required: true
+            type: bool
+            description: Activa la comprobación del token de conexión.
+          min_days:
+            required: true
+            type: int
+            description: Días mínimos restantes, entero no negativo.
+          duration:
+            required: true
+            type: int
+            description: Duración solicitada en segundos, entero positivo.
+          serviceaccount:
+            required: false
+            type: dict
+            description: ServiceAccount propio, obligatorio para renovar.
+            options:
+              namespace:
+                type: str
+                required: false
+                description: Namespace del ServiceAccount.
+              name:
+                type: str
+                required: false
+                description: Nombre del ServiceAccount.
+      deploy_k8s_record:
+        type: dict
+        required: true
+        description: Configuración de record.
+        options:
+          facts_dir:
+            type: path
+            description: Directorio del fact local de despliegue.
+            required: true
+          log_dir:
+            type: path
+            description: Directorio del log de despliegues.
+            required: true
+      deploy_k8s_health:
+        type: dict
+        required: false
+        description: Configuración de health.
+        options:
+          url:
+            type: str
+            required: false
+            description: URL opcional de salud posterior al despliegue.
+          retries:
+            type: int
+            required: false
+            description: Número de reintentos de salud cuando se usa la URL.
+          delay:
+            type: int
+            required: false
+            description: Segundos entre comprobaciones de salud.

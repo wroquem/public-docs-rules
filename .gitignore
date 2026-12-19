@@ -6,3 +6,6 @@ Thumbs.db
 *.swo
 *~
 *.tmp
+
+.ansible/
+__pycache__/

@@ -1,0 +1,435 @@
+---
+- name: Deploy_k8s | Validar patrones
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Deploy_k8s | Preparar el estado interno
+  ansible.builtin.set_fact:
+    __deploy_k8s_result: fallido
+    __deploy_k8s_applied: []
+    __deploy_k8s_rollback_errors: []
+    __deploy_k8s_prepared: []
+    __deploy_k8s_restart_previous: []
+    __deploy_k8s_workloads: []
+    __deploy_k8s_config_changed: []
+    __deploy_k8s_workload_changed: false
+    __deploy_k8s_dir: "{{ deploy_k8s_work_dir }}/{{ deploy_k8s_app_name }}/{{ deploy_k8s_artifact_sha256 }}/{{ inventory_hostname }}"
+
+
+- name: Deploy_k8s | Comprobar conectividad
+  ansible.builtin.include_role:
+    name: preflight
+    tasks_from: connectivity
+  vars:
+    preflight_required_vars: [target, deploy_k8s_app_name, deploy_k8s_namespace, deploy_k8s_artifact_url, deploy_k8s_artifact_sha256, deploy_k8s_manifest_kinds]
+    preflight_connectivity_timeout: "{{ deploy_k8s_secrets.backend_options.cyberark.timeout }}"
+    preflight_endpoints:
+      - host: "{{ deploy_k8s_artifact_url | urlsplit('hostname') }}"
+        port: "{{ deploy_k8s_artifact_url | urlsplit('port') or (443 if deploy_k8s_artifact_url | urlsplit('scheme') == 'https' else 80) }}"
+        label: repositorio
+      - host: "{{ deploy_k8s_cluster.api_url | urlsplit('hostname') }}"
+        port: "{{ deploy_k8s_cluster.api_url | urlsplit('port') or 443 }}"
+        label: clúster
+      - host: "{{ deploy_k8s_secrets.backend_options.cyberark.ccp_url | urlsplit('hostname') }}"
+        port: "{{ deploy_k8s_secrets.backend_options.cyberark.ccp_url | urlsplit('port') or 443 }}"
+        label: bóveda
+
+- name: Deploy_k8s | Leer secretos
+  ansible.builtin.include_role:
+    name: secrets_ops
+    tasks_from: read
+    apply:
+      no_log: true
+  vars:
+    secrets_ops_warn_before_days: "{{ deploy_k8s_secrets.warn_before_days }}"
+    secrets_ops_backend: "{{ deploy_k8s_secrets.backend }}"
+    secrets_ops_fallback: "{{ deploy_k8s_secrets.fallback }}"
+    secrets_ops_backend_options: "{{ deploy_k8s_secrets.backend_options }}"
+    secrets_ops_map: "{{ deploy_k8s_secrets.map }}"
+    secrets_ops_names: "{{ deploy_k8s_secrets.names }}"
+    secrets_ops_fact: __deploy_k8s_secrets
+  no_log: true
+  when: deploy_k8s_secrets.names | length > 0
+
+- name: Deploy_k8s | Fijar el lock del despliegue
+  ansible.builtin.set_fact:
+    __deploy_k8s_run_id: "{{ run_id if run_id is defined and run_id else (lookup('ansible.builtin.env', 'ANSIBLE_RUN_ID') or 'manual') }}"
+    __deploy_k8s_lock: "{{ deploy_k8s_lock.dir }}/{{ deploy_k8s_app_name }}.lock"
+    __deploy_k8s_lock_first: "{{ ansible_play_hosts_all | first }}"
+
+- name: Deploy_k8s | Tomar el lock del despliegue
+  ansible.builtin.include_role:
+    name: lock_ops
+    tasks_from: acquire
+    apply:
+      delegate_to: "{{ deploy_k8s_lock.host }}"
+  vars:
+    lock_ops_path: "{{ __deploy_k8s_lock }}"
+    lock_ops_owner: "{{ __deploy_k8s_run_id }}"
+    lock_ops_stale_seconds: "{{ deploy_k8s_lock.stale_seconds }}"
+  when: inventory_hostname == __deploy_k8s_lock_first
+
+- name: Deploy_k8s | Abrir el registro con el lock protegido
+  block:
+    - name: Deploy_k8s | Marcar el inicio del despliegue
+      ansible.builtin.include_role:
+        name: deploy_record
+        tasks_from: start
+      vars: &record
+        deploy_record_app: "{{ deploy_k8s_app_name }}"
+        deploy_record_stack: "{{ deploy_k8s_stack }}"
+        deploy_record_strategy: "{{ deploy_k8s_strategy }}"
+        deploy_record_environment: "{{ deploy_k8s_environment }}"
+        deploy_record_facts_dir: "{{ deploy_k8s_record.facts_dir }}"
+        deploy_record_log_dir: "{{ deploy_k8s_record.log_dir }}"
+        deploy_record_version: >-
+          {{ [deploy_k8s_artifact_sha256[0:4] | int(base=16),
+              deploy_k8s_artifact_sha256[4:8] | int(base=16),
+              deploy_k8s_artifact_sha256[8:12] | int(base=16)] | join('.') }}
+        deploy_record_artifact_checksum: "{{ deploy_k8s_artifact_sha256 }}"
+  rescue:
+    - name: Deploy_k8s | Soltar el lock tras fallar la apertura
+      ansible.builtin.include_role:
+        name: lock_ops
+        tasks_from: release
+        apply:
+          delegate_to: "{{ deploy_k8s_lock.host }}"
+      vars: &lock
+        lock_ops_path: "{{ __deploy_k8s_lock }}"
+        lock_ops_owner: "{{ __deploy_k8s_run_id }}"
+      when:
+        - hostvars[__deploy_k8s_lock_first].lock_ops_acquired is defined
+        - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | bool
+        - inventory_hostname == ansible_play_hosts_all | last or __deploy_k8s_result != 'ok'
+    - name: Deploy_k8s | Fallar al abrir el registro
+      ansible.builtin.fail:
+        msg: >-
+          No se pudo abrir el registro del despliegue:
+          {{ ansible_failed_result.msg if ansible_failed_result.msg is defined else 'error sin mensaje' }}
+
+- name: Deploy_k8s | Desplegar con vuelta atrás
+  block:
+    - name: Deploy_k8s | Preparar directorios
+      ansible.builtin.include_role:
+        name: file_ops
+        tasks_from: mkdir
+      vars:
+        file_ops_paths:
+          - "{{ __deploy_k8s_dir }}"
+          - "{{ __deploy_k8s_dir }}/extraido"
+        file_ops_mode: '0700'
+    - name: Deploy_k8s | Descargar artefacto
+      ansible.builtin.include_role:
+        name: file_ops
+        tasks_from: download
+      vars:
+        file_ops_url: "{{ deploy_k8s_artifact_url }}"
+        file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
+        file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
+      when: "'jfrog_repo' not in deploy_k8s_secrets.names"
+    - name: Deploy_k8s | Descargar con credenciales y renovar ante rechazo
+      when: "'jfrog_repo' in deploy_k8s_secrets.names"
+      block:
+        - name: Deploy_k8s | Descargar artefacto autenticado
+          ansible.builtin.include_role:
+            name: file_ops
+            tasks_from: download_auth
+            apply:
+              no_log: true
+          vars: &download_auth
+            file_ops_url: "{{ deploy_k8s_artifact_url }}"
+            file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
+            file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
+            file_ops_url_username: "{{ __deploy_k8s_secrets.jfrog_repo.username }}"
+            file_ops_url_password: "{{ __deploy_k8s_secrets.jfrog_repo.access_token }}"
+          no_log: true
+      rescue:
+        - name: Deploy_k8s | Propagar fallos distintos de rechazo de autenticación
+          ansible.builtin.fail:
+            msg: "{{ (ansible_failed_result.msg if 'msg' in ansible_failed_result else 'Error de descarga autenticada') }}"
+          when: >-
+            ('status_code' not in ansible_failed_result or ansible_failed_result.status_code | int not in [401, 403]) and
+            ('msg' not in ansible_failed_result or ansible_failed_result.msg is not search('HTTP Error (401|403)'))
+        - name: Deploy_k8s | Leer nuevamente jfrog_repo
+          ansible.builtin.include_role:
+            name: secrets_ops
+            tasks_from: read
+            apply:
+              no_log: true
+          vars:
+            secrets_ops_warn_before_days: "{{ deploy_k8s_secrets.warn_before_days }}"
+            secrets_ops_backend: "{{ deploy_k8s_secrets.backend }}"
+            secrets_ops_fallback: "{{ deploy_k8s_secrets.fallback }}"
+            secrets_ops_backend_options: "{{ deploy_k8s_secrets.backend_options }}"
+            secrets_ops_map: "{{ deploy_k8s_secrets.map }}"
+            secrets_ops_names: [jfrog_repo]
+            secrets_ops_fact: __deploy_k8s_refreshed
+          no_log: true
+        - name: Deploy_k8s | Actualizar credencial del repositorio
+          ansible.builtin.set_fact:
+            __deploy_k8s_secrets: "{{ __deploy_k8s_secrets | combine(__deploy_k8s_refreshed) }}"
+          no_log: true
+        - name: Deploy_k8s | Reintentar descarga autenticada una vez
+          block:
+            - name: Deploy_k8s | Descargar con credencial renovada
+              ansible.builtin.include_role:
+                name: file_ops
+                tasks_from: download_auth
+                apply:
+                  no_log: true
+              vars: *download_auth
+              no_log: true
+          rescue:
+            - name: Deploy_k8s | Informar rechazo persistente
+              ansible.builtin.fail:
+                msg: >-
+                  {{ 'ERR_AUTH_REJECTED: jfrog_repo rechazado por el repositorio'
+                  if (('status_code' in ansible_failed_result and ansible_failed_result.status_code | int in [401, 403]) or
+                  ('msg' in ansible_failed_result and ansible_failed_result.msg is search('HTTP Error (401|403)')))
+                  else (ansible_failed_result.msg if 'msg' in ansible_failed_result else 'Error de descarga autenticada') }}
+    - name: Deploy_k8s | Extraer artefacto
+      ansible.builtin.include_role:
+        name: archive_ops
+        tasks_from: extract
+      vars:
+        archive_ops_src: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
+        archive_ops_dest: "{{ __deploy_k8s_dir }}/extraido"
+        archive_ops_remote_src: true
+    - name: Deploy_k8s | Crear directorio de renderizado
+      ansible.builtin.include_role:
+        name: file_ops
+        tasks_from: mkdir
+      vars:
+        file_ops_paths: ["{{ __deploy_k8s_dir }}/renderizado"]
+        file_ops_mode: '0700'
+      when: deploy_k8s_render_manifests | bool
+    - name: Deploy_k8s | Renderizar manifiestos
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: render_manifests
+      vars:
+        k8s_ops_chart_ref: "{{ playbook_dir }}/../charts/k8s-app"
+        k8s_ops_values_files: ["{{ __deploy_k8s_dir }}/extraido/values-{{ deploy_k8s_environment }}.yaml"]
+        k8s_ops_release_name: "{{ deploy_k8s_app_name }}"
+        k8s_ops_release_namespace: "{{ deploy_k8s_namespace }}"
+        k8s_ops_render_dir: "{{ __deploy_k8s_dir }}/renderizado"
+      when: deploy_k8s_render_manifests | bool
+    - name: Deploy_k8s | Clasificar manifiestos
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: classify
+      vars:
+        k8s_ops_directory: "{{ __deploy_k8s_dir }}/{{ 'renderizado' if deploy_k8s_render_manifests | bool else 'extraido' }}"
+        k8s_ops_namespace: "{{ deploy_k8s_namespace }}"
+        k8s_ops_kinds: "{{ deploy_k8s_manifest_kinds }}"
+        k8s_ops_reject_jinja: true
+    - name: Deploy_k8s | Preparar opciones de conexión
+      ansible.builtin.include_tasks: connect_options.yml
+      no_log: true
+
+    - name: Deploy_k8s | Comprobar token de conexión
+      ansible.builtin.include_tasks: token.yml
+      when:
+        - deploy_k8s_cluster.auth == 'token'
+        - deploy_k8s_token.check | bool
+
+    - name: Deploy_k8s | Conectar al clúster
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: connect
+        apply:
+          no_log: true
+      vars:
+        k8s_ops_cluster: "{{ deploy_k8s_cluster.name }}"
+        k8s_ops_flavor: "{{ deploy_k8s_cluster.flavor }}"
+        k8s_ops_api_url: "{{ deploy_k8s_cluster.api_url }}"
+        k8s_ops_auth: "{{ deploy_k8s_cluster.auth }}"
+      no_log: true
+
+    - name: Deploy_k8s | Preparar revisión de permisos
+      ansible.builtin.set_fact:
+        __deploy_k8s_access: "{{ k8s_ops_classified }}"
+    - name: Deploy_k8s | Incluir destinos de reinicio en permisos
+      ansible.builtin.set_fact:
+        __deploy_k8s_access: >-
+          {{ __deploy_k8s_access | combine({item.namespace:
+          (__deploy_k8s_access).get(item.namespace,
+          {'config': [], 'service': [], 'workload': [], 'hpa': [], 'route': []}) | combine({'workload':
+          (__deploy_k8s_access).get(item.namespace,
+          {'workload': []}).workload + [item]})}) }}
+      loop: "{{ (deploy_k8s_restart_targets if deploy_k8s_restart_targets is defined else []) }}"
+      when: deploy_k8s_restart_after_config | bool
+    - name: Deploy_k8s | Comprobar permisos
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: check_access
+      vars:
+        k8s_ops_connection: "{{ k8s_ops_session }}"
+        k8s_ops_classified: "{{ __deploy_k8s_access }}"
+    - name: Deploy_k8s | Validar objetos en el servidor
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: dry_run
+      vars:
+        k8s_ops_connection: "{{ k8s_ops_session }}"
+    - name: Deploy_k8s | Procesar namespaces en orden
+      ansible.builtin.include_tasks: namespace.yml
+      loop: "{{ k8s_ops_classified | dict2items | sort(attribute='key') }}"
+      loop_control:
+        loop_var: __namespace
+        label: "{{ __namespace.key }}"
+    - name: Deploy_k8s | Consultar destinos de reinicio
+      ansible.builtin.include_tasks: prepare_restart.yml
+      loop: "{{ (deploy_k8s_restart_targets if deploy_k8s_restart_targets is defined else []) }}"
+      loop_control:
+        loop_var: __target
+        label: "{{ __target.namespace }}/{{ __target.name }}"
+      when: deploy_k8s_restart_after_config | bool
+    - name: Deploy_k8s | Aplicar objetos preparados
+      ansible.builtin.include_tasks: object.yml
+      loop: "{{ __deploy_k8s_prepared }}"
+      loop_control:
+        loop_var: __prepared
+        label: "{{ __prepared.object.namespace }}/{{ __prepared.object.name }}"
+    - name: Deploy_k8s | Reunir cargas del paquete para reinicio
+      ansible.builtin.set_fact:
+        __deploy_k8s_restart_candidates: >-
+          {{ (((deploy_k8s_restart_targets if deploy_k8s_restart_targets is defined else [])) +
+          (__deploy_k8s_prepared | selectattr('group', 'equalto', 'workload') | map(attribute='object') |
+          map('dict2items') | map('selectattr', 'key', 'in', ['kind', 'namespace', 'name']) |
+          map('items2dict') | list)) | unique }}
+    - name: Deploy_k8s | Avisar si no hay cargas para reiniciar
+      ansible.builtin.debug:
+        msg: No hay cargas declaradas para reiniciar tras el cambio de configuración.
+      when:
+        - deploy_k8s_restart_after_config | bool
+        - __deploy_k8s_config_changed | length > 0
+        - not __deploy_k8s_workload_changed | bool
+        - __deploy_k8s_restart_candidates | selectattr('namespace', 'in', __deploy_k8s_config_changed) | list | length == 0
+    - name: Deploy_k8s | Reiniciar cargas afectadas
+      ansible.builtin.include_tasks: restart.yml
+      loop: "{{ __deploy_k8s_restart_candidates }}"
+      loop_control:
+        loop_var: __target
+        label: "{{ __target.namespace }}/{{ __target.name }}"
+      when:
+        - deploy_k8s_restart_after_config | bool
+        - not __deploy_k8s_workload_changed | bool
+        - __target.namespace in __deploy_k8s_config_changed
+    - name: Deploy_k8s | Esperar cargas
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: rollout_status
+      vars:
+        k8s_ops_connection: "{{ k8s_ops_session }}"
+        k8s_ops_kind: "{{ item.kind }}"
+        k8s_ops_name: "{{ item.name }}"
+        k8s_ops_namespace: "{{ item.namespace }}"
+        k8s_ops_wait_timeout: "{{ deploy_k8s_wait_timeout }}"
+      loop: "{{ __deploy_k8s_workloads | unique }}"
+      loop_control:
+        label: "{{ item.namespace }}/{{ item.name }}"
+    - name: Deploy_k8s | Verificar salud opcional
+      ansible.builtin.include_role:
+        name: postflight
+        tasks_from: health
+      vars:
+        postflight_url: "{{ deploy_k8s_health.url }}"
+        postflight_status_code: 200
+        postflight_content: ''
+        postflight_retries: "{{ deploy_k8s_health.retries }}"
+        postflight_delay: "{{ deploy_k8s_health.delay }}"
+      when: deploy_k8s_health.url is defined
+    - name: Deploy_k8s | Anotar el despliegue como correcto
+      ansible.builtin.set_fact:
+        __deploy_k8s_result: ok
+  rescue:
+    - name: Deploy_k8s | Registrar el fallo del despliegue
+      ansible.builtin.set_fact:
+        __deploy_k8s_failed_task: "{{ ansible_failed_task.name }}"
+        __deploy_k8s_failed_message: "{{ ansible_failed_result.msg if ansible_failed_result.msg is defined else 'error sin mensaje' }}"
+    - name: Deploy_k8s | Intentar la vuelta atrás
+      block:
+        - name: Deploy_k8s | Revertir en orden inverso
+          ansible.builtin.include_tasks: revert_guarded.yml
+          loop: "{{ __deploy_k8s_applied | reverse | list }}"
+          loop_control:
+            loop_var: __applied
+            label: "{{ __applied.object.namespace }}/{{ __applied.object.name }}"
+        - name: Deploy_k8s | Exigir vuelta atrás completa
+          ansible.builtin.assert:
+            that: __deploy_k8s_rollback_errors | length == 0
+            fail_msg: "No se restauraron: {{ __deploy_k8s_rollback_errors | join(', ') }}."
+            quiet: true
+        - name: Deploy_k8s | Anotar la vuelta atrás
+          ansible.builtin.set_fact:
+            __deploy_k8s_result: rollback
+          when: __deploy_k8s_applied | length > 0
+      rescue:
+        - name: Deploy_k8s | Anotar el fallo de la vuelta atrás
+          ansible.builtin.set_fact:
+            __deploy_k8s_result: rollback_fallido
+            __deploy_k8s_rollback_error: "{{ ansible_failed_result.msg if ansible_failed_result.msg is defined else 'error sin mensaje' }}"
+    - name: Deploy_k8s | Fallar el host tras revertir
+      ansible.builtin.fail:
+        msg: >-
+          Falló el despliegue en {{ __deploy_k8s_failed_task }}: {{ __deploy_k8s_failed_message }}.
+          Resultado: {{ __deploy_k8s_result }}.
+  always:
+    - name: Deploy_k8s | Publicar el resultado
+      ansible.builtin.set_fact:
+        deploy_k8s_result: "{{ __deploy_k8s_result }}"
+    - name: Deploy_k8s | Proteger la limpieza
+      block:
+        - name: Deploy_k8s | Limpiar archivos temporales
+          ansible.builtin.include_role:
+            name: file_ops
+            tasks_from: delete
+          vars:
+            file_ops_paths: ["{{ __deploy_k8s_dir }}"]
+      rescue:
+        - name: Deploy_k8s | Avisar y anotar el fallo de limpieza
+          ansible.builtin.set_fact:
+            __cleanup_error: "{{ ansible_failed_result.msg if ansible_failed_result.msg is defined else 'error sin mensaje' }}"
+        - name: Deploy_k8s | Avisar de la limpieza incompleta
+          ansible.builtin.debug:
+            msg: "AVISO: falló la limpieza: {{ __cleanup_error }}"
+    - name: Deploy_k8s | Proteger el cierre
+      block:
+        - name: Deploy_k8s | Cerrar el registro del despliegue
+          ansible.builtin.include_role:
+            name: deploy_record
+            tasks_from: finish
+          vars:
+            <<: *record
+            deploy_record_result: "{{ __deploy_k8s_result }}"
+      rescue:
+        - name: Deploy_k8s | Guardar el error del cierre
+          ansible.builtin.set_fact:
+            __close_error: "{{ ansible_failed_result.msg if ansible_failed_result.msg is defined else 'error sin mensaje' }}"
+        - name: Deploy_k8s | Soltar el lock del despliegue
+          ansible.builtin.include_role:
+            name: lock_ops
+            tasks_from: release
+            apply:
+              delegate_to: "{{ deploy_k8s_lock.host }}"
+          vars: *lock
+          when:
+            - hostvars[__deploy_k8s_lock_first].lock_ops_acquired is defined
+            - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | bool
+            - inventory_hostname == ansible_play_hosts_all | last or __deploy_k8s_result != 'ok'
+        - name: Deploy_k8s | Fallar al cerrar el registro
+          ansible.builtin.fail:
+            msg: >-
+              No se pudo completar el cierre: {{ __close_error }}. Resultado: {{ __deploy_k8s_result }}.
+              Fallo original: {{ vars.get('__deploy_k8s_failed_message', 'sin fallo anterior') }}.
+    - name: Deploy_k8s | Soltar el lock del despliegue
+      ansible.builtin.include_role:
+        name: lock_ops
+        tasks_from: release
+        apply:
+          delegate_to: "{{ deploy_k8s_lock.host }}"
+      vars: *lock
+      when:
+        - hostvars[__deploy_k8s_lock_first].lock_ops_acquired is defined
+        - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | bool
+        - inventory_hostname == ansible_play_hosts_all | last or __deploy_k8s_result != 'ok'

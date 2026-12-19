@@ -4,7 +4,7 @@
 #   declarado.
 #
 # Cuándo usarla: Al inicio de una estrategia de Kubernetes, antes de operar sobre el clúster
-#   (strategy_deploy_k8s conecta dentro del block, ver ADR-011), para armar la sesión y comprobar que es del sabor
+#   (deploy_k8s conecta dentro del block, ver ADR-011), para armar la sesión y comprobar que es del sabor
 #   declarado en la CMDB.
 # Cómo funciona: Carga vars/<sabor>.yml (métodos admitidos y huella del sabor), exige las opciones del método,
 #   arma la sesión con connect_<sabor>.yml, llama a k8s_cluster_info y falla si el clúster no responde o no es del
