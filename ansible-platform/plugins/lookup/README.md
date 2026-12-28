@@ -21,3 +21,5 @@ access_credential: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo'
 ```
 
 Desde `ansible-platform`, ejecute `pytest -q plugins/lookup/tests` y `ruff check plugins/lookup && ruff format --check plugins/lookup`.
+
+El argumento `backend` puede elegirse independientemente en cada llamada para consultar varios gestores en una ejecución. Los adaptadores propios se registran mediante `register_adapter`.

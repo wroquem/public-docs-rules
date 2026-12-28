@@ -1,0 +1,22 @@
+---
+- name: Strategy_secrets_lifecycle | Validar colección
+  ansible.builtin.assert:
+    that:
+      - strategy_secrets_lifecycle_warn_before_days >= 0
+      - strategy_secrets_lifecycle_items | length > 0
+      - strategy_secrets_lifecycle_items | map(attribute='id') | unique | length == strategy_secrets_lifecycle_items | length
+    quiet: true
+- name: Strategy_secrets_lifecycle | Validar cada secreto
+  ansible.builtin.assert:
+    that:
+      - item.id is match('^[a-z][a-z0-9_]*$')
+      - item.backend is match('^[a-z][a-z0-9_]*$')
+      - item.backend in strategy_secrets_lifecycle_backend_options
+      - item.path is string and item.path | length > 0
+      - item.rotation_strategy in ['vault_managed', 'renew_and_write', 'none']
+      - item.rotation_strategy != 'renew_and_write' or (item.renew_env is defined and item.renew_env is match('^[A-Z_][A-Z0-9_]*$'))
+      - item.warn_before_days is not defined or (item.warn_before_days is integer and item.warn_before_days >= 0)
+    quiet: true
+  loop: "{{ strategy_secrets_lifecycle_items }}"
+  loop_control:
+    label: "{{ item.id | default('invalid') }}"

@@ -1,0 +1,5 @@
+---
+- name: Secrets_ops | Ejecutar KV v2 hashicorp_vault
+  ansible.builtin.include_tasks: kv_v2_read.yml
+  vars:
+    __kv: "{{ secrets_ops_backend_options.hashicorp_vault }}"

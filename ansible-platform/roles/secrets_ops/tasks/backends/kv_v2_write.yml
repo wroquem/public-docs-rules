@@ -1,0 +1,53 @@
+---
+- name: Secrets_ops | Validar opciones KV v2 y rutas
+  ansible.builtin.assert:
+    that:
+      - __kv.addr is match('^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))')
+      - __kv.mount is match('^[A-Za-z0-9_-]+$')
+      - __kv.token_env is match('^[A-Z_][A-Z0-9_]*$')
+      - lookup('ansible.builtin.env', __kv.token_env) | length > 0
+      - __kv.namespace is not defined or __kv.namespace is match('^[A-Za-z0-9_/-]+$')
+      - __kv.validate_certs is boolean
+      - __kv.timeout is integer and __kv.timeout >= 1 and __kv.timeout <= 300
+      - item.value is match('^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$')
+    quiet: true
+  loop: "{{ __secrets_ops_requests | dict2items }}"
+  no_log: true
+- name: Secrets_ops | Consultar campos existentes KV v2
+  ansible.builtin.uri:
+    url: "{{ __kv.addr | regex_replace('/+$', '') }}/v1/{{ __kv.mount }}/data/{{ item.value }}"
+    headers: >-
+      {{ {'X-Vault-Token': lookup('ansible.builtin.env', __kv.token_env)}
+         | combine({'X-Vault-Namespace': __kv.namespace} if __kv.namespace is defined else {}) }}
+    validate_certs: "{{ __kv.validate_certs }}"
+    timeout: "{{ __kv.timeout }}"
+    method: GET
+    status_code: [200, 404]
+    return_content: true
+  loop: "{{ __secrets_ops_requests | dict2items }}"
+  register: __kv_existing
+  check_mode: false
+  no_log: true
+- name: Secrets_ops | Escribir KV v2
+  ansible.builtin.uri:
+    url: "{{ __kv.addr | regex_replace('/+$', '') }}/v1/{{ __kv.mount }}/data/{{ item.item.value }}"
+    headers: >-
+      {{ {'X-Vault-Token': lookup('ansible.builtin.env', __kv.token_env)}
+         | combine({'X-Vault-Namespace': __kv.namespace} if __kv.namespace is defined else {}) }}
+    validate_certs: "{{ __kv.validate_certs }}"
+    timeout: "{{ __kv.timeout }}"
+    method: POST
+    body_format: json
+    body:
+      data: >-
+        {{ (item.json.data.data if item.status == 200 else {}) | combine(
+           __secrets_ops_values_to_write[item.item.key] if __secrets_ops_values_to_write[item.item.key] is mapping
+           else {(secrets_ops_map[item.item.key].fields | first if secrets_ops_map[item.item.key].fields | default([]) | length > 0 else 'value'):
+                 __secrets_ops_values_to_write[item.item.key]}) }}
+    status_code: [200, 204]
+  loop: "{{ __kv_existing.results }}"
+  when: not ansible_check_mode
+  no_log: true
+- name: Secrets_ops | Registrar escritura KV v2
+  ansible.builtin.set_fact:
+    __secrets_ops_write_status: escrito

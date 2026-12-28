@@ -1,0 +1,20 @@
+---
+- name: Secrets_ops | Validar solicitud de rotación
+  ansible.builtin.import_tasks: rotate_validate.yml
+- name: Secrets_ops | Inicializar cuentas
+  ansible.builtin.set_fact:
+    __secrets_ops_requests: {}
+  no_log: true
+- name: Secrets_ops | Preparar cuentas
+  ansible.builtin.set_fact:
+    __secrets_ops_requests: "{{ __secrets_ops_requests | default({}) | combine({item: secrets_ops_map[item].path}) }}"
+  loop: "{{ secrets_ops_names }}"
+  no_log: true
+- name: Secrets_ops | Rotar cuentas
+  ansible.builtin.include_tasks: backends/rotate_cyberark.yml
+- name: Secrets_ops | Publicar resultado de rotación
+  ansible.builtin.set_fact:
+    "{{ secrets_ops_result_fact | default('secrets_ops_rotate_result') }}": >-
+      {{ dict(secrets_ops_names | zip([not ansible_check_mode] * (secrets_ops_names | length))) }}
+    __secrets_ops_requests: {}
+  no_log: true

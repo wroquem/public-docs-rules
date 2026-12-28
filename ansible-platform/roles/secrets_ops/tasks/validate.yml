@@ -24,28 +24,15 @@
     fail_msg: secrets_ops_names no puede estar vacío ni repetir nombres.
     quiet: true
 
-- name: Secrets_ops | Exigir ubicaciones válidas en el mapa
+- name: Secrets_ops | Exigir ubicaciones presentes
   ansible.builtin.assert:
     that:
-      - secrets_ops_map[__secrets_ops_name] is mapping
-      - secrets_ops_map[__secrets_ops_name].path is defined
-      - secrets_ops_map[__secrets_ops_name].path is string
-      - >-
-        secrets_ops_map[__secrets_ops_name].path | ccp_query_valid
-      - >-
-        secrets_ops_map[__secrets_ops_name].backends is not defined
-        or (secrets_ops_map[__secrets_ops_name].backends is mapping
-            and secrets_ops_map[__secrets_ops_name].backends | dict2items | map(attribute='key')
-                | reject('in', ['cyberark']) | list | length == 0
-            and secrets_ops_map[__secrets_ops_name].backends | dict2items | map(attribute='value')
-                | reject('match', '^Safe=[^ ;+&%]+;(Folder=[^ ;+&%]+;)?Object=[^ ;+&%]+$') | list | length == 0)
-    fail_msg: >-
-      secrets_ops_map['{{ __secrets_ops_name }}'] necesita path (consulta CCP) y, opcionalmente, backends
-      (gestor -> consulta CCP) solo con gestores conocidos.
+      - secrets_ops_map[item] is mapping
+      - secrets_ops_map[item].path is string
+      - secrets_ops_map[item].path | length > 0
+      - secrets_ops_map[item].backends is not defined or secrets_ops_map[item].backends is mapping
     quiet: true
   loop: "{{ secrets_ops_names }}"
-  loop_control:
-    loop_var: __secrets_ops_name
 
 - name: Secrets_ops | Exigir una cadena de gestores sin repetidos y con sus opciones
   ansible.builtin.assert:

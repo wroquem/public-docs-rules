@@ -1,0 +1,41 @@
+---
+strategy_secrets_lifecycle_mode: audit
+strategy_secrets_lifecycle_warn_before_days: 30
+strategy_secrets_lifecycle_fail_on_expired: true
+strategy_secrets_lifecycle_backend_options:
+  cyberark:
+    ccp_url: https://ccp.example.com
+    app_id: platform
+    pvwa_url: https://pvwa.example.com
+    username_env: PVWA_USER
+    password_env: PVWA_PASSWORD
+    auth_type: cyberark
+    concurrent_session: false
+    validate_certs: true
+    timeout: 30
+  openbao:
+    addr: https://bao.example.com
+    mount: secret
+    token_env: OPENBAO_TOKEN
+    validate_certs: true
+    timeout: 30
+  hashicorp_vault:
+    addr: https://vault.example.com
+    mount: secret
+    token_env: VAULT_TOKEN
+    validate_certs: true
+    timeout: 30
+strategy_secrets_lifecycle_items:
+  - id: cluster
+    backend: cyberark
+    path: Safe=platform;Object=cluster
+    rotation_strategy: vault_managed
+  - id: app
+    backend: openbao
+    path: apps/service
+    rotation_strategy: renew_and_write
+    renew_env: APP_RENEWED_TOKEN
+  - id: service
+    backend: hashicorp_vault
+    path: apps/other
+    rotation_strategy: none

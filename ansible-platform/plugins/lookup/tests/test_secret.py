@@ -28,11 +28,9 @@ class Response:
         return False
 
 
-@pytest.mark.parametrize("backend", ["env", "invalid", ""])
+@pytest.mark.parametrize("backend", ["invalid", ""])
 def test_invalid_backend(backend):
-    with pytest.raises(
-        AnsibleLookupError, match="cyberark_ccp, openbao, hashicorp_vault"
-    ):
+    with pytest.raises(AnsibleLookupError, match="Backend ausente o no soportado"):
         secret.LookupModule().run(["test"], backend=backend)
 
 
@@ -98,7 +96,7 @@ def test_http_error_and_timeout():
                 {},
                 io.BytesIO(b'{"ErrorCode":"APP123","Content":"sample-secret"}'),
             ),
-            "APP123",
+            "404",
         ),
         (URLError("sample-secret"), "conexión"),
     ]:
@@ -207,3 +205,76 @@ def test_register_secret_receives_value():
             app_id="app",
         )
         register.assert_called_once_with("sample-secret")
+
+
+def test_custom_adapter():
+    try:
+        secret.register_adapter("custom", lambda term, options: term + "-resolved")
+        assert secret.LookupModule().run(["item"], backend="custom") == [
+            "item-resolved"
+        ]
+    finally:
+        secret.ADAPTERS.pop("custom", None)
+
+
+def test_env_adapter(monkeypatch):
+    monkeypatch.setenv("TEST_SECRET", "example")
+    assert secret.LookupModule().run(["TEST_SECRET"], backend="env") == ["example"]
+    with pytest.raises(AnsibleLookupError):
+        secret.LookupModule().run(["invalid-name"], backend="env")
+
+
+def test_ccp_json_content():
+    with patch.object(
+        secret, "request", return_value={"Content": '{"key": "example"}'}
+    ):
+        assert secret.LookupModule().run(
+            ["Safe=X;Object=Y"],
+            backend="cyberark_ccp",
+            ccp_url="https://example.com",
+            app_id="app",
+            field="key",
+        ) == ["example"]
+
+
+def test_multiple_backends_in_one_execution():
+    with patch.object(
+        secret,
+        "urlopen",
+        side_effect=[
+            Response({"Content": "cluster"}),
+            Response({"data": {"data": {"value": "artifact"}}}),
+        ],
+    ):
+        lookup = secret.LookupModule()
+        assert lookup.run(
+            ["Safe=X;Object=Y"],
+            backend="cyberark_ccp",
+            ccp_url="https://example.com",
+            app_id="app",
+        ) == ["cluster"]
+        assert lookup.run(
+            ["app"], backend="openbao", addr="https://example.com", token="auth"
+        ) == ["artifact"]
+
+
+@pytest.mark.parametrize("addr", ["http://remote.example", "file:///tmp/example"])
+@pytest.mark.parametrize("backend", ["cyberark_ccp", "openbao", "hashicorp_vault"])
+def test_reject_unsafe_urls(addr, backend):
+    with pytest.raises(AnsibleLookupError, match="URL inválidos"):
+        secret.LookupModule().run(
+            ["path"],
+            backend=backend,
+            ccp_url=addr,
+            app_id="app",
+            addr=addr,
+            token="token",
+        )
+
+
+@pytest.mark.parametrize(
+    "name,handler", [("Invalid", lambda term, opts: term), ("ok", None)]
+)
+def test_register_adapter_rejects_invalid(name, handler):
+    with pytest.raises(ValueError):
+        secret.register_adapter(name, handler)

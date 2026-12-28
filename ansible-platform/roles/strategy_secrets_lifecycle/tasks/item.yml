@@ -1,0 +1,34 @@
+---
+- name: Strategy_secrets_lifecycle | Guardar ítem en curso
+  ansible.builtin.set_fact:
+    __lifecycle_current: "{{ __lifecycle_item }}"
+- name: Strategy_secrets_lifecycle | Leer secreto
+  ansible.builtin.include_role:
+    name: secrets_ops
+    tasks_from: read
+  vars:
+    secrets_ops_backend: "{{ __lifecycle_item.backend }}"
+    secrets_ops_fallback: []
+    secrets_ops_backend_options: "{{ strategy_secrets_lifecycle_backend_options }}"
+    secrets_ops_names: ["{{ __lifecycle_item.id }}"]
+    secrets_ops_map: "{{ {__lifecycle_item.id: __lifecycle_item} }}"
+    secrets_ops_fact: __lifecycle_secret
+    secrets_ops_warn_before_days: "{{ __lifecycle_item.warn_before_days | default(strategy_secrets_lifecycle_warn_before_days) }}"
+    secrets_ops_fail_on_expired: false
+  no_log: true
+- name: Strategy_secrets_lifecycle | Registrar metadatos seguros
+  ansible.builtin.set_fact:
+    __lifecycle_items: >-
+      {{ __lifecycle_items + [({'id': __lifecycle_item.id, 'backend': __lifecycle_item.backend,
+          'expiry': none, 'days_remaining': none, 'rotation_strategy': __lifecycle_item.rotation_strategy,
+          'action': 'audited' if strategy_secrets_lifecycle_mode == 'audit' else 'skipped',
+          'changed': false, 'error': none} | combine(__lifecycle_secret_expiry[__lifecycle_item.id]))] }}
+- name: Strategy_secrets_lifecycle | Rotar cuando corresponda
+  ansible.builtin.include_tasks: rotate_item.yml
+  when:
+    - strategy_secrets_lifecycle_mode == 'rotate'
+    - __lifecycle_secret_expiry[__lifecycle_item.id].status in ['expired', 'expiring'] or __lifecycle_item.force_rotate | default(false) | bool
+    - __lifecycle_item.rotation_strategy != 'none'
+- name: Strategy_secrets_lifecycle | Marcar ítem completado
+  ansible.builtin.set_fact:
+    __lifecycle_current: {}

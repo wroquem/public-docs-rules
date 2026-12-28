@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: Equipo de plataforma
+  description: Auditoría y rotación de secretos.
+  license: proprietary
+  min_ansible_version: '2.18'
+dependencies: []

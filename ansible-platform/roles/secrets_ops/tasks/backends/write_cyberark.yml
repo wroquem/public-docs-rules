@@ -52,13 +52,24 @@
       ansible.builtin.set_fact:
         __secrets_ops_write_status: escrito
   always:
-    - name: Secrets_ops | Cerrar sesión PVWA
-      ansible.builtin.uri:
-        url: "{{ __pvwa.pvwa_url | regex_replace('/+$', '') }}/PasswordVault/API/Auth/Logoff"
-        method: POST
-        headers:
-          Authorization: "{{ secrets_ops_pvwa_login.json }}"
-        validate_certs: "{{ __pvwa.validate_certs }}"
-        timeout: "{{ __pvwa.timeout }}"
-        status_code: [200, 204]
-      when: secrets_ops_pvwa_login is defined and secrets_ops_pvwa_login.json is defined
+    - name: Secrets_ops | Cerrar sesión y limpiar datos
+      block:
+        - name: Secrets_ops | Cerrar sesión PVWA
+          ansible.builtin.uri:
+            url: "{{ __pvwa.pvwa_url | regex_replace('/+$', '') }}/PasswordVault/API/Auth/Logoff"
+            method: POST
+            headers:
+              Authorization: "{{ secrets_ops_pvwa_login.json }}"
+            validate_certs: "{{ __pvwa.validate_certs }}"
+            timeout: "{{ __pvwa.timeout }}"
+            status_code: [200, 204]
+          when: secrets_ops_pvwa_login is defined and secrets_ops_pvwa_login.json is defined
+      always:
+        - name: Secrets_ops | Borrar datos de sesión PVWA
+          ansible.builtin.set_fact:
+            secrets_ops_pvwa_login: {}
+            secrets_ops_pvwa_search: {}
+            __secrets_ops_values: {}
+            __ccp_results: {}
+            __kv_results: {}
+          no_log: true

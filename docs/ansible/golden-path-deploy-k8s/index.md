@@ -887,6 +887,12 @@ El rol valida el nombre, tipo, compatibilidad y campos requeridos de las credenc
 | Credencial rechazada | Verifica permisos y rotación en el proveedor externo. |
 | Token próximo a vencer | Gestiona la renovación y escritura en PVWA mediante una estrategia separada. |
 
+### CCP y PVWA / CPM: responsabilidades distintas
+
+**CyberArk CCP** (Central Credential Provider) es de solo lectura en el borde: `plugins/lookup/secret.py` con `backend: cyberark_ccp` o `secrets_ops` con `tasks_from: read` consulta `GET /AIMWebService/api/Accounts` con `AppID`, `Query` y `Reason` opcional. Cuando se configura mTLS utiliza `client_cert` y `client_key`.
+
+**CyberArk PVWA / CPM** pertenece únicamente al plano separado de ciclo de vida. La API REST de bóveda realiza `Logon`, busca exactamente una cuenta, ejecuta la operación y realiza `Logoff` en `always`. Para rotación gestionada por CPM, `secrets_ops` con `tasks_from: rotate` invoca `POST /PasswordVault/API/Accounts/{id}/Change`, con `ChangeEntireGroup` opcional. Para actualizar una credencial renovada externamente, `secrets_ops` con `tasks_from: write` invoca `POST /PasswordVault/API/Accounts/{id}/Password/Update`.
+
 ### 1 Idea en una frase
 
 Resuelve las credenciales mediante el lookup o AAP. Una estrategia de ciclo de vida separada puede escribir un token renovado en su cuenta de origen mediante PVWA.
@@ -952,7 +958,7 @@ Safe=ARTIFACTS;Folder=Root;Object=repo-ro-app-demo
 
 | Variable de entorno | Contenido | Cuándo |
 | --- | --- | --- |
-| (ninguna para leer) | La lectura por CCP se autentica con AppID y certificado de cliente, sin usuario ni clave. | Lectura |
+| Configuración CCP y, si aplica, certificado de cliente | La lectura por CCP usa AppID y puede usar mTLS, sin usuario ni contraseña PVWA. | Lectura |
 | La que nombre `username_env`, p. ej. `CYBERARK_PVWA_USERNAME` | Usuario de PVWA (valor ficticio: `usuario-ficticio`) | Escritura del token |
 | La que nombre `password_env`, p. ej. `CYBERARK_PVWA_AUTH` | Contraseña de PVWA (valor ficticio: `<PASSWORD>`) | Escritura del token |
 
@@ -973,6 +979,13 @@ Llegan como **variables de entorno** inyectadas por la credencial del Job Templa
 Una estrategia separada puede renovar el token próximo a vencer y actualizar su cuenta de origen por PVWA. Configura la rotación en CyberArk CPM o en un Job Template separado.
 
 PVWA recorta espacios al inicio y al final del valor al actualizarlo, por lo que el adaptador rechaza valores con esos espacios. Todo lo que toca valores o credenciales lleva `no_log: true`.
+
+### Plano de ciclo de vida de secretos (`strategy_secrets_lifecycle`)
+
+El playbook delgado `playbooks/secrets-lifecycle.yml` ejecuta el rol estratégico `roles/strategy_secrets_lifecycle`: preflight, procesamiento en `block`, manejo de errores en `rescue` y limpieza y publicación del informe en `always`. El archivo `vars/secrets-lifecycle/example-multivault.yml` muestra la configuración de varias bóvedas y secretos.
+
+* `mode: audit` audita N secretos de N bóvedas (`cyberark`, `openbao`, `hashicorp_vault`, `env`) sin mutar secretos. Genera `strategy_secrets_lifecycle_report` con estado por secreto `valid`, `expiring`, `expired` o `expiry_unknown` y `days_remaining`, sin valores secretos. Puede fallar al finalizar si hay vencidos y `strategy_secrets_lifecycle_fail_on_expired` está activado.
+* `mode: rotate` procesa los secretos próximos a vencer o vencidos, o aquellos con `force_rotate: true`, siempre que su estrategia no sea `none`. `rotation_strategy: vault_managed` solicita a CyberArk PVWA / CPM la operación `Change`; `rotation_strategy: renew_and_write` toma la credencial renovada externamente de la variable indicada por `renew_env` y la escribe en OpenBao, HashiCorp Vault o CyberArk PVWA mediante `Password/Update`.
 
 <a id="adaptador-secretos"></a>
 ## Adaptador de secretos (lookup plugin secret)
@@ -1001,92 +1014,29 @@ Desde `ansible-platform`, Ansible encuentra el adaptador por esta configuración
 lookup_plugins = ./plugins/lookup
 ```
 
-`LookupModule.run` selecciona `backend=` o `ACO_SECRET_BACKEND`, consulta `cyberark_ccp`, `openbao` o `hashicorp_vault`, selecciona el campo, registra el valor si `register_secret` está disponible y devuelve la lista de valores. El siguiente fragmento reproduce el código; la implementación completa está en `plugins/lookup/secret.py`:
+`LookupModule.run` selecciona `backend=` o `ACO_SECRET_BACKEND` y despacha mediante el registro `ADAPTERS`. `register_adapter(name, handler)` registra los cuatro adaptadores incluidos: `cyberark_ccp`, `openbao`, `hashicorp_vault` y `env`. Cada handler resuelve el valor; el lookup lo registra si `register_secret` está disponible y devuelve la lista. El siguiente fragmento reproduce el código; la implementación completa está en `plugins/lookup/secret.py`:
 
 ```python
+register_adapter("cyberark_ccp", cyberark_ccp)
+register_adapter("openbao", openbao)
+register_adapter("hashicorp_vault", hashicorp_vault)
+register_adapter("env", env)
+
+
+class LookupModule(LookupBase):
+    """Resolve each term using the chosen backend."""
+
+    def run(self, terms: list[str], variables: Any = None, **kwargs: Any) -> list[str]:
+        if hasattr(self, "_load_name"):
+            self.set_options(var_options=variables, direct=kwargs)
         backend = option(kwargs, "backend", "ACO_SECRET_BACKEND")
-        if backend not in BACKENDS:
-            raise AnsibleLookupError(
-                f"Backend ausente o no soportado; válidos: {', '.join(BACKENDS)}"
-            )
-        field = option(kwargs, "field", "ACO_SECRET_FIELD")
+        if backend not in ADAPTERS:
+            raise AnsibleLookupError("Backend ausente o no soportado")
         values = []
         for term in terms:
             if not isinstance(term, str) or not term:
                 raise AnsibleLookupError("La ruta del secreto debe ser texto no vacío")
-            if backend == "cyberark_ccp":
-                addr = option(kwargs, "ccp_url", "ACO_SECRET_CYBERARK_CCP_URL")
-                app = option(kwargs, "app_id", "ACO_SECRET_CYBERARK_APP_ID")
-                if not addr or not app:
-                    raise AnsibleLookupError("CCP requiere ccp_url y app_id")
-                ctx = context(
-                    option(kwargs, "ca_cert", "ACO_SECRET_CYBERARK_CA_CERT"),
-                    option(
-                        kwargs, "verify_ssl", "ACO_SECRET_CYBERARK_VERIFY_SSL", "true"
-                    ),
-                    option(kwargs, "client_cert", "ACO_SECRET_CYBERARK_CLIENT_CERT"),
-                    option(kwargs, "client_key", "ACO_SECRET_CYBERARK_CLIENT_KEY"),
-                )
-                url = (
-                    addr.rstrip("/")
-                    + "/AIMWebService/api/Accounts?"
-                    + urlencode({"AppID": app, "Query": term})
-                )
-                value = select(
-                    request(
-                        url,
-                        {},
-                        ctx,
-                        option(kwargs, "timeout", "ACO_SECRET_CYBERARK_TIMEOUT", "30"),
-                    ),
-                    field,
-                    "Content",
-                )
-            else:
-                prefix = "OPENBAO" if backend == "openbao" else "VAULT"
-                addr = option(
-                    kwargs, "addr", prefix + "_ADDR", os.environ.get("VAULT_ADDR", "")
-                )
-                token = option(
-                    kwargs,
-                    "token",
-                    prefix + "_TOKEN",
-                    os.environ.get("VAULT_TOKEN", ""),
-                )
-                namespace = option(
-                    kwargs,
-                    "namespace",
-                    prefix + "_NAMESPACE",
-                    os.environ.get("VAULT_NAMESPACE", ""),
-                )
-                if not addr or not token:
-                    raise AnsibleLookupError(f"{prefix} requiere dirección y token")
-                mount = option(kwargs, "mount", "ACO_SECRET_KV_MOUNT", "secret")
-                ctx = context(
-                    option(kwargs, "ca_cert", "ACO_SECRET_KV_CA_CERT"),
-                    option(kwargs, "verify_ssl", "ACO_SECRET_KV_VERIFY_SSL", "true"),
-                )
-                headers = {"X-Vault-Token": token}
-                if namespace:
-                    headers["X-Vault-Namespace"] = namespace
-                url = (
-                    addr.rstrip("/")
-                    + "/v1/"
-                    + quote(mount, safe="")
-                    + "/data/"
-                    + quote(term, safe="/")
-                )
-                payload = request(
-                    url,
-                    headers,
-                    ctx,
-                    option(kwargs, "timeout", "ACO_SECRET_KV_TIMEOUT", "30"),
-                )
-                data = payload.get("data", {})
-                data = data.get("data", {}) if isinstance(data, dict) else {}
-                if not isinstance(data, dict):
-                    raise AnsibleLookupError("Respuesta KV v2 inválida")
-                value = select(data, field)
+            value = ADAPTERS[backend](term, kwargs)
             if register_secret is not None:
                 register_secret(value)
             values.append(value)
@@ -1097,7 +1047,7 @@ Los argumentos explícitos prevalecen sobre las variables de entorno. Las variab
 
 | Parámetro | Variable de entorno | Uso |
 | --- | --- | --- |
-| `backend` | `ACO_SECRET_BACKEND` | `cyberark_ccp`, `openbao` o `hashicorp_vault`. |
+| `backend` | `ACO_SECRET_BACKEND` | `cyberark_ccp`, `openbao`, `hashicorp_vault` o `env`. |
 | `field` | `ACO_SECRET_FIELD` | Campo de la respuesta; CCP usa `Content` por defecto. KV usa la única clave o `value`; si hay varias sin `value`, exige `field`. |
 | `ccp_url`, `app_id` | `ACO_SECRET_CYBERARK_CCP_URL`, `ACO_SECRET_CYBERARK_APP_ID` | URL y AppID de CCP. |
 | `client_cert`, `client_key` | `ACO_SECRET_CYBERARK_CLIENT_CERT`, `ACO_SECRET_CYBERARK_CLIENT_KEY` | Rutas del certificado y clave para mTLS. |
@@ -1106,6 +1056,18 @@ Los argumentos explícitos prevalecen sobre las variables de entorno. Las variab
 | `mount`, `ca_cert`, `verify_ssl`, `timeout` | `ACO_SECRET_KV_MOUNT`, `ACO_SECRET_KV_CA_CERT`, `ACO_SECRET_KV_VERIFY_SSL`, `ACO_SECRET_KV_TIMEOUT` | Mount KV v2 (por defecto `secret`), CA, verificación TLS y espera. |
 
 La verificación TLS está activa por defecto y el timeout predeterminado es 30 segundos. La consulta CCP es `Safe=...;Object=...`; en KV la ruta es relativa al mount.
+
+### Varias bóvedas y nuevos adaptadores
+
+Para conectar CCP hoy, configura `ACO_SECRET_BACKEND=cyberark_ccp`, `ACO_SECRET_CYBERARK_CCP_URL` y `ACO_SECRET_CYBERARK_APP_ID`; añade `ACO_SECRET_CYBERARK_REASON` si corresponde y las rutas `ACO_SECRET_CYBERARK_CLIENT_CERT` y `ACO_SECRET_CYBERARK_CLIENT_KEY` cuando se use mTLS. `vars/deploy-k8s/example-cyberark-ccp.yml` contiene un ejemplo completo.
+
+`vars/deploy-k8s/example-multivault.yml` combina en una sola ejecución el clúster desde `cyberark_ccp` (backend predeterminado) y las credenciales de artefactos desde `openbao` o `hashicorp_vault`, seleccionados por lookup con `backend=`. Así no hay que modificar `deploy_k8s`.
+
+Para añadir mañana una bóveda como AWS Secrets Manager, Azure Key Vault o Infisical:
+
+1. Implementa en `plugins/lookup/secret.py` un handler que reciba la ruta y las opciones, valide sus entradas y resuelva el valor.
+2. Regístralo con `register_adapter(name, handler)` y documenta y prueba sus opciones y errores.
+3. Si necesita ciclo de vida, añade las tareas del backend en `roles/secrets_ops/tasks/backends/<backend>.yml` y su contrato en `roles/secrets_ops/meta/argument_specs.yml`, con las pruebas correspondientes. Conserva las interfaces de `secrets_ops`: no es necesario tocar `deploy_k8s` ni `strategy_secrets_lifecycle`.
 
 ### Ansible Core con CyberArk CCP
 
