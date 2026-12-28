@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="es-PE"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Estrategia de credenciales y secretos en Ansible Core</title><style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1f2430;--mut:#505966;--line:#c9ced8;--acc:#244f99;--warn:#805800;--warnbg:#fff7e0;--code:#f2f4f7;--alt:#eef3fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header.top{background:var(--card);border-bottom:1px solid var(--line);padding:28px 20px 18px}.wrap{max-width:1120px;margin:0 auto;padding:0 20px}main.wrap{padding-bottom:60px}h1{font-size:28px}h2{font-size:23px;margin-top:46px;border-bottom:2px solid var(--acc)}h3{font-size:18px;margin-top:28px}h4{font-size:16px}a{color:var(--acc)}nav.toc,.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:14px 0}.note{background:var(--warnbg);border-left:4px solid var(--warn);padding:10px 14px}.info{background:var(--alt);border-left:4px solid var(--acc);padding:10px 14px}table{border-collapse:collapse;width:100%;background:var(--card);margin:12px 0}th,td{border:1px solid var(--line);padding:7px;text-align:left;vertical-align:top}th{background:#eef1f6}caption{text-align:left;font-weight:bold;padding:8px}code{background:var(--code);font-family:monospace}pre{background:#1f2430;color:#fff;padding:14px;overflow:auto}pre code{background:none;color:inherit}.wide,figure{overflow:auto}figure svg{display:block;min-width:760px;width:100%;height:auto}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.badge{display:inline-block;padding:3px 7px}footer{color:var(--mut);text-align:center}a:focus-visible,[tabindex]:focus-visible{outline:3px solid #111;outline-offset:2px}
+</style></head><body><header class="top"><div class="wrap"><h1>Estrategia de Credenciales y Secretos en Ansible Core — Arquitectura de 3 Planos y Guía CyberArk</h1></div></header><main class="wrap"><nav aria-label="Documentos relacionados"><a href="../../../index.html">Inicio</a> · <a href="../../openshift/buenas-practicas-despliegue-oc-api/index.html">OpenShift y API</a> · <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">Objetos YAML</a> · <a href="../golden-path-deploy-k8s/index.html">Golden path Ansible</a> · <a href="index.md">Versión Markdown</a></nav>
+<p><strong>Repositorio de referencia:</strong> <code>wroquem/public-docs-rules</code> (rama <code>main</code>, commits <code>a360807</code> y <code>a8224f9</code>) <strong>Directorio base:</strong> <code>ansible-platform/</code> <strong>Alcance:</strong> Gestión de credenciales y ciclo de vida de secretos en Ansible Core puro (sin servidores adicionales), lista para operar hoy con CyberArk, OpenBao y HashiCorp Vault, y portable sin cambios a AAP o SRO Console.</p>
+<hr>
+<h2>1. Resumen ejecutivo: qué problema resuelve y por qué es el estándar de la industria</h2>
+<p>Un Golden Path de despliegue (hoy <code>roles/deploy_k8s</code>, mañana los equivalentes para VMs o bases de datos) debe tener una única responsabilidad: <strong>desplegar de forma idempotente y segura</strong>. Si un rol de despliegue incorpora lógica de conexión a CyberArk, renovación de tokens o evaluación de fechas de vencimiento, el acoplamiento rompe la plataforma:</p>
+<ul>
+<li>Cada bóveda nueva que entre en la organización obliga a modificar, probar y volver a certificar todos los roles de despliegue.  </li>
+<li>Un fallo en una API administrativa de rotación (por ejemplo PVWA) bloquea despliegues operativos que solo necesitaban leer una credencial vigente.  </li>
+<li>Los permisos mínimos de despliegue (solo lectura de credenciales) se mezclan con permisos privilegiados de escritura y rotación.</li>
+</ul>
+<h3>Por qué NO usar Ansible Vault como almacén intermedio de CyberArk o HashiCorp Vault</h3>
+<p>Guardar secretos provenientes de CyberArk, OpenBao o HashiCorp Vault dentro de archivos cifrados con Ansible Vault es un <strong>antipatrón</strong> en entornos empresariales:</p>
+<ol>
+<li><strong>Duplica la fuente de verdad:</strong> cuando CyberArk CPM rota una contraseña o un equipo renueva un token en OpenBao, la copia en Ansible Vault queda desactualizada y provoca fallos en el siguiente despliegue.  </li>
+<li><strong>Destruye la efimeridad y la auditoría real:</strong> la bóveda central deja de saber quién consumió la credencial y cuándo, porque Ansible ya no consulta la bóveda en cada ejecución.  </li>
+<li><strong>Introduce un secreto maestro adicional que custodiar:</strong> la contraseña de Ansible Vault termina repartida en pipelines o equipos sin rotación automatizada.</li>
+</ol>
+<blockquote class="note">
+<p><strong>Regla:</strong> Ansible Vault solo tiene sentido cuando la organización no dispone de ninguna bóveda externa. Cuando existe CyberArk, OpenBao o HashiCorp Vault, la credencial se resuelve <strong>al vuelo en memoria</strong> en el borde de la ejecución.</p>
+</blockquote>
+<h3>Cero servidores ni licencias nuevas que instalar</h3>
+<p>Toda la estrategia corre en <strong>Ansible Core puro</strong> con código propio versionado dentro de <code>ansible-platform/</code>. No requiere desplegar agentes, proxies ni servidores adicionales. El día en que se adopte Red Hat AAP o SRO Console, el contrato de entrada del Golden Path (<code>deploy_k8s_credentials</code>) permanece idéntico sin tocar una sola línea de <code>roles/deploy_k8s</code>.</p>
+<hr>
+<h2>2. La Arquitectura de 3 Planos Desacoplados</h2>
+<p>La plataforma separa de forma estricta <strong>usar</strong> una credencial, <strong>inyectarla</strong> en memoria y <strong>gestionar su ciclo de vida</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Plano</th>
+<th>Componentes en el repo</th>
+<th>Responsabilidad única</th>
+<th>Cuándo se ejecuta</th>
+<th>Conocimiento de bóvedas</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Plano 1 — Despliegue</strong></td>
+<td><code>roles/deploy_k8s</code>, <code>roles/file_ops</code>, <code>roles/k8s_ops</code>, <code>playbooks/deploy-k8s.yml</code></td>
+<td>Desplegar artefactos y manifiestos usando credenciales ya resueltas en memoria.</td>
+<td>En cada despliegue (CI/CD o manual).</td>
+<td><strong>0 % (ciego).</strong> Solo conoce el mapa <code>deploy_k8s_credentials</code>.</td>
+</tr>
+<tr>
+<td><strong>Plano 2 — Inyección en el borde</strong></td>
+<td><code>plugins/lookup/secret.py</code>, <code>vars/deploy-k8s/*.yml</code></td>
+<td>Resolver cada credencial en memoria desde 1 o N bóvedas al evaluar las variables de entrada.</td>
+<td>En el controlador Ansible justo antes de iniciar el rol.</td>
+<td><strong>Solo lectura.</strong> Conoce adaptadores registrados en <code>ADAPTERS</code>.</td>
+</tr>
+<tr>
+<td><strong>Plano 3 — Ciclo de vida y rotación</strong></td>
+<td><code>roles/secrets_ops</code>, <code>roles/strategy_secrets_lifecycle</code>, <code>playbooks/secrets-lifecycle.yml</code></td>
+<td>Auditar fechas de vencimiento y ejecutar o disparar rotaciones sobre N secretos en N bóvedas.</td>
+<td>Por cron, pipeline programado o bajo demanda.</td>
+<td><strong>Lectura, escritura y rotación</strong> encapsuladas por backend en <code>secrets_ops</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Consulta también la <a href="../golden-path-deploy-k8s/index.html">guía golden path</a> y el código de <a href="../../../ansible-platform/plugins/lookup/secret.py">lookup de secretos</a>, <a href="../../../ansible-platform/roles/secrets_ops/README.md">operaciones de secretos</a>, <a href="../../../ansible-platform/roles/strategy_secrets_lifecycle/README.md">ciclo de vida</a> y los ejemplos de <a href="../../../ansible-platform/vars/deploy-k8s/example-cyberark-ccp.yml">CyberArk CCP</a>, <a href="../../../ansible-platform/vars/deploy-k8s/example-multivault.yml">múltiples bóvedas</a> y <a href="../../../ansible-platform/vars/secrets-lifecycle/example-multivault.yml">ciclo de vida</a>.</p>
+<h3>Detalle del Plano 1 — Despliegue (<code>roles/deploy_k8s</code>)</h3>
+<p><code>roles/deploy_k8s</code> es completamente ciego a CyberArk, OpenBao, HashiCorp Vault o variables de entorno. Su único contrato de entrada para autenticación consiste en:</p>
+<ul>
+<li><code>deploy_k8s_credentials</code> (diccionario obligatorio, <code>required: true</code>, <code>no_log: true</code>): mapa nombrado donde cada clave representa una credencial resuelta.  </li>
+<li><code>deploy_k8s_cluster.credential_ref</code> (referencia al mapa para autenticar contra la API del clúster).  </li>
+<li><code>deploy_k8s_artifact_credential_ref</code> (opcional; referencia al mapa cuando el repositorio de artefactos, por ejemplo Harbor o un servidor HTTPS interno, requiere autenticación).</li>
+</ul>
+<p><strong>Tipos de credencial soportados en <code>deploy_k8s_credentials</code>:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Tipo (<code>type</code>)</th>
+<th>Campos esperados</th>
+<th>Comportamiento técnico relevante</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bearer</code></td>
+<td><code>token</code></td>
+<td>En descarga de artefactos, <code>roles/file_ops/tasks/download_auth.yml</code> valida ausencia de <code>\r\n</code>, envía <code>Authorization: Bearer &lt;token&gt;</code>, configura <code>unredirected_headers: [Authorization]</code> para no filtrar el token en redirecciones y desactiva <code>use_netrc: false</code>.</td>
+</tr>
+<tr>
+<td><code>basic</code></td>
+<td><code>username</code>, <code>password</code></td>
+<td>Autenticación HTTP básica con <code>force_basic_auth: true</code> y verificación SHA-256 obligatoria del artefacto.</td>
+</tr>
+<tr>
+<td><code>mtls</code></td>
+<td><code>client_cert</code>, <code>client_key</code></td>
+<td>Certificado y llave cliente para autenticación del clúster; la descarga de artefactos admite solo <code>basic</code> y <code>bearer</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Política de fallo rápido de autenticación:</strong> si el servidor de artefactos responde <code>401</code> o <code>403</code> durante la descarga autenticada, la ejecución falla con <code>ERR_AUTH_REJECTED</code> sin reintentar la descarga. No reintenta con la misma credencial para evitar bloqueos de cuenta en directorios corporativos o ruido en alertas de seguridad.</p>
+<h3>Detalle del Plano 2 — Inyección en el borde en memoria (<code>plugins/lookup/secret.py</code>)</h3>
+<p>El lookup plugin <code>secret</code> se ejecuta en el controlador de Ansible (habilitado vía <code>lookup_plugins = ./plugins/lookup</code> en <code>ansible-platform/ansible.cfg</code>) al evaluar el YAML de entrada (<code>vars/deploy-k8s/*.yml</code>). En plataformas como AAP o CI/CD, este mismo plano puede sustituirse por un External Credential Plugin o un pre-paso CLI sin cambiar <code>deploy_k8s</code>.</p>
+<ul>
+<li><strong>Registro extensible:</strong> mantiene un diccionario global <code>ADAPTERS</code> y la función <code>register_adapter(name, handler)</code>.  </li>
+<li><strong>Cuatro adaptadores incluidos de serie:</strong> <code>cyberark_ccp</code>, <code>openbao</code>, <code>hashicorp_vault</code> y <code>env</code>.  </li>
+<li><strong>Multi-bóveda en una sola corrida:</strong> cada invocación de <code>lookup('secret', ...)</code> acepta el argumento <code>backend='...'</code>, lo que permite traer el token de OpenShift desde CyberArk CCP y las credenciales del repositorio de artefactos desde OpenBao o HashiCorp Vault en el mismo despliegue.  </li>
+<li><strong>Protección de memoria y logs:</strong> cuando está disponible <code>register_secret</code> registra cada valor resuelto mediante <code>ansible.module_utils.secrets.register_secret</code> para redacción automática en salidas; en versiones anteriores se combina con <code>no_log: true</code>. Los errores nunca imprimen el valor del secreto.</li>
+</ul>
+<h3>Detalle del Plano 3 — Ciclo de Vida y Rotación (<code>secrets_ops</code> + <code>strategy_secrets_lifecycle</code>)</h3>
+<p>Corre desacoplado de cualquier despliegue mediante <code>playbooks/secrets-lifecycle.yml</code>:</p>
+<ul>
+<li><strong><code>mode: audit</code>:</strong> consulta cada secreto listado en <code>strategy_secrets_lifecycle_items</code>, evalúa su metadato de vencimiento contra <code>warn_before_days</code>, clasifica el estado (<code>valid</code>, <code>expiring</code>, <code>expired</code>, <code>expiry_unknown</code>) y emite un reporte sanitizado (<code>strategy_secrets_lifecycle_report</code>).  </li>
+<li><strong><code>mode: rotate</code>:</strong> sobre los secretos vencidos (<code>expired</code>), por vencer (<code>expiring</code>) o marcados con <code>force_rotate: true</code>, ejecuta la estrategia configurada (<code>vault_managed</code> o <code>renew_and_write</code>); <code>none</code> omite la rotación. <code>vault_managed</code> está implementada para CyberArk.</li>
+</ul>
+<hr>
+<h2>3. Reglas del estándar de ingeniería (arquitectura Ansible Core de 3 capas)</h2>
+<p>Todo el código de <code>ansible-platform/</code> respeta una arquitectura estricta de tres capas para evitar lógica duplicada y asegurar auditabilidad:</p>
+<h3>Capa 1 — Roles atómicos (<code>roles/secrets_ops</code>)</h3>
+<ul>
+<li><strong>Una capacidad por entrypoint:</strong> <code>tasks/read.yml</code>, <code>tasks/write.yml</code> y <code>tasks/rotate.yml</code>, cada uno con su contrato declarado en <code>roles/secrets_ops/meta/argument_specs.yml</code>.  </li>
+<li><strong>Sin bloques <code>rescue</code>:</strong> los roles atómicos no ocultan ni compensan errores de negocio; fallan de forma explícita y delegan la recuperación o reporte a la Capa 2.  </li>
+<li><strong>Fallback real y seguro en <code>read</code>:</strong> permite una cadena ordenada (<code>secrets_ops_backend</code> + <code>secrets_ops_fallback</code>). Un <code>404</code> (secreto no encontrado) pasa al siguiente gestor de la lista; un <code>401</code>, <code>403</code> o <code>500</code> falla de inmediato sin saltar al respaldo.  </li>
+<li><strong>Escritura no destructiva en KV v2 (<code>tasks/backends/kv_v2_write.yml</code>):</strong> antes de escribir en OpenBao o HashiCorp Vault, lee el objeto existente y fusiona la clave nueva para no borrar claves hermanas almacenadas en la misma ruta.</li>
+</ul>
+<h3>Capa 2 — Roles estratégicos (<code>roles/strategy_secrets_lifecycle</code>)</h3>
+<ul>
+<li><strong>Estructura uniforme:</strong> <code>preflight</code> (<code>tasks/validate.yml</code>) → <code>block</code> → <code>rescue</code> → <code>always</code>.  </li>
+<li><strong>100 % desacoplada de nombres concretos de bóvedas:</strong> no contiene condicionales del tipo <code>if backend == 'cyberark'</code>. Valida únicamente que el formato del nombre <code>backend</code> sea válido y que exista su entrada correspondiente en <code>strategy_secrets_lifecycle_backend_options</code>.  </li>
+<li><strong>Reporte sanitizado garantizado en <code>always</code>:</strong> ante fallos durante el procesamiento (<code>ERR_SECRETS_LIFECYCLE</code>; la validación inicial ocurre antes del bloque), limpia variables temporales (<code>__lifecycle_secret</code>, <code>__lifecycle_renewed</code>) y publica <code>strategy_secrets_lifecycle_report</code> únicamente con metadatos seguros (<code>id</code>, <code>backend</code>, <code>status</code>, <code>expiry</code>, <code>days_remaining</code>, <code>rotation_strategy</code>, <code>action</code>, <code>changed</code>, <code>error</code>).</li>
+</ul>
+<h3>Capa 3 — Playbooks delgados (<code>playbooks/deploy-k8s.yml</code>, <code>playbooks/secrets-lifecycle.yml</code>)</h3>
+<ul>
+<li>Cada playbook invoca <strong>un solo rol estratégico</strong>, con <code>gather_facts: false</code> cuando no se requieren facts del sistema. No contienen tareas sueltas ni lógica condicional.</li>
+</ul>
+<h3>Variables operativas y seguridad transversal</h3>
+<ul>
+<li><strong>Contratos estrictos:</strong> las variables operativas obligatorias se declaran con <code>required: true</code> en <code>meta/argument_specs.yml</code> y se suministran desde archivos YAML externos (<code>vars/</code>). Nunca se colocan valores de cliente o entorno en <code>defaults/main.yml</code>.  </li>
+<li><strong>Validación estricta de esquema URL:</strong> tanto <code>plugins/lookup/secret.py</code> como <code>roles/secrets_ops</code> exigen <code>^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))</code>. Se rechaza HTTP en texto plano hacia cualquier host remoto.  </li>
+<li><strong>Limpieza y cierre de sesión PVWA garantizado:</strong> las operaciones contra CyberArk PVWA envuelven el flujo en <code>block</code> / <code>always</code> para ejecutar <code>POST /PasswordVault/API/Auth/Logoff</code> y vaciar en memoria <code>secrets_ops_pvwa_login</code>, <code>secrets_ops_pvwa_search</code>, <code>__secrets_ops_values</code>, <code>__ccp_results</code> y <code>__kv_results</code>.  </li>
+<li><strong>Cero secretos en logs:</strong> <code>no_log: true</code> en todas las tareas que tocan credenciales, <code>register_secret</code> en el lookup plugin y mensajes de error sanitizados.</li>
+</ul>
+<hr>
+<h2>4. Guía práctica paso a paso: cómo integrar CyberArk hoy</h2>
+<h3>Distinción crítica en CyberArk (banca / enterprise)</h3>
+<p>En CyberArk existen dos superficies API distintas con modelos de permisos y propósitos diferentes. Confundirlas suele trabar aprobaciones con el equipo de Seguridad:</p>
+<table>
+<thead>
+<tr>
+<th>Superficie CyberArk</th>
+<th>Endpoint(s) utilizados en el repo</th>
+<th>Autenticación</th>
+<th>Plano donde se usa</th>
+<th>Propósito</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>CyberArk CCP</strong> (Central Credential Provider)</td>
+<td><code>GET &lt;ccp_url&gt;/AIMWebService/api/Accounts?AppID=...&amp;Query=...</code> (<code>&amp;Reason=...</code> opcional)</td>
+<td><code>AppID</code>; mTLS opcional (<code>client_cert</code>, <code>client_key</code>) y CA configurable</td>
+<td><strong>Plano 2</strong> (lookup <code>secret.py</code>) y <strong>Plano 3</strong> (<code>secrets_ops</code> en lectura/auditoría)</td>
+<td><strong>Solo lectura al vuelo.</strong> Recupera credenciales vigentes en memoria sin abrir sesión interactiva.</td>
+</tr>
+<tr>
+<td><strong>CyberArk PVWA / CPM</strong> (REST API administrativa)</td>
+<td><code>POST /PasswordVault/API/Auth/&lt;CyberArk|LDAP|radius&gt;/Logon</code> <code>GET /PasswordVault/api/Accounts?filter=safeName eq ...&amp;search=...</code> <code>POST /PasswordVault/API/Accounts/{id}/Change</code> <code>POST /PasswordVault/API/Accounts/{id}/Password/Update</code> <code>POST /PasswordVault/API/Auth/Logoff</code></td>
+<td>Usuario/contraseña PVWA desde variables de entorno (<code>username_env</code>, <code>password_env</code>)</td>
+<td><strong>Exclusivamente Plano 3</strong> (<code>secrets_ops</code> en <code>rotate</code> y <code>write</code>)</td>
+<td><strong>Solo ciclo de vida.</strong> Dispara rotación gestionada por CPM (<code>/Change</code>, con <code>ChangeEntireGroup</code> opcional) o actualiza una credencial renovada externamente (<code>/Password/Update</code>). Siempre exige coincidencia exacta de cuenta única (<code>name</code>, <code>safeName</code> y <code>folder</code> si aplica) y cierra sesión en <code>always</code>.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h3>Escenario A — Inyectar credenciales de CyberArk CCP a <code>deploy_k8s</code></h3>
+<h4>1. Exportar variables de entorno exactas del lookup plugin (<code>plugins/lookup/secret.py</code>)</h4>
+<pre tabindex="0"><code class="language-sh">export ACO_SECRET_BACKEND=cyberark_ccp
+export ACO_SECRET_CYBERARK_CCP_URL=https://ccp.banco.interno
+export ACO_SECRET_CYBERARK_APP_ID=APP_ANSIBLE_DEPLOY
+export ACO_SECRET_CYBERARK_CLIENT_CERT=/etc/pki/ansible/ccp-client.crt
+export ACO_SECRET_CYBERARK_CLIENT_KEY=/etc/pki/ansible/ccp-client.key
+export ACO_SECRET_CYBERARK_CA_CERT=/etc/pki/ansible/corp-ca.crt
+export ACO_SECRET_CYBERARK_VERIFY_SSL=true
+export ACO_SECRET_CYBERARK_TIMEOUT=15
+# Opcional si tu política CCP exige motivo de auditoría:
+# export ACO_SECRET_CYBERARK_REASON=&quot;Despliegue OCP app-demo&quot;
+</code></pre>
+<blockquote class="note">
+<p><strong>Nota:</strong> Las opciones específicas del adaptador pueden pasarse como argumentos explícitos en <code>lookup('secret', ..., ccp_url=..., app_id=...)</code>. Si no se indica <code>field</code>, el adaptador <code>cyberark_ccp</code> devuelve <code>Content</code>; si se indica un campo ausente en la respuesta y <code>Content</code> contiene un objeto JSON, busca allí la clave pedida.</p>
+</blockquote>
+<h4>2. Archivo de variables de entrada — solo CyberArk CCP (<code>ansible-platform/vars/deploy-k8s/example-cyberark-ccp.yml</code>)</h4>
+<pre tabindex="0"><code class="language-yaml">---
+# Playbook
+target: localhost
+# Despliegue
+deploy_k8s_app_name: app-demo
+deploy_k8s_namespace: demo
+deploy_k8s_environment: dev
+deploy_k8s_stack: deploy-k8s
+deploy_k8s_strategy: rolling
+deploy_k8s_artifact_url: https://artifacts.example.com/app-demo.tar.gz
+deploy_k8s_artifact_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+deploy_k8s_manifest_kinds:
+  - Deployment
+deploy_k8s_render_manifests: false
+deploy_k8s_restart_after_config: false
+deploy_k8s_restart_targets: []
+deploy_k8s_work_dir: /tmp
+deploy_k8s_wait_timeout: 600
+# Clúster
+deploy_k8s_cluster:
+  name: demo
+  flavor: openshift
+  api_url: https://api.example.com:6443
+  auth: token
+  credential_ref: cluster
+# Credenciales resueltas fuera del rol
+deploy_k8s_connectivity_timeout: 30
+deploy_k8s_credentials:
+  cluster:
+    type: bearer
+    token: &quot;{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}&quot;
+# Lock
+deploy_k8s_lock:
+  dir: /tmp
+  host: localhost
+  stale_seconds: 3600
+# Registro
+deploy_k8s_record:
+  facts_dir: /tmp/facts
+  log_dir: /tmp/records
+</code></pre>
+<h4>3. Variante multi-bóveda en la misma corrida (<code>ansible-platform/vars/deploy-k8s/example-multivault.yml</code>)</h4>
+<p>Cuando el token del clúster vive en CyberArk CCP y las credenciales del repositorio de artefactos (por ejemplo Harbor) viven en OpenBao y/o HashiCorp Vault, basta con indicar <code>backend</code> por campo:</p>
+<pre tabindex="0"><code class="language-yaml">deploy_k8s_credentials:
+  cluster:
+    type: bearer
+    token: &quot;{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}&quot;
+  artifacts:
+    type: basic
+    username: &quot;{{ lookup('secret', 'artifacts/service', backend='openbao', field='username') }}&quot;
+    password: &quot;{{ lookup('secret', 'artifacts/service', backend='hashicorp_vault', field='password') }}&quot;
+deploy_k8s_artifact_credential_ref: artifacts
+</code></pre>
+<p>Para los adaptadores KV v2 en esa misma corrida se exportan <code>OPENBAO_ADDR</code> / <code>OPENBAO_TOKEN</code> (o <code>VAULT_ADDR</code> / <code>VAULT_TOKEN</code>), y opcionalmente <code>ACO_SECRET_KV_MOUNT</code> (por defecto <code>secret</code>), <code>ACO_SECRET_KV_CA_CERT</code>, <code>ACO_SECRET_KV_VERIFY_SSL=true</code> y <code>ACO_SECRET_KV_TIMEOUT=30</code>.</p>
+<h4>4. Comando exacto de ejecución</h4>
+<p>Ejecutar siempre desde <code>ansible-platform/</code> para que <code>ansible.cfg</code> cargue <code>lookup_plugins = ./plugins/lookup</code>:</p>
+<pre tabindex="0"><code class="language-sh">cd ansible-platform
+ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml \
+  -e @vars/deploy-k8s/example-cyberark-ccp.yml
+</code></pre>
+<hr>
+<h3>Escenario B — Auditar vencimientos y rotar secretos con <code>playbooks/secrets-lifecycle.yml</code></h3>
+<h4>1. Variables de entorno requeridas para PVWA y KV v2</h4>
+<pre tabindex="0"><code class="language-sh"># Requeridas solo si el archivo incluye rotación/escritura en CyberArk PVWA:
+export PVWA_USER=svc_ansible_pvwa
+export PVWA_PASSWORD='...'
+
+# Requeridas si hay ítems en OpenBao o HashiCorp Vault:
+export OPENBAO_TOKEN='...'
+export VAULT_TOKEN='...'
+
+# Requerida solo para ítems con rotation_strategy: renew_and_write:
+export APP_RENEWED_TOKEN='...'
+</code></pre>
+<h4>2. Archivo de entrada (<code>ansible-platform/vars/secrets-lifecycle/example-multivault.yml</code>)</h4>
+<pre tabindex="0"><code class="language-yaml">---
+target: localhost
+strategy_secrets_lifecycle_mode: audit
+strategy_secrets_lifecycle_warn_before_days: 30
+strategy_secrets_lifecycle_fail_on_expired: true
+strategy_secrets_lifecycle_backend_options:
+  cyberark:
+    ccp_url: https://ccp.example.com
+    app_id: platform
+    # Opcional para mTLS en CCP (deben definirse ambos con ruta absoluta):
+    # client_cert: /etc/pki/ansible/ccp-client.crt
+    # client_key: /etc/pki/ansible/ccp-client.key
+    pvwa_url: https://pvwa.example.com
+    username_env: PVWA_USER
+    password_env: PVWA_PASSWORD
+    auth_type: cyberark          # Valores admitidos: cyberark | ldap | radius
+    concurrent_session: false
+    validate_certs: true
+    timeout: 30
+  openbao:
+    addr: https://bao.example.com
+    mount: secret
+    token_env: OPENBAO_TOKEN
+    validate_certs: true
+    timeout: 30
+  hashicorp_vault:
+    addr: https://vault.example.com
+    mount: secret
+    token_env: VAULT_TOKEN
+    validate_certs: true
+    timeout: 30
+strategy_secrets_lifecycle_items:
+  - id: cluster
+    backend: cyberark
+    path: Safe=platform;Object=cluster
+    rotation_strategy: vault_managed   # Dispara POST .../Accounts/{id}/Change en CPM
+    # change_entire_group: false       # Opcional para cuentas en grupo CyberArk
+  - id: app
+    backend: openbao
+    path: apps/service
+    rotation_strategy: renew_and_write # Lee renew_env y escribe en la bóveda
+    renew_env: APP_RENEWED_TOKEN
+  - id: service
+    backend: hashicorp_vault
+    path: apps/other
+    rotation_strategy: none            # Solo auditoría, nunca rota
+</code></pre>
+<h4>3. Ejecutar en <code>mode: audit</code> (compatible con <code>--check</code>)</h4>
+<pre tabindex="0"><code class="language-sh">cd ansible-platform
+ansible-playbook -i inventories/dev/hosts.yml playbooks/secrets-lifecycle.yml \
+  -e @vars/secrets-lifecycle/example-multivault.yml \
+  -e strategy_secrets_lifecycle_mode=audit --check
+</code></pre>
+<p><strong>Qué devuelve <code>strategy_secrets_lifecycle_report</code>:</strong></p>
+<ul>
+<li><code>mode</code>: <code>audit</code> o <code>rotate</code>.  </li>
+<li><code>status</code>: <code>ok</code> o <code>error</code>.  </li>
+<li><code>summary</code>: contadores sanitizados (<code>total</code>, <code>valid</code>, <code>expiring</code>, <code>expired</code>, <code>expiry_unknown</code>, <code>rotated</code>, <code>rotation_requested</code>, <code>skipped</code>, <code>failed</code>).  </li>
+<li><code>items</code>: lista por secreto con <code>id</code>, <code>backend</code>, <code>status</code> (<code>valid</code>, <code>expiring</code>, <code>expired</code>, <code>expiry_unknown</code>), <code>expiry</code>, <code>days_remaining</code>, <code>rotation_strategy</code>, <code>action</code> (<code>audited</code>, <code>skipped</code>, <code>rotation_requested</code>, <code>rotated</code>, <code>failed</code>), <code>changed</code> y <code>error</code>. <strong>Nunca incluye valores secretos.</strong>  </li>
+<li>Si <code>strategy_secrets_lifecycle_fail_on_expired: true</code> en <code>mode: audit</code>, procesa todos los ítems primero y falla al final si existe al menos un secreto con <code>status == 'expired'</code>.</li>
+</ul>
+<h4>4. Ejecutar en <code>mode: rotate</code></h4>
+<pre tabindex="0"><code class="language-sh">cd ansible-platform
+ansible-playbook -i inventories/dev/hosts.yml playbooks/secrets-lifecycle.yml \
+  -e @vars/secrets-lifecycle/example-multivault.yml \
+  -e strategy_secrets_lifecycle_mode=rotate
+</code></pre>
+<p><strong>Comportamiento según estrategia:</strong></p>
+<ul>
+<li><code>vault_managed</code> (CyberArk CPM): solicita el cambio inmediato vía <code>POST /PasswordVault/API/Accounts/{id}/Change</code> (con <code>ChangeEntireGroup</code> según configuración). Como CPM ejecuta la rotación de forma asíncrona, el reporte marca <code>action: rotation_requested</code> y <code>changed: true</code>.  </li>
+<li><code>renew_and_write</code>: lee el nuevo secreto desde la variable de entorno indicada en <code>renew_env</code>, verifica que no esté vacío, lo escribe en la bóveda (<code>POST .../Password/Update</code> en CyberArk PVWA o fusión KV v2 en OpenBao/HashiCorp Vault) y marca <code>action: rotated</code> y <code>changed: true</code>.  </li>
+<li>En modo <code>--check</code>, ninguna operación de escritura/rotación modifica la bóveda y los ítems quedan con <code>action: skipped</code> y <code>changed: false</code>; <code>renew_and_write</code> aún exige que <code>renew_env</code> contenga un valor no vacío.</li>
+</ul>
+<hr>
+<h2>5. Cómo conectar cualquier otra bóveda mañana (Patrón Adaptador en 3 pasos)</h2>
+<p>Si mañana la empresa incorpora AWS Secrets Manager, Azure Key Vault, Google Secret Manager u otro gestor interno, <strong>nunca se modifica <code>roles/deploy_k8s</code> ni <code>roles/strategy_secrets_lifecycle</code></strong>. Solo se extienden los adaptadores:</p>
+<ol>
+<li><strong>Inyección en el borde (Plano 2):</strong> escribir una función adaptadora en <code>ansible-platform/plugins/lookup/secret.py</code> con firma <code>(term: str, kwargs: dict[str, Any]) -&gt; str</code> y registrarla con <code>register_adapter("&lt;nuevo_backend&gt;", handler)</code>. Añadir sus pruebas unitarias en <code>plugins/lookup/tests/test_secret.py</code>.  </li>
+<li><strong>Ciclo de vida (Plano 3, solo si requiere auditoría o rotación):</strong> crear <code>ansible-platform/roles/secrets_ops/tasks/backends/&lt;nuevo_backend&gt;.yml</code> (y, si aplica escritura o rotación, <code>write_&lt;nuevo_backend&gt;.yml</code> y <code>rotate_&lt;nuevo_backend&gt;.yml</code>) y añadir <code>&lt;nuevo_backend&gt;</code> a <code>choices</code> en <code>roles/secrets_ops/meta/argument_specs.yml</code>.  </li>
+<li><strong>Configuración de entrada:</strong> declarar el bloque <code>strategy_secrets_lifecycle_backend_options.&lt;nuevo_backend&gt;</code> y referenciar <code>backend: &lt;nuevo_backend&gt;</code> en el archivo YAML bajo <code>vars/</code>.</li>
+</ol>
+<hr>
+<h2>6. Checklist de revisión crítica para Warren</h2>
+<p>Preguntas concretas para validar y ajustar esta arquitectura con Seguridad y Operaciones en el proyecto bancario actual:</p>
+<ol>
+<li><strong>Permisos de <code>AppID</code> y mTLS en CyberArk CCP:</strong> ¿El <code>AppID</code> asignado a Ansible tiene acceso restringido únicamente a los Safes de despliegue por entorno (DEV/QA/PROD), con validación por certificado cliente mTLS y restricción de IP/subnet del controlador?  </li>
+<li><strong>Requisito de campo <code>Reason</code> en auditoría CCP:</strong> ¿La política del banco exige enviar <code>Reason</code> (por ejemplo número de ticket o cambio) en cada llamada <code>AIMWebService/api/Accounts</code>? Si es obligatorio, ya está soportado vía <code>ACO_SECRET_CYBERARK_REASON</code> o <code>secrets_ops_backend_options.cyberark.reason</code>.  </li>
+<li><strong>PVWA API habilitada vs. rotación 100 % programada en CPM:</strong> ¿El equipo de Seguridad autoriza una cuenta de servicio con acceso a PVWA REST API para disparar <code>/Change</code> bajo demanda desde Ansible, o prefiere dejar la rotación exclusivamente en la política programada de CPM y correr <code>playbooks/secrets-lifecycle.yml</code> solo en <code>mode: audit</code> para alertas preventivas?  </li>
+<li><strong>Cuentas agrupadas (<code>ChangeEntireGroup</code>):</strong> ¿Existen cuentas de servicio compartidas entre nodos o clústeres que pertenezcan a un Account Group en CyberArk? Confirmar en qué ítems debe declararse <code>change_entire_group: true</code> para evitar desincronización al rotar.  </li>
+<li><strong>Política de <code>warn_before_days</code> y <code>fail_on_expired</code>:</strong> ¿Con cuántos días de anticipación quiere el equipo recibir alertas (por ejemplo 30 días en PROD, 15 en DEV) y en qué pipelines debe bloquear (<code>fail_on_expired: true</code>) frente a solo notificar (<code>false</code>)?  </li>
+<li><strong>Búsqueda exacta en PVWA (<code>Safe</code>, <code>Object</code>, <code>Folder</code>):</strong> En <code>roles/secrets_ops</code>, PVWA exige una coincidencia única exacta (<code>__pvwa_matches | length == 1</code>). Validar si hay Safes donde coexistan objetos con el mismo nombre en carpetas distintas, en cuyo caso la consulta <code>path</code> debe incluir <code>Folder=...</code>.  </li>
+<li><strong>Versión de <code>ansible-core</code> en el controlador:</strong> Confirmar si el controlador dispone de <code>ansible.module_utils.secrets.register_secret</code> para aprovecharlo en <code>plugins/lookup/secret.py</code>. En versiones anteriores, verificar que todo playbook/rol mantenga <code>no_log: true</code> y que el callback de logs no exponga variables de entrada.  </li>
+<li><strong>Estrategia <code>renew_and_write</code> para tokens no gestionados por CPM:</strong> Para tokens de ServiceAccount de OpenShift/Kubernetes o credenciales de Harbor que CPM no rota de forma nativa, definir qué paso del pipeline genera el token nuevo y lo inyecta temporalmente en la variable <code>renew_env</code> antes de invocar <code>playbooks/secrets-lifecycle.yml</code>.</li>
+</ol>
+</main></body></html>
