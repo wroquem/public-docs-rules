@@ -23,61 +23,72 @@
 - name: Secrets_ops | Validar patrones, mapa y cadena
   ansible.builtin.import_tasks: validate.yml
 
-- name: Secrets_ops | Empezar sin valores
-  ansible.builtin.set_fact:
-    __secrets_ops_values: {}
-    __secrets_ops_sources: {}
-    __secrets_ops_trace: []
-  no_log: true
+- name: Secrets_ops | Resolver y limpiar datos internos
+  block:
+    - name: Secrets_ops | Empezar sin valores
+      ansible.builtin.set_fact:
+        __secrets_ops_values: {}
+        __secrets_ops_sources: {}
+        __secrets_ops_trace: []
+      no_log: true
 
-- name: Secrets_ops | Resolver con cada gestor de la cadena, en orden
-  ansible.builtin.include_tasks: resolve.yml
-  loop: "{{ [secrets_ops_backend] + secrets_ops_fallback }}"
-  loop_control:
-    loop_var: __secrets_ops_current
+    - name: Secrets_ops | Resolver con cada gestor de la cadena, en orden
+      ansible.builtin.include_tasks: resolve.yml
+      loop: "{{ [secrets_ops_backend] + secrets_ops_fallback }}"
+      loop_control:
+        loop_var: __secrets_ops_current
 
-- name: Secrets_ops | Calcular los secretos que no resolvió ningún gestor
-  ansible.builtin.set_fact:
-    __secrets_ops_missing: "{{ secrets_ops_names | reject('in', __secrets_ops_values) | list }}"
-  no_log: true
+    - name: Secrets_ops | Calcular los secretos que no resolvió ningún gestor
+      ansible.builtin.set_fact:
+        __secrets_ops_missing: "{{ secrets_ops_names | reject('in', __secrets_ops_values) | list }}"
+      no_log: true
 
-- name: Secrets_ops | Exigir secretos presentes y no vacíos
-  ansible.builtin.assert:
-    that:
-      - item in __secrets_ops_values
-      - __secrets_ops_values[item] is not none
-      - __secrets_ops_values[item] | length > 0
-    fail_msg: "ERR_SECRET_MISSING: {{ item }}, {{ secrets_ops_map[item].path }}"
-    quiet: true
-  loop: "{{ secrets_ops_names }}"
-  no_log: true
+    - name: Secrets_ops | Exigir secretos presentes y no vacíos
+      ansible.builtin.assert:
+        that: item not in __secrets_ops_missing
+        fail_msg: "ERR_SECRET_MISSING: {{ item }}, {{ secrets_ops_map[item].path }}"
+        quiet: true
+      loop: "{{ secrets_ops_names }}"
 
-- name: Secrets_ops | Inicializar avisos de vencimiento
-  ansible.builtin.set_fact:
-    secrets_ops_warnings: []
-  no_log: true
+    - name: Secrets_ops | Inicializar avisos de vencimiento
+      ansible.builtin.set_fact:
+        secrets_ops_warnings: []
+        __secrets_ops_expiries: {}
+      no_log: true
 
-- name: Secrets_ops | Comprobar vencimiento de secretos
-  ansible.builtin.include_tasks: check_expiry.yml
-  loop: "{{ secrets_ops_names }}"
-  loop_control:
-    loop_var: __secrets_ops_name
-  no_log: true
+    - name: Secrets_ops | Comprobar vencimiento de secretos
+      ansible.builtin.include_tasks: check_expiry.yml
+      loop: "{{ secrets_ops_names }}"
+      loop_control:
+        loop_var: __secrets_ops_name
+      no_log: true
 
-- name: Secrets_ops | Publicar el fact normalizado y el origen de cada secreto
-  ansible.builtin.set_fact:
-    "{{ secrets_ops_fact }}": "{{ __secrets_ops_values }}"
-    secrets_ops_sources: "{{ __secrets_ops_sources }}"
-  no_log: true
+    - name: Secrets_ops | Publicar el fact normalizado y el origen de cada secreto
+      ansible.builtin.set_fact:
+        "{{ secrets_ops_fact }}": "{{ __secrets_ops_values }}"
+        secrets_ops_sources: "{{ __secrets_ops_sources }}"
+        "{{ secrets_ops_fact }}_sources": "{{ __secrets_ops_sources }}"
+        "{{ secrets_ops_fact }}_expiry": "{{ __secrets_ops_expiries }}"
+      no_log: true
 
-# Origen (nombre -> gestor), nunca el valor: queda en la salida, en el log y en la traza de
-# OpenTelemetry. Las estrategias lo pasan a deploy_record (secretos_origen).
-- name: Secrets_ops | Informar qué gestor resolvió cada secreto
-  ansible.builtin.debug:
-    msg: "secrets_ops origen: {{ secrets_ops_sources | dictsort | map('join', '=') | join(', ') }}"
+    - name: Secrets_ops | Rechazar secretos vencidos tras publicar metadatos
+      ansible.builtin.assert:
+        that: __secrets_ops_expiries[item].status != 'expired'
+        fail_msg: "ERR_SECRET_EXPIRED: {{ item }} requiere rotación."
+        quiet: true
+      loop: "{{ secrets_ops_names }}"
+      when: secrets_ops_fail_on_expired | default(true) | bool
 
-- name: Secrets_ops | Borrar las copias internas
-  ansible.builtin.set_fact:
-    __secrets_ops_values: {}
-    __secrets_ops_found: {}
-  no_log: true
+    # Origen (nombre -> gestor), nunca el valor: queda en la salida, en el log y en la traza de
+    # OpenTelemetry. Las estrategias lo pasan a deploy_record (secretos_origen).
+    - name: Secrets_ops | Informar qué gestor resolvió cada secreto
+      ansible.builtin.debug:
+        msg: "secrets_ops origen: {{ secrets_ops_sources | dictsort | map('join', '=') | join(', ') }}"
+  always:
+    - name: Secrets_ops | Borrar copias internas
+      ansible.builtin.set_fact:
+        __secrets_ops_values: {}
+        __secrets_ops_found: {}
+        __ccp_results: {}
+        __kv_results: {}
+      no_log: true

@@ -1,0 +1,60 @@
+---
+- name: Strategy_secrets_lifecycle | Preflight
+  ansible.builtin.include_tasks: validate.yml
+- name: Strategy_secrets_lifecycle | Inicializar informe
+  ansible.builtin.set_fact:
+    __lifecycle_items: []
+    __lifecycle_status: ok
+    __lifecycle_current: {}
+- name: Strategy_secrets_lifecycle | Procesar secretos
+  block:
+    - name: Strategy_secrets_lifecycle | Auditar cada secreto
+      ansible.builtin.include_tasks: item.yml
+      loop: "{{ strategy_secrets_lifecycle_items }}"
+      loop_control:
+        loop_var: __lifecycle_item
+        label: "{{ __lifecycle_item.id }}"
+    - name: Strategy_secrets_lifecycle | Rechazar vencidos al final de auditoría
+      ansible.builtin.assert:
+        that: __lifecycle_items | selectattr('status', 'equalto', 'expired') | list | length == 0
+        fail_msg: "Hay secretos vencidos; consulte el informe sanitizado."
+        quiet: true
+      when:
+        - strategy_secrets_lifecycle_mode == 'audit'
+        - strategy_secrets_lifecycle_fail_on_expired | bool
+  rescue:
+    - name: Strategy_secrets_lifecycle | Registrar error sanitizado
+      ansible.builtin.set_fact:
+        __lifecycle_status: error
+        __lifecycle_items: >-
+          {{ (__lifecycle_items | rejectattr('id', 'equalto', __lifecycle_current.id) | list
+              + [{'id': __lifecycle_current.id, 'backend': __lifecycle_current.backend,
+                  'status': 'expiry_unknown', 'expiry': none, 'days_remaining': none,
+                  'rotation_strategy': __lifecycle_current.rotation_strategy, 'action': 'failed',
+                  'changed': false, 'error': 'No se completó el procesamiento del secreto.'}])
+             if __lifecycle_current.id is defined else __lifecycle_items }}
+    - name: Strategy_secrets_lifecycle | Fallar sin datos sensibles
+      ansible.builtin.fail:
+        msg: "ERR_SECRETS_LIFECYCLE: no se completó el procesamiento; consulte el informe sanitizado."
+  always:
+    - name: Strategy_secrets_lifecycle | Limpiar valores temporales
+      ansible.builtin.set_fact:
+        __lifecycle_secret: {}
+        __lifecycle_renewed: ''
+      no_log: true
+    - name: Strategy_secrets_lifecycle | Publicar informe sanitizado
+      ansible.builtin.set_fact:
+        strategy_secrets_lifecycle_report:
+          mode: "{{ strategy_secrets_lifecycle_mode }}"
+          status: "{{ __lifecycle_status }}"
+          summary:
+            total: "{{ __lifecycle_items | length }}"
+            valid: "{{ __lifecycle_items | selectattr('status', 'equalto', 'valid') | list | length }}"
+            expiring: "{{ __lifecycle_items | selectattr('status', 'equalto', 'expiring') | list | length }}"
+            expiry_unknown: "{{ __lifecycle_items | selectattr('status', 'equalto', 'expiry_unknown') | list | length }}"
+            rotated: "{{ __lifecycle_items | selectattr('action', 'equalto', 'rotated') | list | length }}"
+            rotation_requested: "{{ __lifecycle_items | selectattr('action', 'equalto', 'rotation_requested') | list | length }}"
+            skipped: "{{ __lifecycle_items | selectattr('action', 'equalto', 'skipped') | list | length }}"
+            failed: "{{ __lifecycle_items | selectattr('action', 'equalto', 'failed') | list | length }}"
+            expired: "{{ __lifecycle_items | selectattr('status', 'equalto', 'expired') | list | length }}"
+          items: "{{ __lifecycle_items }}"

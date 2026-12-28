@@ -1,0 +1,43 @@
+---
+- name: Strategy_secrets_lifecycle | Rotación gestionada
+  ansible.builtin.include_role:
+    name: secrets_ops
+    tasks_from: rotate
+  vars:
+    secrets_ops_backend: "{{ __lifecycle_item.backend }}"
+    secrets_ops_backend_options: "{{ strategy_secrets_lifecycle_backend_options }}"
+    secrets_ops_names: ["{{ __lifecycle_item.id }}"]
+    secrets_ops_map: "{{ {__lifecycle_item.id: __lifecycle_item} }}"
+    secrets_ops_change_entire_group: "{{ __lifecycle_item.change_entire_group | default(false) }}"
+  when: __lifecycle_item.rotation_strategy == 'vault_managed'
+  no_log: true
+- name: Strategy_secrets_lifecycle | Leer renovación
+  ansible.builtin.set_fact:
+    __lifecycle_renewed: "{{ lookup('ansible.builtin.env', __lifecycle_item.renew_env) }}"
+  when: __lifecycle_item.rotation_strategy == 'renew_and_write'
+  no_log: true
+- name: Strategy_secrets_lifecycle | Exigir renovación no vacía
+  ansible.builtin.assert:
+    that: __lifecycle_renewed | length > 0
+    quiet: true
+  when: __lifecycle_item.rotation_strategy == 'renew_and_write'
+  no_log: true
+- name: Strategy_secrets_lifecycle | Escribir renovación
+  ansible.builtin.include_role:
+    name: secrets_ops
+    tasks_from: write
+  vars:
+    secrets_ops_backend: "{{ __lifecycle_item.backend }}"
+    secrets_ops_backend_options: "{{ strategy_secrets_lifecycle_backend_options }}"
+    secrets_ops_names: ["{{ __lifecycle_item.id }}"]
+    secrets_ops_map: "{{ {__lifecycle_item.id: __lifecycle_item} }}"
+    secrets_ops_values: "{{ {__lifecycle_item.id: __lifecycle_renewed} }}"
+  when: __lifecycle_item.rotation_strategy == 'renew_and_write'
+  no_log: true
+- name: Strategy_secrets_lifecycle | Registrar resultado de rotación
+  ansible.builtin.set_fact:
+    __lifecycle_items: >-
+      {{ __lifecycle_items[:-1] + [__lifecycle_items[-1] | combine({
+         'action': ('rotation_requested' if __lifecycle_item.rotation_strategy == 'vault_managed' else 'rotated')
+                   if not ansible_check_mode else 'skipped',
+         'changed': not ansible_check_mode})] }}

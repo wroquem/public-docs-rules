@@ -58,17 +58,7 @@
     return_content: true
   loop: "{{ __secrets_ops_requests | dict2items }}"
   register: __ccp_results
-  no_log: true
-
-- name: Secrets_ops | Exigir cuentas presentes
-  ansible.builtin.assert:
-    that:
-      - item.status == 200
-      - item.json.Content is defined
-      - item.json.Content | string | length > 0
-    fail_msg: "ERR_SECRET_MISSING: {{ item.item.key }}, {{ item.item.value }}"
-    quiet: true
-  loop: "{{ __ccp_results.results }}"
+  check_mode: false
   no_log: true
 
 - name: Secrets_ops | Extraer cuentas CCP
@@ -76,6 +66,13 @@
     __secrets_ops_found: >-
       {{ __secrets_ops_found | combine({item.item.key: (item.json | ccp_extract(
          secrets_ops_map[item.item.key].fields if 'fields' in secrets_ops_map[item.item.key] else []))}) }}
-    __secrets_ops_status: resuelto
   loop: "{{ __ccp_results.results }}"
+  when: item.status == 200 and item.json.Content is defined and item.json.Content | string | length > 0
+  no_log: true
+
+- name: Secrets_ops | Clasificar resolución del gestor
+  ansible.builtin.set_fact:
+    __secrets_ops_status: >-
+      {{ 'resuelto' if __secrets_ops_found | length == __secrets_ops_requests | length
+         else ('parcial' if __secrets_ops_found | length > 0 else 'no encontrado') }}
   no_log: true

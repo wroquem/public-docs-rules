@@ -15,6 +15,9 @@ argument_specs:
           sumar un gestor se crea su archivo y se agrega aquí, sin tocar ninguna estrategia.
         choices:
           - cyberark
+          - openbao
+          - hashicorp_vault
+          - env
       secrets_ops_fallback:
         type: list
         elements: str
@@ -25,6 +28,9 @@ argument_specs:
           permiso denegado nunca pasa al siguiente: falla en el acto.
         choices:
           - cyberark
+          - openbao
+          - hashicorp_vault
+          - env
       secrets_ops_names:
         type: list
         elements: str
@@ -50,6 +56,10 @@ argument_specs:
         type: int
         required: true
         description: Días de anticipación para avisar vencimientos.
+      secrets_ops_fail_on_expired:
+        type: bool
+        required: false
+        default: true
   write:
     short_description: Escribe secretos por nombre estándar en un gestor sin mostrar valores.
     author:
@@ -59,7 +69,7 @@ argument_specs:
         type: str
         required: true
         description: Gestor de destino admitido para la escritura.
-        choices: [cyberark]
+        choices: [cyberark, openbao, hashicorp_vault]
       secrets_ops_backend_options:
         type: dict
         required: true
@@ -78,3 +88,27 @@ argument_specs:
         type: dict
         required: true
         description: Valores no vacíos por nombre estándar; nunca se imprimen.
+  rotate:
+    short_description: Solicita rotación gestionada por CyberArk.
+    options:
+      secrets_ops_backend:
+        type: str
+        required: true
+        choices: [cyberark]
+      secrets_ops_backend_options:
+        type: dict
+        required: true
+      secrets_ops_map:
+        type: dict
+        required: true
+      secrets_ops_names:
+        type: list
+        elements: str
+        required: true
+      secrets_ops_change_entire_group:
+        type: bool
+        required: false
+        default: false
+      secrets_ops_result_fact:
+        type: str
+        required: false

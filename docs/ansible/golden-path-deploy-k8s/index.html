@@ -1681,6 +1681,9 @@ deploy_k8s_credentials:
 <tr><td>Token próximo a vencer</td><td>Gestiona la renovación y escritura en PVWA mediante una estrategia separada.</td></tr>
 </tbody>
 </table></div>
+<h3>CCP y PVWA / CPM: responsabilidades distintas</h3>
+<p><strong>CyberArk CCP</strong> (Central Credential Provider) es de solo lectura en el borde: <code>plugins/lookup/secret.py</code> con <code>backend: cyberark_ccp</code> o <code>secrets_ops</code> con <code>tasks_from: read</code> consulta <code>GET /AIMWebService/api/Accounts</code> con <code>AppID</code>, <code>Query</code> y <code>Reason</code> opcional. Cuando se configura mTLS utiliza <code>client_cert</code> y <code>client_key</code>.</p>
+<p><strong>CyberArk PVWA / CPM</strong> pertenece únicamente al plano separado de ciclo de vida. La API REST de bóveda realiza <code>Logon</code>, busca exactamente una cuenta, ejecuta la operación y realiza <code>Logoff</code> en <code>always</code>. Para rotación gestionada por CPM, <code>secrets_ops</code> con <code>tasks_from: rotate</code> invoca <code>POST /PasswordVault/API/Accounts/{id}/Change</code>, con <code>ChangeEntireGroup</code> opcional. Para actualizar una credencial renovada externamente, <code>secrets_ops</code> con <code>tasks_from: write</code> invoca <code>POST /PasswordVault/API/Accounts/{id}/Password/Update</code>.</p>
 <h3>1 Idea en una frase</h3>
 <p>Resuelve las credenciales mediante el lookup o AAP. Una estrategia de ciclo de vida separada puede escribir un token renovado en su cuenta de origen mediante PVWA.</p>
 <p><strong>Lectura (CCP)</strong></p>
@@ -1817,8 +1820,8 @@ Safe=ARTIFACTS;Folder=Root;Object=repo-ro-app-demo
 </thead>
 <tbody>
 <tr>
-<td>(ninguna para leer)</td>
-<td>La lectura por CCP se autentica con AppID y certificado de cliente, sin usuario ni clave.</td>
+<td>Configuración CCP y, si aplica, certificado de cliente</td>
+<td>La lectura por CCP usa AppID y puede usar mTLS, sin usuario ni contraseña PVWA.</td>
 <td>Lectura</td>
 </tr>
 <tr>
@@ -1847,6 +1850,12 @@ Safe=ARTIFACTS;Folder=Root;Object=repo-ro-app-demo
 <h3>7 Rotación de credenciales</h3>
 <p>Una estrategia separada puede renovar el token próximo a vencer y actualizar su cuenta de origen por PVWA. Configura la rotación en CyberArk CPM o en un Job Template separado.</p>
 <p>PVWA recorta espacios al inicio y al final del valor al actualizarlo, por lo que el adaptador rechaza valores con esos espacios. Todo lo que toca valores o credenciales lleva <code>no_log: true</code>.</p>
+<h3>Plano de ciclo de vida de secretos (<code>strategy_secrets_lifecycle</code>)</h3>
+<p>El playbook delgado <code>playbooks/secrets-lifecycle.yml</code> ejecuta el rol estratégico <code>roles/strategy_secrets_lifecycle</code>: preflight, procesamiento en <code>block</code>, manejo de errores en <code>rescue</code> y limpieza y publicación del informe en <code>always</code>. El archivo <code>vars/secrets-lifecycle/example-multivault.yml</code> muestra la configuración de varias bóvedas y secretos.</p>
+<ul>
+<li><code>mode: audit</code> audita N secretos de N bóvedas (<code>cyberark</code>, <code>openbao</code>, <code>hashicorp_vault</code>, <code>env</code>) sin mutar secretos. Genera <code>strategy_secrets_lifecycle_report</code> con estado por secreto <code>valid</code>, <code>expiring</code>, <code>expired</code> o <code>expiry_unknown</code> y <code>days_remaining</code>, sin valores secretos. Puede fallar al finalizar si hay vencidos y <code>strategy_secrets_lifecycle_fail_on_expired</code> está activado.</li>
+<li><code>mode: rotate</code> procesa los secretos próximos a vencer o vencidos, o aquellos con <code>force_rotate: true</code>, siempre que su estrategia no sea <code>none</code>. <code>rotation_strategy: vault_managed</code> solicita a CyberArk PVWA / CPM la operación <code>Change</code>; <code>rotation_strategy: renew_and_write</code> toma la credencial renovada externamente de la variable indicada por <code>renew_env</code> y la escribe en OpenBao, HashiCorp Vault o CyberArk PVWA mediante <code>Password/Update</code>.</li>
+</ul>
 <h2 id="adaptador-secretos">Adaptador de secretos (lookup plugin secret)</h2>
 <p>El lookup resuelve cada credencial cuando Ansible evalúa la variable que la necesita, sin acoplar <code>deploy_k8s</code> a una bóveda. Frente a un rol previo que carga todos los secretos al inicio y los guarda con <code>set_fact</code>, el lookup evalúa cada credencial de forma diferida (just-in-time), solo cuando la tarea que la usa la necesita, registra el valor para enmascararlo en la salida y no obliga a encadenar roles ni a pasar credenciales entre ellos. Permite evaluación diferida y registra cada valor para enmascararlo cuando <code>register_secret</code> está disponible. No elimina la necesidad de <code>no_log</code>: con ansible-core anterior a 2.19 el plugin continúa sin registrar el valor, por lo que las tareas que lo manipulan deben proteger su salida.</p>
 <p>La lectura es responsabilidad del lookup en Ansible Core o de un External Credential Plugin en AAP. Una estrategia separada usa <code>secrets_ops</code> para escritura por PVWA, rotación y comprobación de vencimiento con <code>secrets_ops_warn_before_days</code>; el lookup no escribe ni valida vencimientos.</p>
@@ -1864,90 +1873,27 @@ Safe=ARTIFACTS;Folder=Root;Object=repo-ro-app-demo
 <pre class="code" tabindex="0"><code class="language-ini">[defaults]
 lookup_plugins = ./plugins/lookup
 </code></pre>
-<p><code>LookupModule.run</code> selecciona <code>backend=</code> o <code>ACO_SECRET_BACKEND</code>, consulta <code>cyberark_ccp</code>, <code>openbao</code> o <code>hashicorp_vault</code>, selecciona el campo, registra el valor si <code>register_secret</code> está disponible y devuelve la lista de valores. El siguiente fragmento reproduce el código; la implementación completa está en <code>plugins/lookup/secret.py</code>:</p>
-<pre class="code" tabindex="0"><code class="language-python">        backend = option(kwargs, &quot;backend&quot;, &quot;ACO_SECRET_BACKEND&quot;)
-        if backend not in BACKENDS:
-            raise AnsibleLookupError(
-                f&quot;Backend ausente o no soportado; válidos: {', '.join(BACKENDS)}&quot;
-            )
-        field = option(kwargs, &quot;field&quot;, &quot;ACO_SECRET_FIELD&quot;)
+<p><code>LookupModule.run</code> selecciona <code>backend=</code> o <code>ACO_SECRET_BACKEND</code> y despacha mediante el registro <code>ADAPTERS</code>. <code>register_adapter(name, handler)</code> registra los cuatro adaptadores incluidos: <code>cyberark_ccp</code>, <code>openbao</code>, <code>hashicorp_vault</code> y <code>env</code>. Cada handler resuelve el valor; el lookup lo registra si <code>register_secret</code> está disponible y devuelve la lista. El siguiente fragmento reproduce el código; la implementación completa está en <code>plugins/lookup/secret.py</code>:</p>
+<pre class="code" tabindex="0"><code class="language-python">register_adapter(&quot;cyberark_ccp&quot;, cyberark_ccp)
+register_adapter(&quot;openbao&quot;, openbao)
+register_adapter(&quot;hashicorp_vault&quot;, hashicorp_vault)
+register_adapter(&quot;env&quot;, env)
+
+
+class LookupModule(LookupBase):
+    &quot;&quot;&quot;Resolve each term using the chosen backend.&quot;&quot;&quot;
+
+    def run(self, terms: list[str], variables: Any = None, **kwargs: Any) -&gt; list[str]:
+        if hasattr(self, &quot;_load_name&quot;):
+            self.set_options(var_options=variables, direct=kwargs)
+        backend = option(kwargs, &quot;backend&quot;, &quot;ACO_SECRET_BACKEND&quot;)
+        if backend not in ADAPTERS:
+            raise AnsibleLookupError(&quot;Backend ausente o no soportado&quot;)
         values = []
         for term in terms:
             if not isinstance(term, str) or not term:
                 raise AnsibleLookupError(&quot;La ruta del secreto debe ser texto no vacío&quot;)
-            if backend == &quot;cyberark_ccp&quot;:
-                addr = option(kwargs, &quot;ccp_url&quot;, &quot;ACO_SECRET_CYBERARK_CCP_URL&quot;)
-                app = option(kwargs, &quot;app_id&quot;, &quot;ACO_SECRET_CYBERARK_APP_ID&quot;)
-                if not addr or not app:
-                    raise AnsibleLookupError(&quot;CCP requiere ccp_url y app_id&quot;)
-                ctx = context(
-                    option(kwargs, &quot;ca_cert&quot;, &quot;ACO_SECRET_CYBERARK_CA_CERT&quot;),
-                    option(
-                        kwargs, &quot;verify_ssl&quot;, &quot;ACO_SECRET_CYBERARK_VERIFY_SSL&quot;, &quot;true&quot;
-                    ),
-                    option(kwargs, &quot;client_cert&quot;, &quot;ACO_SECRET_CYBERARK_CLIENT_CERT&quot;),
-                    option(kwargs, &quot;client_key&quot;, &quot;ACO_SECRET_CYBERARK_CLIENT_KEY&quot;),
-                )
-                url = (
-                    addr.rstrip(&quot;/&quot;)
-                    + &quot;/AIMWebService/api/Accounts?&quot;
-                    + urlencode({&quot;AppID&quot;: app, &quot;Query&quot;: term})
-                )
-                value = select(
-                    request(
-                        url,
-                        {},
-                        ctx,
-                        option(kwargs, &quot;timeout&quot;, &quot;ACO_SECRET_CYBERARK_TIMEOUT&quot;, &quot;30&quot;),
-                    ),
-                    field,
-                    &quot;Content&quot;,
-                )
-            else:
-                prefix = &quot;OPENBAO&quot; if backend == &quot;openbao&quot; else &quot;VAULT&quot;
-                addr = option(
-                    kwargs, &quot;addr&quot;, prefix + &quot;_ADDR&quot;, os.environ.get(&quot;VAULT_ADDR&quot;, &quot;&quot;)
-                )
-                token = option(
-                    kwargs,
-                    &quot;token&quot;,
-                    prefix + &quot;_TOKEN&quot;,
-                    os.environ.get(&quot;VAULT_TOKEN&quot;, &quot;&quot;),
-                )
-                namespace = option(
-                    kwargs,
-                    &quot;namespace&quot;,
-                    prefix + &quot;_NAMESPACE&quot;,
-                    os.environ.get(&quot;VAULT_NAMESPACE&quot;, &quot;&quot;),
-                )
-                if not addr or not token:
-                    raise AnsibleLookupError(f&quot;{prefix} requiere dirección y token&quot;)
-                mount = option(kwargs, &quot;mount&quot;, &quot;ACO_SECRET_KV_MOUNT&quot;, &quot;secret&quot;)
-                ctx = context(
-                    option(kwargs, &quot;ca_cert&quot;, &quot;ACO_SECRET_KV_CA_CERT&quot;),
-                    option(kwargs, &quot;verify_ssl&quot;, &quot;ACO_SECRET_KV_VERIFY_SSL&quot;, &quot;true&quot;),
-                )
-                headers = {&quot;X-Vault-Token&quot;: token}
-                if namespace:
-                    headers[&quot;X-Vault-Namespace&quot;] = namespace
-                url = (
-                    addr.rstrip(&quot;/&quot;)
-                    + &quot;/v1/&quot;
-                    + quote(mount, safe=&quot;&quot;)
-                    + &quot;/data/&quot;
-                    + quote(term, safe=&quot;/&quot;)
-                )
-                payload = request(
-                    url,
-                    headers,
-                    ctx,
-                    option(kwargs, &quot;timeout&quot;, &quot;ACO_SECRET_KV_TIMEOUT&quot;, &quot;30&quot;),
-                )
-                data = payload.get(&quot;data&quot;, {})
-                data = data.get(&quot;data&quot;, {}) if isinstance(data, dict) else {}
-                if not isinstance(data, dict):
-                    raise AnsibleLookupError(&quot;Respuesta KV v2 inválida&quot;)
-                value = select(data, field)
+            value = ADAPTERS[backend](term, kwargs)
             if register_secret is not None:
                 register_secret(value)
             values.append(value)
@@ -1966,7 +1912,7 @@ lookup_plugins = ./plugins/lookup
 <tr>
 <td><code>backend</code></td>
 <td><code>ACO_SECRET_BACKEND</code></td>
-<td><code>cyberark_ccp</code>, <code>openbao</code> o <code>hashicorp_vault</code>.</td>
+<td><code>cyberark_ccp</code>, <code>openbao</code>, <code>hashicorp_vault</code> o <code>env</code>.</td>
 </tr>
 <tr>
 <td><code>field</code></td>
@@ -2001,6 +1947,15 @@ lookup_plugins = ./plugins/lookup
 </tbody>
 </table></div>
 <p>La verificación TLS está activa por defecto y el timeout predeterminado es 30 segundos. La consulta CCP es <code>Safe=...;Object=...</code>; en KV la ruta es relativa al mount.</p>
+<h3>Varias bóvedas y nuevos adaptadores</h3>
+<p>Para conectar CCP hoy, configura <code>ACO_SECRET_BACKEND=cyberark_ccp</code>, <code>ACO_SECRET_CYBERARK_CCP_URL</code> y <code>ACO_SECRET_CYBERARK_APP_ID</code>; añade <code>ACO_SECRET_CYBERARK_REASON</code> si corresponde y las rutas <code>ACO_SECRET_CYBERARK_CLIENT_CERT</code> y <code>ACO_SECRET_CYBERARK_CLIENT_KEY</code> cuando se use mTLS. <code>vars/deploy-k8s/example-cyberark-ccp.yml</code> contiene un ejemplo completo.</p>
+<p><code>vars/deploy-k8s/example-multivault.yml</code> combina en una sola ejecución el clúster desde <code>cyberark_ccp</code> (backend predeterminado) y las credenciales de artefactos desde <code>openbao</code> o <code>hashicorp_vault</code>, seleccionados por lookup con <code>backend=</code>. Así no hay que modificar <code>deploy_k8s</code>.</p>
+<p>Para añadir mañana una bóveda como AWS Secrets Manager, Azure Key Vault o Infisical:</p>
+<ol>
+<li>Implementa en <code>plugins/lookup/secret.py</code> un handler que reciba la ruta y las opciones, valide sus entradas y resuelva el valor.</li>
+<li>Regístralo con <code>register_adapter(name, handler)</code> y documenta y prueba sus opciones y errores.</li>
+<li>Si necesita ciclo de vida, añade las tareas del backend en <code>roles/secrets_ops/tasks/backends/&lt;backend&gt;.yml</code> y su contrato en <code>roles/secrets_ops/meta/argument_specs.yml</code>, con las pruebas correspondientes. Conserva las interfaces de <code>secrets_ops</code>: no es necesario tocar <code>deploy_k8s</code> ni <code>strategy_secrets_lifecycle</code>.</li>
+</ol>
 <h3>Ansible Core con CyberArk CCP</h3>
 <p>En el control node, desde <code>ansible-platform</code>, configura el entorno y sustituye los ejemplos por los valores autorizados:</p>
 <pre class="code" tabindex="0"><code class="language-bash">export ACO_SECRET_BACKEND=cyberark_ccp

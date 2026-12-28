@@ -1,0 +1,47 @@
+---
+argument_specs:
+  main:
+    short_description: Audita y rota secretos de varios gestores.
+    options:
+      strategy_secrets_lifecycle_mode:
+        type: str
+        required: true
+        choices: [audit, rotate]
+      strategy_secrets_lifecycle_warn_before_days:
+        type: int
+        required: true
+      strategy_secrets_lifecycle_fail_on_expired:
+        type: bool
+        required: true
+      strategy_secrets_lifecycle_backend_options:
+        type: dict
+        required: true
+      strategy_secrets_lifecycle_items:
+        type: list
+        elements: dict
+        required: true
+        options:
+          id:
+            type: str
+            required: true
+          backend:
+            type: str
+            required: true
+          path:
+            type: str
+            required: true
+          fields:
+            type: list
+            elements: str
+          warn_before_days:
+            type: int
+          rotation_strategy:
+            type: str
+            required: true
+            choices: [vault_managed, renew_and_write, none]
+          force_rotate:
+            type: bool
+          change_entire_group:
+            type: bool
+          renew_env:
+            type: str
