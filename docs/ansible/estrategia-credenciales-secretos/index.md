@@ -2,7 +2,7 @@
 
 [Inicio](../../../index.html) · [OpenShift y API](../../openshift/buenas-practicas-despliegue-oc-api/index.md) · [Objetos YAML](../../kubernetes/buenas-practicas-objetos-yaml/index.md) · [Golden path Ansible](../golden-path-deploy-k8s/index.md) · Versión HTML: [index.html](index.html)
 
-**Repositorio de referencia:** `wroquem/public-docs-rules` (rama `main`, commits `a360807` y `a8224f9`) **Directorio base:** `ansible-platform/` **Alcance:** Gestión de credenciales y ciclo de vida de secretos en Ansible Core puro (sin servidores adicionales), lista para operar hoy con CyberArk, OpenBao y HashiCorp Vault, y portable sin cambios a AAP o SRO Console.
+**Repositorio de referencia:** `wroquem/public-docs-rules` (rama `main`, commits `a360807` y `a8224f9`) **Directorio base:** `ansible-platform/` **Alcance:** Gestión de credenciales y ciclo de vida de secretos en Ansible Core puro (sin servidores adicionales), lista para operar hoy con CyberArk, OpenBao y HashiCorp Vault, y portable sin cambios a AAP u otro orquestador.
 
 ---
 
@@ -14,19 +14,9 @@ Un Golden Path de despliegue (hoy `roles/deploy_k8s`, mañana los equivalentes p
 - Un fallo en una API administrativa de rotación (por ejemplo PVWA) bloquea despliegues operativos que solo necesitaban leer una credencial vigente.  
 - Los permisos mínimos de despliegue (solo lectura de credenciales) se mezclan con permisos privilegiados de escritura y rotación.
 
-### Por qué NO usar Ansible Vault como almacén intermedio de CyberArk o HashiCorp Vault
-
-Guardar secretos provenientes de CyberArk, OpenBao o HashiCorp Vault dentro de archivos cifrados con Ansible Vault es un **antipatrón** en entornos empresariales:
-
-1. **Duplica la fuente de verdad:** cuando CyberArk CPM rota una contraseña o un equipo renueva un token en OpenBao, la copia en Ansible Vault queda desactualizada y provoca fallos en el siguiente despliegue.  
-2. **Destruye la efimeridad y la auditoría real:** la bóveda central deja de saber quién consumió la credencial y cuándo, porque Ansible ya no consulta la bóveda en cada ejecución.  
-3. **Introduce un secreto maestro adicional que custodiar:** la contraseña de Ansible Vault termina repartida en pipelines o equipos sin rotación automatizada.
-
-> **Regla:** Ansible Vault solo tiene sentido cuando la organización no dispone de ninguna bóveda externa. Cuando existe CyberArk, OpenBao o HashiCorp Vault, la credencial se resuelve **al vuelo en memoria** en el borde de la ejecución.
-
 ### Cero servidores ni licencias nuevas que instalar
 
-Toda la estrategia corre en **Ansible Core puro** con código propio versionado dentro de `ansible-platform/`. No requiere desplegar agentes, proxies ni servidores adicionales. El día en que se adopte Red Hat AAP o SRO Console, el contrato de entrada del Golden Path (`deploy_k8s_credentials`) permanece idéntico sin tocar una sola línea de `roles/deploy_k8s`.
+Toda la estrategia corre en **Ansible Core puro** con código propio versionado dentro de `ansible-platform/`. No requiere desplegar agentes, proxies ni servidores adicionales. El día en que se adopte Red Hat AAP u otro orquestador, el contrato de entrada del Golden Path (`deploy_k8s_credentials`) permanece idéntico sin tocar una sola línea de `roles/deploy_k8s`.
 
 ---
 
@@ -339,3 +329,92 @@ Preguntas concretas para validar y ajustar esta arquitectura con Seguridad y Ope
 6. **Búsqueda exacta en PVWA (`Safe`, `Object`, `Folder`):** En `roles/secrets_ops`, PVWA exige una coincidencia única exacta (`__pvwa_matches | length == 1`). Validar si hay Safes donde coexistan objetos con el mismo nombre en carpetas distintas, en cuyo caso la consulta `path` debe incluir `Folder=...`.  
 7. **Versión de `ansible-core` en el controlador:** Confirmar si el controlador dispone de `ansible.module_utils.secrets.register_secret` para aprovecharlo en `plugins/lookup/secret.py`. En versiones anteriores, verificar que todo playbook/rol mantenga `no_log: true` y que el callback de logs no exponga variables de entrada.  
 8. **Estrategia `renew_and_write` para tokens no gestionados por CPM:** Para tokens de ServiceAccount de OpenShift/Kubernetes o credenciales de Harbor que CPM no rota de forma nativa, definir qué paso del pipeline genera el token nuevo y lo inyecta temporalmente en la variable `renew_env` antes de invocar `playbooks/secrets-lifecycle.yml`.
+
+---
+
+## 7. Evolución reversible: Ansible Core y Red Hat AAP
+
+### Fase 0 — Base cero en Ansible Core puro
+
+Opere sin servidores ni licencias adicionales de automatización:
+
+1. **Plano 1:** los Golden Paths agnósticos, incluido `roles/deploy_k8s`, reciben `deploy_k8s_credentials` ya resuelto y las referencias `deploy_k8s_cluster.credential_ref` y, si corresponde, `deploy_k8s_artifact_credential_ref`.
+2. **Plano 2:** CI o el runner/controlador local exporta las variables `ANSIBLE_SECRET_*` y las credenciales de acceso que correspondan. El archivo `vars/deploy-k8s/*.yml` evalúa `lookup('secret', ...)` mediante `plugins/lookup/secret.py`. Ejecute `ansible-playbook` desde `ansible-platform/`, como en el escenario A de la sección 4.
+3. **Plano 3:** CI programado o cron ejecuta `playbooks/secrets-lifecycle.yml` en modo `audit` o `rotate`, con su propio archivo de variables y credenciales de mínimo privilegio; siga el escenario B de la sección 4.
+
+### Fase 1 — Transición a Red Hat AAP
+
+El siguiente paso mantiene intactos los Golden Paths y los roles atómicos y estratégicos. Configure el proyecto de AAP con el mismo repositorio y revisión, y construya un Execution Environment (EE) con las mismas colecciones y dependencias. Por ejemplo, ubique este `execution-environment.yml` en `ansible-platform/` y sustituya la imagen base por una disponible y aprobada:
+
+```yaml
+---
+version: 3
+images:
+  base_image:
+    name: registry.example.com/automation/ee-base:latest
+dependencies:
+  galaxy: requirements.yml
+  python: requirements.txt
+```
+
+Construya con `ansible-builder build -f execution-environment.yml -t harbor.example.com/automation/ee-deploy:1.0.0` y publique la imagen en Harbor como registro OCI según el procedimiento de su organización. El proyecto sincronizado aporta playbooks, roles, configuración y plugins propios en tiempo de ejecución; verifique que el directorio de trabajo y `ansible.cfg` permitan descubrir `plugins/lookup/secret.py` si usa ese lookup. Si su instalación no expone el proyecto o los plugins al job, inclúyalos explícitamente en la imagen y configure su ruta. No incluya secretos en la imagen. Consulte la [definición de EE de ansible-builder](https://ansible.readthedocs.io/projects/builder/en/stable/definition/).
+
+Configure una credencial externa de AAP con el plugin nativo **CyberArk Central Credential Provider Lookup** o **HashiCorp Vault Secret Lookup**, sus datos de conexión y permisos de solo lectura. Cree la credencial personalizada siguiente y vincule su campo secreto `cluster_token` a la credencial externa mediante la fuente de entrada y los metadatos de consulta del plugin. AAP consulta la bóveda al lanzar el job; el campo de la credencial personalizada referencia el resultado externo, no contiene una referencia de bóveda en el inyector.
+
+Definición YAML del Custom Credential Type (en la interfaz, introduzca el contenido de `inputs` en Input configuration y el de `injectors` en Injector configuration):
+
+```yaml
+inputs:
+  fields:
+    - id: cluster_token
+      label: Token del clúster
+      type: string
+      secret: true
+  required:
+    - cluster_token
+injectors:
+  extra_vars:
+    deploy_k8s_credentials:
+      cluster:
+        type: bearer
+        token: '{{ cluster_token }}'
+```
+
+Se recomienda inyectar `deploy_k8s_credentials` ya resuelto como `extra_vars`: AAP asume el Plano 2 y el contrato del Plano 1 permanece igual. Para otras credenciales, amplíe el mapa y vincule cada campo secreto a su fuente externa. Como alternativa, el lookup propio puede conservarse con configuración y autenticación provistas en el entorno del job; sin embargo, AAP reserva los nombres `ANSIBLE_*` y no permite inyectarlos mediante `injectors.env` de un Custom Credential Type. Proporcione esas variables por un mecanismo de entorno admitido y controlado por su instalación, o use opciones explícitas del lookup y variables de entorno permitidas. No suponga que un inyector personalizado puede establecer `ANSIBLE_SECRET_*`. Consulte la [documentación de tipos de credencial personalizados](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.5/html/using_automation_execution/assembly-controller-custom-credentials).
+
+Use [example-aap.yml](../../../ansible-platform/vars/deploy-k8s/example-aap.yml) como variables del proyecto, sin definir allí `deploy_k8s_credentials`. Cree un Job Template con `playbooks/deploy-k8s.yml`, el inventario, el EE y la credencial personalizada adjunta; cargue ese archivo como variables del job sin registrar secretos. Compruebe que la referencia `cluster` coincide con la clave inyectada y evite colisiones con otras fuentes de `extra_vars`.
+
+Para el Plano 3, cree otro Job Template con `playbooks/secrets-lifecycle.yml`, el archivo de variables de ciclo de vida y un Schedule; configure el modo `audit` o `rotate` según la operación autorizada. Adjunte credenciales de mínimo privilegio que inyecten `PVWA_USER`, `PVWA_PASSWORD`, `OPENBAO_TOKEN` y `VAULT_TOKEN` mediante `injectors.env`, solo cuando correspondan. Por ejemplo, un tipo para PVWA:
+
+```yaml
+inputs:
+  fields:
+    - id: pvwa_user
+      label: Usuario PVWA
+      type: string
+    - id: pvwa_password
+      label: Contraseña PVWA
+      type: string
+      secret: true
+  required:
+    - pvwa_user
+    - pvwa_password
+injectors:
+  env:
+    PVWA_USER: '{{ pvwa_user }}'
+    PVWA_PASSWORD: '{{ pvwa_password }}'
+```
+
+Defina de igual forma campos secretos vinculados a la fuente externa para `OPENBAO_TOKEN` y `VAULT_TOKEN` cuando se usen; proporcione `APP_RENEWED_TOKEN` por un mecanismo apropiado si la estrategia lo requiere. Restrinja mediante RBAC quién puede usar credenciales, lanzar o modificar plantillas y programaciones. Revise Activity Stream y el historial de jobs, sin exponer valores secretos.
+
+### Reversibilidad bidireccional
+
+| Plano | Ida: Core → AAP | Vuelta: AAP → Core puro | Verificación |
+| :---- | :---- | :---- | :---- |
+| 1 — Despliegue | Mantenga el mismo repositorio, playbooks, roles y contrato. | Use la misma revisión y dependencias en el controlador local o CI. | Confirme referencias y ejecute una prueba de despliegue controlada. |
+| 2 — Inyección | Vincule la credencial externa al tipo personalizado y adjúntelo al Job Template; use las variables sin lookup. | Restituya las variables de entorno y el archivo con lookup de la fase 0; ejecute desde `ansible-platform/`. | Compruebe acceso a la bóveda y que el mapa y sus referencias coincidan sin imprimir secretos. |
+| 3 — Ciclo de vida | Traslade la programación de CI o cron al Schedule del Job Template y adjunte sus credenciales. | Restablezca CI programado o cron y sus variables de entorno; desactive el Schedule anterior para evitar ejecuciones duplicadas. | Ejecute `audit` y contraste el reporte sanitizado; pruebe `rotate` solo con autorización. |
+
+Una instalación que ya usa AAP puede ejecutar el mismo repositorio en Core local, recuperación ante desastres o CI, o retirar AAP definitivamente en minutos si el entorno Core, las dependencias, el acceso a bóvedas y los permisos ya están preparados. Cambie únicamente el inyector del Plano 2 y el programador del Plano 3; valide ambos antes de retirar la programación anterior.
+
+**Regla de oro contra la dependencia de proveedor:** no incorpore colecciones `awx.*` ni `ansible.controller.*`, ni lookups exclusivos de Controller, en playbooks de negocio o roles atómicos o estratégicos. Mantenga toda integración específica de AAP en la configuración del borde.

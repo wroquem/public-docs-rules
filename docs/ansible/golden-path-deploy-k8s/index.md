@@ -16,14 +16,14 @@ Usa este camino repetible para desplegar manifiestos: la herramienta de release 
 
 ```mermaid
 flowchart LR
-  I["Plano de Inyección: SRO Console, AAP o CI/CD"] -->|"credenciales resueltas y referencias"| D["Plano de Despliegue: deploy_k8s"]
+  I["Plano de Inyección: Orquestador, AAP o CI/CD"] -->|"credenciales resueltas y referencias"| D["Plano de Despliegue: deploy_k8s"]
   L["Plano de Ciclo de Vida: estrategia separada"] -->|"mantiene credenciales en la bóveda"| I
   D -->|"manifiestos por API"| K["Kubernetes"]
   R["Secretos de aplicación: OpenBao Agent / Injector / CSI"] --> K
 ```
 
 1. **Plano de Despliegue:** `deploy_k8s` usa credenciales ya resueltas, con 0 % de acceso a bóvedas y 0 % de ciclo de vida de secretos. El contrato universal es `<rol>_credentials`, un mapa nombrado, y `credential_ref` para seleccionar una entrada. Falla rápido si falta la credencial, es inválida o el destino la rechaza.
-2. **Plano de Inyección:** SRO Console, AAP con credenciales externas o CI/CD resuelve e inyecta los valores. En Ansible Core puro, el archivo de variables del borde puede usar `lookup('secret', ...)` con CyberArk CCP, OpenBao o HashiCorp Vault.
+2. **Plano de Inyección:** Un orquestador, AAP con credenciales externas o CI/CD resuelve e inyecta los valores. En Ansible Core puro, el archivo de variables del borde puede usar `lookup('secret', ...)` con CyberArk CCP, OpenBao o HashiCorp Vault.
 3. **Plano de Ciclo de Vida de Secretos:** una estrategia separada usa `secrets_ops` para escritura, rotación y vencimientos, y `k8s_ops` con `token_check` y `token_renew` cuando corresponda. Para secretos de aplicación en runtime, usa OpenBao Agent en VMs y OpenBao Agent Injector o CSI en Kubernetes. External Secrets Operator se contempla solo para escenarios Kubernetes multi-bóveda.
 
 El mismo contrato de mapa nombrado y referencias aplica a futuros Golden Paths, incluidos servidores tradicionales y bases de datos.
