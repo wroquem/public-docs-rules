@@ -156,29 +156,29 @@ def select(data: dict[str, Any], field: str, default: str = "") -> str:
 
 def cyberark_ccp(term: str, kwargs: dict[str, Any]) -> str:
     """Read a CyberArk CCP account."""
-    addr = option(kwargs, "ccp_url", "ACO_SECRET_CYBERARK_CCP_URL")
-    app = option(kwargs, "app_id", "ACO_SECRET_CYBERARK_APP_ID")
+    addr = option(kwargs, "ccp_url", "ANSIBLE_SECRET_CYBERARK_CCP_URL")
+    app = option(kwargs, "app_id", "ANSIBLE_SECRET_CYBERARK_APP_ID")
     if not addr or not app:
         raise AnsibleLookupError("CCP requiere ccp_url y app_id")
     if not re.match(r"^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))", addr):
         raise AnsibleLookupError("Esquema o dirección URL inválidos")
     ctx = context(
-        option(kwargs, "ca_cert", "ACO_SECRET_CYBERARK_CA_CERT"),
-        option(kwargs, "verify_ssl", "ACO_SECRET_CYBERARK_VERIFY_SSL", "true"),
-        option(kwargs, "client_cert", "ACO_SECRET_CYBERARK_CLIENT_CERT"),
-        option(kwargs, "client_key", "ACO_SECRET_CYBERARK_CLIENT_KEY"),
+        option(kwargs, "ca_cert", "ANSIBLE_SECRET_CYBERARK_CA_CERT"),
+        option(kwargs, "verify_ssl", "ANSIBLE_SECRET_CYBERARK_VERIFY_SSL", "true"),
+        option(kwargs, "client_cert", "ANSIBLE_SECRET_CYBERARK_CLIENT_CERT"),
+        option(kwargs, "client_key", "ANSIBLE_SECRET_CYBERARK_CLIENT_KEY"),
     )
     params = {"AppID": app, "Query": term}
-    reason = option(kwargs, "reason", "ACO_SECRET_CYBERARK_REASON")
+    reason = option(kwargs, "reason", "ANSIBLE_SECRET_CYBERARK_REASON")
     if reason:
         params["Reason"] = reason
     payload = request(
         addr.rstrip("/") + "/AIMWebService/api/Accounts?" + urlencode(params),
         {},
         ctx,
-        option(kwargs, "timeout", "ACO_SECRET_CYBERARK_TIMEOUT", "30"),
+        option(kwargs, "timeout", "ANSIBLE_SECRET_CYBERARK_TIMEOUT", "30"),
     )
-    field = option(kwargs, "field", "ACO_SECRET_FIELD")
+    field = option(kwargs, "field", "ANSIBLE_SECRET_FIELD")
     if field and field not in payload:
         try:
             content = json.loads(payload.get("Content", ""))
@@ -205,10 +205,10 @@ def kv_v2(term: str, kwargs: dict[str, Any], prefix: str) -> str:
         raise AnsibleLookupError(f"{prefix} requiere dirección y token")
     if not re.match(r"^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))", addr):
         raise AnsibleLookupError("Esquema o dirección URL inválidos")
-    mount = option(kwargs, "mount", "ACO_SECRET_KV_MOUNT", "secret")
+    mount = option(kwargs, "mount", "ANSIBLE_SECRET_KV_MOUNT", "secret")
     ctx = context(
-        option(kwargs, "ca_cert", "ACO_SECRET_KV_CA_CERT"),
-        option(kwargs, "verify_ssl", "ACO_SECRET_KV_VERIFY_SSL", "true"),
+        option(kwargs, "ca_cert", "ANSIBLE_SECRET_KV_CA_CERT"),
+        option(kwargs, "verify_ssl", "ANSIBLE_SECRET_KV_VERIFY_SSL", "true"),
     )
     headers = {"X-Vault-Token": token}
     if namespace:
@@ -221,13 +221,13 @@ def kv_v2(term: str, kwargs: dict[str, Any], prefix: str) -> str:
         + quote(term, safe="/")
     )
     payload = request(
-        url, headers, ctx, option(kwargs, "timeout", "ACO_SECRET_KV_TIMEOUT", "30")
+        url, headers, ctx, option(kwargs, "timeout", "ANSIBLE_SECRET_KV_TIMEOUT", "30")
     )
     data = payload.get("data", {})
     data = data.get("data", {}) if isinstance(data, dict) else {}
     if not isinstance(data, dict):
         raise AnsibleLookupError("Respuesta KV v2 inválida")
-    return select(data, option(kwargs, "field", "ACO_SECRET_FIELD"))
+    return select(data, option(kwargs, "field", "ANSIBLE_SECRET_FIELD"))
 
 
 def openbao(term: str, kwargs: dict[str, Any]) -> str:
@@ -262,7 +262,7 @@ class LookupModule(LookupBase):
     def run(self, terms: list[str], variables: Any = None, **kwargs: Any) -> list[str]:
         if hasattr(self, "_load_name"):
             self.set_options(var_options=variables, direct=kwargs)
-        backend = option(kwargs, "backend", "ACO_SECRET_BACKEND")
+        backend = option(kwargs, "backend", "ANSIBLE_SECRET_BACKEND")
         if backend not in ADAPTERS:
             raise AnsibleLookupError("Backend ausente o no soportado")
         values = []

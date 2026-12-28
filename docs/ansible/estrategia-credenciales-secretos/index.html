@@ -172,16 +172,16 @@
 <hr>
 <h3>Escenario A — Inyectar credenciales de CyberArk CCP a <code>deploy_k8s</code></h3>
 <h4>1. Exportar variables de entorno exactas del lookup plugin (<code>plugins/lookup/secret.py</code>)</h4>
-<pre tabindex="0"><code class="language-sh">export ACO_SECRET_BACKEND=cyberark_ccp
-export ACO_SECRET_CYBERARK_CCP_URL=https://ccp.banco.interno
-export ACO_SECRET_CYBERARK_APP_ID=APP_ANSIBLE_DEPLOY
-export ACO_SECRET_CYBERARK_CLIENT_CERT=/etc/pki/ansible/ccp-client.crt
-export ACO_SECRET_CYBERARK_CLIENT_KEY=/etc/pki/ansible/ccp-client.key
-export ACO_SECRET_CYBERARK_CA_CERT=/etc/pki/ansible/corp-ca.crt
-export ACO_SECRET_CYBERARK_VERIFY_SSL=true
-export ACO_SECRET_CYBERARK_TIMEOUT=15
+<pre tabindex="0"><code class="language-sh">export ANSIBLE_SECRET_BACKEND=cyberark_ccp
+export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://ccp.banco.interno
+export ANSIBLE_SECRET_CYBERARK_APP_ID=APP_ANSIBLE_DEPLOY
+export ANSIBLE_SECRET_CYBERARK_CLIENT_CERT=/etc/pki/ansible/ccp-client.crt
+export ANSIBLE_SECRET_CYBERARK_CLIENT_KEY=/etc/pki/ansible/ccp-client.key
+export ANSIBLE_SECRET_CYBERARK_CA_CERT=/etc/pki/ansible/corp-ca.crt
+export ANSIBLE_SECRET_CYBERARK_VERIFY_SSL=true
+export ANSIBLE_SECRET_CYBERARK_TIMEOUT=15
 # Opcional si tu política CCP exige motivo de auditoría:
-# export ACO_SECRET_CYBERARK_REASON=&quot;Despliegue OCP app-demo&quot;
+# export ANSIBLE_SECRET_CYBERARK_REASON=&quot;Despliegue OCP app-demo&quot;
 </code></pre>
 <blockquote class="note">
 <p><strong>Nota:</strong> Las opciones específicas del adaptador pueden pasarse como argumentos explícitos en <code>lookup('secret', ..., ccp_url=..., app_id=...)</code>. Si no se indica <code>field</code>, el adaptador <code>cyberark_ccp</code> devuelve <code>Content</code>; si se indica un campo ausente en la respuesta y <code>Content</code> contiene un objeto JSON, busca allí la clave pedida.</p>
@@ -240,7 +240,7 @@ deploy_k8s_record:
     password: &quot;{{ lookup('secret', 'artifacts/service', backend='hashicorp_vault', field='password') }}&quot;
 deploy_k8s_artifact_credential_ref: artifacts
 </code></pre>
-<p>Para los adaptadores KV v2 en esa misma corrida se exportan <code>OPENBAO_ADDR</code> / <code>OPENBAO_TOKEN</code> (o <code>VAULT_ADDR</code> / <code>VAULT_TOKEN</code>), y opcionalmente <code>ACO_SECRET_KV_MOUNT</code> (por defecto <code>secret</code>), <code>ACO_SECRET_KV_CA_CERT</code>, <code>ACO_SECRET_KV_VERIFY_SSL=true</code> y <code>ACO_SECRET_KV_TIMEOUT=30</code>.</p>
+<p>Para los adaptadores KV v2 en esa misma corrida se exportan <code>OPENBAO_ADDR</code> / <code>OPENBAO_TOKEN</code> (o <code>VAULT_ADDR</code> / <code>VAULT_TOKEN</code>), y opcionalmente <code>ANSIBLE_SECRET_KV_MOUNT</code> (por defecto <code>secret</code>), <code>ANSIBLE_SECRET_KV_CA_CERT</code>, <code>ANSIBLE_SECRET_KV_VERIFY_SSL=true</code> y <code>ANSIBLE_SECRET_KV_TIMEOUT=30</code>.</p>
 <h4>4. Comando exacto de ejecución</h4>
 <p>Ejecutar siempre desde <code>ansible-platform/</code> para que <code>ansible.cfg</code> cargue <code>lookup_plugins = ./plugins/lookup</code>:</p>
 <pre tabindex="0"><code class="language-sh">cd ansible-platform
@@ -348,7 +348,7 @@ ansible-playbook -i inventories/dev/hosts.yml playbooks/secrets-lifecycle.yml \
 <p>Preguntas concretas para validar y ajustar esta arquitectura con Seguridad y Operaciones en el proyecto bancario actual:</p>
 <ol>
 <li><strong>Permisos de <code>AppID</code> y mTLS en CyberArk CCP:</strong> ¿El <code>AppID</code> asignado a Ansible tiene acceso restringido únicamente a los Safes de despliegue por entorno (DEV/QA/PROD), con validación por certificado cliente mTLS y restricción de IP/subnet del controlador?  </li>
-<li><strong>Requisito de campo <code>Reason</code> en auditoría CCP:</strong> ¿La política del banco exige enviar <code>Reason</code> (por ejemplo número de ticket o cambio) en cada llamada <code>AIMWebService/api/Accounts</code>? Si es obligatorio, ya está soportado vía <code>ACO_SECRET_CYBERARK_REASON</code> o <code>secrets_ops_backend_options.cyberark.reason</code>.  </li>
+<li><strong>Requisito de campo <code>Reason</code> en auditoría CCP:</strong> ¿La política del banco exige enviar <code>Reason</code> (por ejemplo número de ticket o cambio) en cada llamada <code>AIMWebService/api/Accounts</code>? Si es obligatorio, ya está soportado vía <code>ANSIBLE_SECRET_CYBERARK_REASON</code> o <code>secrets_ops_backend_options.cyberark.reason</code>.  </li>
 <li><strong>PVWA API habilitada vs. rotación 100 % programada en CPM:</strong> ¿El equipo de Seguridad autoriza una cuenta de servicio con acceso a PVWA REST API para disparar <code>/Change</code> bajo demanda desde Ansible, o prefiere dejar la rotación exclusivamente en la política programada de CPM y correr <code>playbooks/secrets-lifecycle.yml</code> solo en <code>mode: audit</code> para alertas preventivas?  </li>
 <li><strong>Cuentas agrupadas (<code>ChangeEntireGroup</code>):</strong> ¿Existen cuentas de servicio compartidas entre nodos o clústeres que pertenezcan a un Account Group en CyberArk? Confirmar en qué ítems debe declararse <code>change_entire_group: true</code> para evitar desincronización al rotar.  </li>
 <li><strong>Política de <code>warn_before_days</code> y <code>fail_on_expired</code>:</strong> ¿Con cuántos días de anticipación quiere el equipo recibir alertas (por ejemplo 30 días en PROD, 15 en DEV) y en qué pipelines debe bloquear (<code>fail_on_expired: true</code>) frente a solo notificar (<code>false</code>)?  </li>

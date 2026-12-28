@@ -11,7 +11,7 @@ import pytest
 from ansible.errors import AnsibleLookupError
 
 spec = importlib.util.spec_from_file_location(
-    "aco_secret", Path(__file__).parents[1] / "secret.py"
+    "ansible_secret", Path(__file__).parents[1] / "secret.py"
 )
 secret = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(secret)

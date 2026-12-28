@@ -126,16 +126,16 @@ En CyberArk existen dos superficies API distintas con modelos de permisos y prop
 #### 1. Exportar variables de entorno exactas del lookup plugin (`plugins/lookup/secret.py`)
 
 ```sh
-export ACO_SECRET_BACKEND=cyberark_ccp
-export ACO_SECRET_CYBERARK_CCP_URL=https://ccp.banco.interno
-export ACO_SECRET_CYBERARK_APP_ID=APP_ANSIBLE_DEPLOY
-export ACO_SECRET_CYBERARK_CLIENT_CERT=/etc/pki/ansible/ccp-client.crt
-export ACO_SECRET_CYBERARK_CLIENT_KEY=/etc/pki/ansible/ccp-client.key
-export ACO_SECRET_CYBERARK_CA_CERT=/etc/pki/ansible/corp-ca.crt
-export ACO_SECRET_CYBERARK_VERIFY_SSL=true
-export ACO_SECRET_CYBERARK_TIMEOUT=15
+export ANSIBLE_SECRET_BACKEND=cyberark_ccp
+export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://ccp.banco.interno
+export ANSIBLE_SECRET_CYBERARK_APP_ID=APP_ANSIBLE_DEPLOY
+export ANSIBLE_SECRET_CYBERARK_CLIENT_CERT=/etc/pki/ansible/ccp-client.crt
+export ANSIBLE_SECRET_CYBERARK_CLIENT_KEY=/etc/pki/ansible/ccp-client.key
+export ANSIBLE_SECRET_CYBERARK_CA_CERT=/etc/pki/ansible/corp-ca.crt
+export ANSIBLE_SECRET_CYBERARK_VERIFY_SSL=true
+export ANSIBLE_SECRET_CYBERARK_TIMEOUT=15
 # Opcional si tu política CCP exige motivo de auditoría:
-# export ACO_SECRET_CYBERARK_REASON="Despliegue OCP app-demo"
+# export ANSIBLE_SECRET_CYBERARK_REASON="Despliegue OCP app-demo"
 ```
 
 > **Nota:** Las opciones específicas del adaptador pueden pasarse como argumentos explícitos en `lookup('secret', ..., ccp_url=..., app_id=...)`. Si no se indica `field`, el adaptador `cyberark_ccp` devuelve `Content`; si se indica un campo ausente en la respuesta y `Content` contiene un objeto JSON, busca allí la clave pedida.
@@ -201,7 +201,7 @@ deploy_k8s_credentials:
 deploy_k8s_artifact_credential_ref: artifacts
 ```
 
-Para los adaptadores KV v2 en esa misma corrida se exportan `OPENBAO_ADDR` / `OPENBAO_TOKEN` (o `VAULT_ADDR` / `VAULT_TOKEN`), y opcionalmente `ACO_SECRET_KV_MOUNT` (por defecto `secret`), `ACO_SECRET_KV_CA_CERT`, `ACO_SECRET_KV_VERIFY_SSL=true` y `ACO_SECRET_KV_TIMEOUT=30`.
+Para los adaptadores KV v2 en esa misma corrida se exportan `OPENBAO_ADDR` / `OPENBAO_TOKEN` (o `VAULT_ADDR` / `VAULT_TOKEN`), y opcionalmente `ANSIBLE_SECRET_KV_MOUNT` (por defecto `secret`), `ANSIBLE_SECRET_KV_CA_CERT`, `ANSIBLE_SECRET_KV_VERIFY_SSL=true` y `ANSIBLE_SECRET_KV_TIMEOUT=30`.
 
 #### 4. Comando exacto de ejecución
 
@@ -332,7 +332,7 @@ Si mañana la empresa incorpora AWS Secrets Manager, Azure Key Vault, Google Sec
 Preguntas concretas para validar y ajustar esta arquitectura con Seguridad y Operaciones en el proyecto bancario actual:
 
 1. **Permisos de `AppID` y mTLS en CyberArk CCP:** ¿El `AppID` asignado a Ansible tiene acceso restringido únicamente a los Safes de despliegue por entorno (DEV/QA/PROD), con validación por certificado cliente mTLS y restricción de IP/subnet del controlador?  
-2. **Requisito de campo `Reason` en auditoría CCP:** ¿La política del banco exige enviar `Reason` (por ejemplo número de ticket o cambio) en cada llamada `AIMWebService/api/Accounts`? Si es obligatorio, ya está soportado vía `ACO_SECRET_CYBERARK_REASON` o `secrets_ops_backend_options.cyberark.reason`.  
+2. **Requisito de campo `Reason` en auditoría CCP:** ¿La política del banco exige enviar `Reason` (por ejemplo número de ticket o cambio) en cada llamada `AIMWebService/api/Accounts`? Si es obligatorio, ya está soportado vía `ANSIBLE_SECRET_CYBERARK_REASON` o `secrets_ops_backend_options.cyberark.reason`.  
 3. **PVWA API habilitada vs. rotación 100 % programada en CPM:** ¿El equipo de Seguridad autoriza una cuenta de servicio con acceso a PVWA REST API para disparar `/Change` bajo demanda desde Ansible, o prefiere dejar la rotación exclusivamente en la política programada de CPM y correr `playbooks/secrets-lifecycle.yml` solo en `mode: audit` para alertas preventivas?  
 4. **Cuentas agrupadas (`ChangeEntireGroup`):** ¿Existen cuentas de servicio compartidas entre nodos o clústeres que pertenezcan a un Account Group en CyberArk? Confirmar en qué ítems debe declararse `change_entire_group: true` para evitar desincronización al rotar.  
 5. **Política de `warn_before_days` y `fail_on_expired`:** ¿Con cuántos días de anticipación quiere el equipo recibir alertas (por ejemplo 30 días en PROD, 15 en DEV) y en qué pipelines debe bloquear (`fail_on_expired: true`) frente a solo notificar (`false`)?  

@@ -187,7 +187,7 @@ El ejemplo concreto es el despliegue de `app-demo` `1.4.2`, con `namespace: demo
 ```mermaid
 flowchart TD
   A["Entrada 1: vars/deploy-k8s/dev.yml o extra_vars del Job Template en AAP<br/>target y variables planas deploy_k8s_*<br/>deploy_k8s_cluster, deploy_k8s_credentials, deploy_k8s_connectivity_timeout, deploy_k8s_lock,<br/>deploy_k8s_record y deploy_k8s_health opcional"]
-  B["Entrada 2: credenciales resueltas por el plano de inyección<br/>ACO_SECRET_CYBERARK_APP_ID para lookup en Ansible Core<br/>Nunca valores secretos en Git"]
+  B["Entrada 2: credenciales resueltas por el plano de inyección<br/>ANSIBLE_SECRET_CYBERARK_APP_ID para lookup en Ansible Core<br/>Nunca valores secretos en Git"]
   C["Entrada 3: inventario inventories/dev/hosts.yml<br/>ansible_connection: local"]
   A --> D["playbooks/deploy-k8s.yml<br/>hosts: {{ target }}"]
   B --> D
@@ -253,7 +253,7 @@ En `vars/deploy-k8s/dev.yml`, pasado con `-e @vars/deploy-k8s/dev.yml`, o en AAP
 | `deploy_k8s_health.retries` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `3` | Número de reintentos de salud cuando se usa la URL. Opcional. Lo usa postflight.health. |
 | `deploy_k8s_health.delay` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `5` | Segundos entre comprobaciones de salud. Opcional. Lo usa postflight.health. |
 | `ansible_connection` | Sí | Inventario `inventories/dev/hosts.yml` | `local` | Ansible ejecuta la conexión local. |
-| `ACO_SECRET_CYBERARK_APP_ID` | Según el lookup | Entorno o credencial AAP | `app-demo-ccp` | Identifica la aplicación en CyberArk CCP. |
+| `ANSIBLE_SECRET_CYBERARK_APP_ID` | Según el lookup | Entorno o credencial AAP | `app-demo-ccp` | Identifica la aplicación en CyberArk CCP. |
 
 Cada entrada de `deploy_k8s_credentials` es un diccionario nombrado con `type`: `bearer` requiere `token`; `basic` requiere `username` y `password`; `mtls` requiere las rutas `client_cert` y `client_key`. Los campos requeridos no pueden estar vacíos. Para el clúster, `auth: token` exige `bearer`, `auth: oauth` exige `basic` y `auth: client_cert` exige `mtls`. Esos son los métodos admitidos por este contrato; `exec_*` se rechaza hasta ampliar `deploy_k8s_cluster`. La disponibilidad concreta depende del adaptador del clúster. El usuario OAuth y el certificado del cliente vienen dentro de la credencial, no en el diccionario del clúster.
 
@@ -295,9 +295,9 @@ Llena todas las variables en `vars/deploy-k8s/dev.yml` con estos valores, o pás
 
 ```bash
 cd ansible-platform
-export ACO_SECRET_BACKEND=cyberark_ccp
-export ACO_SECRET_CYBERARK_CCP_URL=https://cyberark.example.com
-export ACO_SECRET_CYBERARK_APP_ID=app-demo-ccp
+export ANSIBLE_SECRET_BACKEND=cyberark_ccp
+export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://cyberark.example.com
+export ANSIBLE_SECRET_CYBERARK_APP_ID=app-demo-ccp
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml
 ```
 
@@ -1014,7 +1014,7 @@ Desde `ansible-platform`, Ansible encuentra el adaptador por esta configuración
 lookup_plugins = ./plugins/lookup
 ```
 
-`LookupModule.run` selecciona `backend=` o `ACO_SECRET_BACKEND` y despacha mediante el registro `ADAPTERS`. `register_adapter(name, handler)` registra los cuatro adaptadores incluidos: `cyberark_ccp`, `openbao`, `hashicorp_vault` y `env`. Cada handler resuelve el valor; el lookup lo registra si `register_secret` está disponible y devuelve la lista. El siguiente fragmento reproduce el código; la implementación completa está en `plugins/lookup/secret.py`:
+`LookupModule.run` selecciona `backend=` o `ANSIBLE_SECRET_BACKEND` y despacha mediante el registro `ADAPTERS`. `register_adapter(name, handler)` registra los cuatro adaptadores incluidos: `cyberark_ccp`, `openbao`, `hashicorp_vault` y `env`. Cada handler resuelve el valor; el lookup lo registra si `register_secret` está disponible y devuelve la lista. El siguiente fragmento reproduce el código; la implementación completa está en `plugins/lookup/secret.py`:
 
 ```python
 register_adapter("cyberark_ccp", cyberark_ccp)
@@ -1029,7 +1029,7 @@ class LookupModule(LookupBase):
     def run(self, terms: list[str], variables: Any = None, **kwargs: Any) -> list[str]:
         if hasattr(self, "_load_name"):
             self.set_options(var_options=variables, direct=kwargs)
-        backend = option(kwargs, "backend", "ACO_SECRET_BACKEND")
+        backend = option(kwargs, "backend", "ANSIBLE_SECRET_BACKEND")
         if backend not in ADAPTERS:
             raise AnsibleLookupError("Backend ausente o no soportado")
         values = []
@@ -1043,23 +1043,23 @@ class LookupModule(LookupBase):
         return values
 ```
 
-Los argumentos explícitos prevalecen sobre las variables de entorno. Las variables `ACO_SECRET_*` seleccionan y configuran la bóveda; los secretos solicitados viajan desde ella por HTTPS, con mTLS cuando se configura, a la memoria del proceso. Los tokens `OPENBAO_TOKEN` y `VAULT_TOKEN` son credenciales de acceso a la bóveda y deben protegerse.
+Los argumentos explícitos prevalecen sobre las variables de entorno. Las variables `ANSIBLE_SECRET_*` seleccionan y configuran la bóveda; los secretos solicitados viajan desde ella por HTTPS, con mTLS cuando se configura, a la memoria del proceso. Los tokens `OPENBAO_TOKEN` y `VAULT_TOKEN` son credenciales de acceso a la bóveda y deben protegerse.
 
 | Parámetro | Variable de entorno | Uso |
 | --- | --- | --- |
-| `backend` | `ACO_SECRET_BACKEND` | `cyberark_ccp`, `openbao`, `hashicorp_vault` o `env`. |
-| `field` | `ACO_SECRET_FIELD` | Campo de la respuesta; CCP usa `Content` por defecto. KV usa la única clave o `value`; si hay varias sin `value`, exige `field`. |
-| `ccp_url`, `app_id` | `ACO_SECRET_CYBERARK_CCP_URL`, `ACO_SECRET_CYBERARK_APP_ID` | URL y AppID de CCP. |
-| `client_cert`, `client_key` | `ACO_SECRET_CYBERARK_CLIENT_CERT`, `ACO_SECRET_CYBERARK_CLIENT_KEY` | Rutas del certificado y clave para mTLS. |
-| `ca_cert`, `verify_ssl`, `timeout` | `ACO_SECRET_CYBERARK_CA_CERT`, `ACO_SECRET_CYBERARK_VERIFY_SSL`, `ACO_SECRET_CYBERARK_TIMEOUT` | CA, verificación TLS y espera CCP. |
+| `backend` | `ANSIBLE_SECRET_BACKEND` | `cyberark_ccp`, `openbao`, `hashicorp_vault` o `env`. |
+| `field` | `ANSIBLE_SECRET_FIELD` | Campo de la respuesta; CCP usa `Content` por defecto. KV usa la única clave o `value`; si hay varias sin `value`, exige `field`. |
+| `ccp_url`, `app_id` | `ANSIBLE_SECRET_CYBERARK_CCP_URL`, `ANSIBLE_SECRET_CYBERARK_APP_ID` | URL y AppID de CCP. |
+| `client_cert`, `client_key` | `ANSIBLE_SECRET_CYBERARK_CLIENT_CERT`, `ANSIBLE_SECRET_CYBERARK_CLIENT_KEY` | Rutas del certificado y clave para mTLS. |
+| `ca_cert`, `verify_ssl`, `timeout` | `ANSIBLE_SECRET_CYBERARK_CA_CERT`, `ANSIBLE_SECRET_CYBERARK_VERIFY_SSL`, `ANSIBLE_SECRET_CYBERARK_TIMEOUT` | CA, verificación TLS y espera CCP. |
 | `addr`, `token`, `namespace` | `OPENBAO_ADDR`, `OPENBAO_TOKEN`, `OPENBAO_NAMESPACE` o `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Conexión y autenticación KV; OpenBao admite las variables `VAULT_*` como respaldo. |
-| `mount`, `ca_cert`, `verify_ssl`, `timeout` | `ACO_SECRET_KV_MOUNT`, `ACO_SECRET_KV_CA_CERT`, `ACO_SECRET_KV_VERIFY_SSL`, `ACO_SECRET_KV_TIMEOUT` | Mount KV v2 (por defecto `secret`), CA, verificación TLS y espera. |
+| `mount`, `ca_cert`, `verify_ssl`, `timeout` | `ANSIBLE_SECRET_KV_MOUNT`, `ANSIBLE_SECRET_KV_CA_CERT`, `ANSIBLE_SECRET_KV_VERIFY_SSL`, `ANSIBLE_SECRET_KV_TIMEOUT` | Mount KV v2 (por defecto `secret`), CA, verificación TLS y espera. |
 
 La verificación TLS está activa por defecto y el timeout predeterminado es 30 segundos. La consulta CCP es `Safe=...;Object=...`; en KV la ruta es relativa al mount.
 
 ### Varias bóvedas y nuevos adaptadores
 
-Para conectar CCP hoy, configura `ACO_SECRET_BACKEND=cyberark_ccp`, `ACO_SECRET_CYBERARK_CCP_URL` y `ACO_SECRET_CYBERARK_APP_ID`; añade `ACO_SECRET_CYBERARK_REASON` si corresponde y las rutas `ACO_SECRET_CYBERARK_CLIENT_CERT` y `ACO_SECRET_CYBERARK_CLIENT_KEY` cuando se use mTLS. `vars/deploy-k8s/example-cyberark-ccp.yml` contiene un ejemplo completo.
+Para conectar CCP hoy, configura `ANSIBLE_SECRET_BACKEND=cyberark_ccp`, `ANSIBLE_SECRET_CYBERARK_CCP_URL` y `ANSIBLE_SECRET_CYBERARK_APP_ID`; añade `ANSIBLE_SECRET_CYBERARK_REASON` si corresponde y las rutas `ANSIBLE_SECRET_CYBERARK_CLIENT_CERT` y `ANSIBLE_SECRET_CYBERARK_CLIENT_KEY` cuando se use mTLS. `vars/deploy-k8s/example-cyberark-ccp.yml` contiene un ejemplo completo.
 
 `vars/deploy-k8s/example-multivault.yml` combina en una sola ejecución el clúster desde `cyberark_ccp` (backend predeterminado) y las credenciales de artefactos desde `openbao` o `hashicorp_vault`, seleccionados por lookup con `backend=`. Así no hay que modificar `deploy_k8s`.
 
@@ -1074,12 +1074,12 @@ Para añadir mañana una bóveda como AWS Secrets Manager, Azure Key Vault o Inf
 En el control node, desde `ansible-platform`, configura el entorno y sustituye los ejemplos por los valores autorizados:
 
 ```bash
-export ACO_SECRET_BACKEND=cyberark_ccp
-export ACO_SECRET_CYBERARK_CCP_URL=https://ccp.example.com
-export ACO_SECRET_CYBERARK_APP_ID=app-demo-ccp
+export ANSIBLE_SECRET_BACKEND=cyberark_ccp
+export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://ccp.example.com
+export ANSIBLE_SECRET_CYBERARK_APP_ID=app-demo-ccp
 # Si CCP exige mTLS:
-export ACO_SECRET_CYBERARK_CLIENT_CERT=/run/secrets/ccp.crt
-export ACO_SECRET_CYBERARK_CLIENT_KEY=/run/secrets/ccp.key
+export ANSIBLE_SECRET_CYBERARK_CLIENT_CERT=/run/secrets/ccp.crt
+export ANSIBLE_SECRET_CYBERARK_CLIENT_KEY=/run/secrets/ccp.key
 ```
 
 En `vars/deploy-k8s/dev.yml`, conserva las demás entradas y usa:
@@ -1100,14 +1100,14 @@ ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/
 Configura uno de estos entornos; entrega el token por un mecanismo protegido, sin incluirlo en Git ni en la línea de comandos:
 
 ```bash
-export ACO_SECRET_BACKEND=openbao
+export ANSIBLE_SECRET_BACKEND=openbao
 export OPENBAO_ADDR=https://openbao.example.com
 # OPENBAO_TOKEN debe estar ya inyectado de forma segura.
 export OPENBAO_NAMESPACE=equipo
-export ACO_SECRET_KV_MOUNT=secret
+export ANSIBLE_SECRET_KV_MOUNT=secret
 ```
 
-Para Vault, usa `ACO_SECRET_BACKEND=hashicorp_vault`, `VAULT_ADDR`, `VAULT_TOKEN` y, opcionalmente, `VAULT_NAMESPACE`. Omite el namespace cuando no corresponda. En el archivo de variables:
+Para Vault, usa `ANSIBLE_SECRET_BACKEND=hashicorp_vault`, `VAULT_ADDR`, `VAULT_TOKEN` y, opcionalmente, `VAULT_NAMESPACE`. Omite el namespace cuando no corresponda. En el archivo de variables:
 
 ```yaml
 deploy_k8s_credentials:
@@ -1170,14 +1170,14 @@ Contenido de `inventories/dev/host_vars/control-node.yml`:
 ansible_connection: local
 ```
 
-El Execution Environment: para resolver mediante el lookup en Ansible Core, el entorno inyecta `ACO_SECRET_CYBERARK_APP_ID` y, si CCP exige mTLS, el certificado y la clave en `/run/secrets/client.crt` y `/run/secrets/client.key`. Monta la CA corporativa y configura `SSL_CERT_FILE`, `https_proxy` y `no_proxy` según la red. La escritura por PVWA requiere credenciales adicionales solo en la estrategia separada de ciclo de vida. Para navigator local, configura los valores del entorno y los montajes antes de ejecutar, por ejemplo:
+El Execution Environment: para resolver mediante el lookup en Ansible Core, el entorno inyecta `ANSIBLE_SECRET_CYBERARK_APP_ID` y, si CCP exige mTLS, el certificado y la clave en `/run/secrets/client.crt` y `/run/secrets/client.key`. Monta la CA corporativa y configura `SSL_CERT_FILE`, `https_proxy` y `no_proxy` según la red. La escritura por PVWA requiere credenciales adicionales solo en la estrategia separada de ciclo de vida. Para navigator local, configura los valores del entorno y los montajes antes de ejecutar, por ejemplo:
 
 ```yaml
 # ansible-navigator.yml
 ansible-navigator:
   execution-environment:
     environment-variables:
-      pass: [ACO_SECRET_CYBERARK_APP_ID, ACO_SECRET_BACKEND, ACO_SECRET_CYBERARK_CCP_URL, SSL_CERT_FILE, https_proxy, no_proxy]
+      pass: [ANSIBLE_SECRET_CYBERARK_APP_ID, ANSIBLE_SECRET_BACKEND, ANSIBLE_SECRET_CYBERARK_CCP_URL, SSL_CERT_FILE, https_proxy, no_proxy]
     volume-mounts:
       - src: <ruta-local-certificado-inyectado>
         dest: /run/secrets/client.crt

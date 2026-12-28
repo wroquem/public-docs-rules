@@ -357,7 +357,7 @@
 <p>El ejemplo concreto es el despliegue de <code>app-demo</code> <code>1.4.2</code>, con <code>namespace: demo</code> y <code>target: localhost</code>. En cada capa se muestra la <strong>clave y el valor</strong>. La variable solo cambia de nombre al llegar al rol atómico, por ejemplo <code>file_ops_</code>, <code>k8s_ops_</code> o <code>deploy_record_</code>.</p>
 <figure aria-label="Árbol de variables: del Job Template a los roles atómicos" class="viewer" data-h="6140" data-w="1600" id="v-arbol-variables" tabindex="0">
 <div class="vbar"><span class="vtitle">Árbol de variables: del Job Template a los roles atómicos</span><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: Árbol de variables">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span></div>
-<div class="vstage"><svg role="img" viewbox="0 0 1200 690" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Árbol de variables: del Job Template a los roles atómicos</title><rect width="1200" height="690" fill="#F3F0E8"></rect><text x="24" y="40" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 1: vars/deploy-k8s/dev.yml o extra_vars del Job Template en AAP</text><text x="24" y="79" fill="#1f2430" font-family="sans-serif" font-size="19">target y variables planas deploy_k8s_*; diccionarios deploy_k8s_cluster, deploy_k8s_credentials,</text><text x="24" y="118" fill="#1f2430" font-family="sans-serif" font-size="19">deploy_k8s_connectivity_timeout, deploy_k8s_lock y deploy_k8s_record</text><text x="24" y="157" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 2: credenciales CyberArk en el entorno; nunca en Git ni archivos de variables</text><text x="24" y="196" fill="#1f2430" font-family="sans-serif" font-size="19">ACO_SECRET_* para el lookup en el borde de Ansible Core</text><text x="24" y="235" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 3: inventario inventories/dev/hosts.yml: ansible_connection: local</text><text x="24" y="274" fill="#1f2430" font-family="sans-serif" font-size="19">↓ Las tres entradas</text><text x="24" y="313" fill="#1f2430" font-family="sans-serif" font-size="19">playbooks/deploy-k8s.yml: hosts: {{ target }}</text><text x="24" y="352" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="391" fill="#1f2430" font-family="sans-serif" font-size="19">deploy_k8s traduce sus entradas</text><text x="24" y="430" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="469" fill="#1f2430" font-family="sans-serif" font-size="19">preflight → lock_ops → deploy_record → file_ops → archive_ops → k8s_ops</text><text x="24" y="508" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="547" fill="#1f2430" font-family="sans-serif" font-size="19">API del clúster: validar, aplicar y verificar rollout</text><text x="24" y="586" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="625" fill="#1f2430" font-family="sans-serif" font-size="19">Recuperación, limpieza y deploy_k8s_result</text></svg></div><figcaption>Árbol de variables: del Job Template a los roles atómicos</figcaption></figure>
+<div class="vstage"><svg role="img" viewbox="0 0 1200 690" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Árbol de variables: del Job Template a los roles atómicos</title><rect width="1200" height="690" fill="#F3F0E8"></rect><text x="24" y="40" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 1: vars/deploy-k8s/dev.yml o extra_vars del Job Template en AAP</text><text x="24" y="79" fill="#1f2430" font-family="sans-serif" font-size="19">target y variables planas deploy_k8s_*; diccionarios deploy_k8s_cluster, deploy_k8s_credentials,</text><text x="24" y="118" fill="#1f2430" font-family="sans-serif" font-size="19">deploy_k8s_connectivity_timeout, deploy_k8s_lock y deploy_k8s_record</text><text x="24" y="157" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 2: credenciales CyberArk en el entorno; nunca en Git ni archivos de variables</text><text x="24" y="196" fill="#1f2430" font-family="sans-serif" font-size="19">ANSIBLE_SECRET_* para el lookup en el borde de Ansible Core</text><text x="24" y="235" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 3: inventario inventories/dev/hosts.yml: ansible_connection: local</text><text x="24" y="274" fill="#1f2430" font-family="sans-serif" font-size="19">↓ Las tres entradas</text><text x="24" y="313" fill="#1f2430" font-family="sans-serif" font-size="19">playbooks/deploy-k8s.yml: hosts: {{ target }}</text><text x="24" y="352" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="391" fill="#1f2430" font-family="sans-serif" font-size="19">deploy_k8s traduce sus entradas</text><text x="24" y="430" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="469" fill="#1f2430" font-family="sans-serif" font-size="19">preflight → lock_ops → deploy_record → file_ops → archive_ops → k8s_ops</text><text x="24" y="508" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="547" fill="#1f2430" font-family="sans-serif" font-size="19">API del clúster: validar, aplicar y verificar rollout</text><text x="24" y="586" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="625" fill="#1f2430" font-family="sans-serif" font-size="19">Recuperación, limpieza y deploy_k8s_result</text></svg></div><figcaption>Árbol de variables: del Job Template a los roles atómicos</figcaption></figure>
 <p>En el paso 8, <code>k8s_ops.connect</code> usa la credencial seleccionada por <code>deploy_k8s_cluster.credential_ref</code>, resuelta fuera del rol.</p>
 <h3>Variables de entrada: dónde se llenan</h3>
 <p>En <code>vars/deploy-k8s/dev.yml</code>, pasado con <code>-e @vars/deploy-k8s/dev.yml</code>, o en AAP en las <code>extra_vars</code> del Job Template con el mismo contenido. Las excepciones de inventario y entorno se indican en la tabla.</p>
@@ -648,7 +648,7 @@
 <td>Ansible ejecuta la conexión local.</td>
 </tr>
 <tr>
-<td><code>ACO_SECRET_CYBERARK_APP_ID</code></td>
+<td><code>ANSIBLE_SECRET_CYBERARK_APP_ID</code></td>
 <td>Según el lookup</td>
 <td>Entorno o credencial AAP</td>
 <td><code>app-demo-ccp</code></td>
@@ -729,9 +729,9 @@
 <h4 id="ejecutar-playbook">Ejecutar el playbook</h4>
 <p>Llena todas las variables en <code>vars/deploy-k8s/dev.yml</code> con estos valores, o pásalas desde afuera con <code>extra_vars</code> (<code>-e clave=valor</code>) con los mismos nombres.</p>
 <pre class="code" tabindex="0"><code class="language-bash">cd ansible-platform
-export ACO_SECRET_BACKEND=cyberark_ccp
-export ACO_SECRET_CYBERARK_CCP_URL=https://cyberark.example.com
-export ACO_SECRET_CYBERARK_APP_ID=app-demo-ccp
+export ANSIBLE_SECRET_BACKEND=cyberark_ccp
+export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://cyberark.example.com
+export ANSIBLE_SECRET_CYBERARK_APP_ID=app-demo-ccp
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml
 </code></pre>
 <p>Contenido de <code>vars/deploy-k8s/dev.yml</code>:</p>
@@ -1873,7 +1873,7 @@ Safe=ARTIFACTS;Folder=Root;Object=repo-ro-app-demo
 <pre class="code" tabindex="0"><code class="language-ini">[defaults]
 lookup_plugins = ./plugins/lookup
 </code></pre>
-<p><code>LookupModule.run</code> selecciona <code>backend=</code> o <code>ACO_SECRET_BACKEND</code> y despacha mediante el registro <code>ADAPTERS</code>. <code>register_adapter(name, handler)</code> registra los cuatro adaptadores incluidos: <code>cyberark_ccp</code>, <code>openbao</code>, <code>hashicorp_vault</code> y <code>env</code>. Cada handler resuelve el valor; el lookup lo registra si <code>register_secret</code> está disponible y devuelve la lista. El siguiente fragmento reproduce el código; la implementación completa está en <code>plugins/lookup/secret.py</code>:</p>
+<p><code>LookupModule.run</code> selecciona <code>backend=</code> o <code>ANSIBLE_SECRET_BACKEND</code> y despacha mediante el registro <code>ADAPTERS</code>. <code>register_adapter(name, handler)</code> registra los cuatro adaptadores incluidos: <code>cyberark_ccp</code>, <code>openbao</code>, <code>hashicorp_vault</code> y <code>env</code>. Cada handler resuelve el valor; el lookup lo registra si <code>register_secret</code> está disponible y devuelve la lista. El siguiente fragmento reproduce el código; la implementación completa está en <code>plugins/lookup/secret.py</code>:</p>
 <pre class="code" tabindex="0"><code class="language-python">register_adapter(&quot;cyberark_ccp&quot;, cyberark_ccp)
 register_adapter(&quot;openbao&quot;, openbao)
 register_adapter(&quot;hashicorp_vault&quot;, hashicorp_vault)
@@ -1886,7 +1886,7 @@ class LookupModule(LookupBase):
     def run(self, terms: list[str], variables: Any = None, **kwargs: Any) -&gt; list[str]:
         if hasattr(self, &quot;_load_name&quot;):
             self.set_options(var_options=variables, direct=kwargs)
-        backend = option(kwargs, &quot;backend&quot;, &quot;ACO_SECRET_BACKEND&quot;)
+        backend = option(kwargs, &quot;backend&quot;, &quot;ANSIBLE_SECRET_BACKEND&quot;)
         if backend not in ADAPTERS:
             raise AnsibleLookupError(&quot;Backend ausente o no soportado&quot;)
         values = []
@@ -1899,7 +1899,7 @@ class LookupModule(LookupBase):
             values.append(value)
         return values
 </code></pre>
-<p>Los argumentos explícitos prevalecen sobre las variables de entorno. Las variables <code>ACO_SECRET_*</code> seleccionan y configuran la bóveda; los secretos solicitados viajan desde ella por HTTPS, con mTLS cuando se configura, a la memoria del proceso. Los tokens <code>OPENBAO_TOKEN</code> y <code>VAULT_TOKEN</code> son credenciales de acceso a la bóveda y deben protegerse.</p>
+<p>Los argumentos explícitos prevalecen sobre las variables de entorno. Las variables <code>ANSIBLE_SECRET_*</code> seleccionan y configuran la bóveda; los secretos solicitados viajan desde ella por HTTPS, con mTLS cuando se configura, a la memoria del proceso. Los tokens <code>OPENBAO_TOKEN</code> y <code>VAULT_TOKEN</code> son credenciales de acceso a la bóveda y deben protegerse.</p>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -1911,27 +1911,27 @@ class LookupModule(LookupBase):
 <tbody>
 <tr>
 <td><code>backend</code></td>
-<td><code>ACO_SECRET_BACKEND</code></td>
+<td><code>ANSIBLE_SECRET_BACKEND</code></td>
 <td><code>cyberark_ccp</code>, <code>openbao</code>, <code>hashicorp_vault</code> o <code>env</code>.</td>
 </tr>
 <tr>
 <td><code>field</code></td>
-<td><code>ACO_SECRET_FIELD</code></td>
+<td><code>ANSIBLE_SECRET_FIELD</code></td>
 <td>Campo de la respuesta; CCP usa <code>Content</code> por defecto. KV usa la única clave o <code>value</code>; si hay varias sin <code>value</code>, exige <code>field</code>.</td>
 </tr>
 <tr>
 <td><code>ccp_url</code>, <code>app_id</code></td>
-<td><code>ACO_SECRET_CYBERARK_CCP_URL</code>, <code>ACO_SECRET_CYBERARK_APP_ID</code></td>
+<td><code>ANSIBLE_SECRET_CYBERARK_CCP_URL</code>, <code>ANSIBLE_SECRET_CYBERARK_APP_ID</code></td>
 <td>URL y AppID de CCP.</td>
 </tr>
 <tr>
 <td><code>client_cert</code>, <code>client_key</code></td>
-<td><code>ACO_SECRET_CYBERARK_CLIENT_CERT</code>, <code>ACO_SECRET_CYBERARK_CLIENT_KEY</code></td>
+<td><code>ANSIBLE_SECRET_CYBERARK_CLIENT_CERT</code>, <code>ANSIBLE_SECRET_CYBERARK_CLIENT_KEY</code></td>
 <td>Rutas del certificado y clave para mTLS.</td>
 </tr>
 <tr>
 <td><code>ca_cert</code>, <code>verify_ssl</code>, <code>timeout</code></td>
-<td><code>ACO_SECRET_CYBERARK_CA_CERT</code>, <code>ACO_SECRET_CYBERARK_VERIFY_SSL</code>, <code>ACO_SECRET_CYBERARK_TIMEOUT</code></td>
+<td><code>ANSIBLE_SECRET_CYBERARK_CA_CERT</code>, <code>ANSIBLE_SECRET_CYBERARK_VERIFY_SSL</code>, <code>ANSIBLE_SECRET_CYBERARK_TIMEOUT</code></td>
 <td>CA, verificación TLS y espera CCP.</td>
 </tr>
 <tr>
@@ -1941,14 +1941,14 @@ class LookupModule(LookupBase):
 </tr>
 <tr>
 <td><code>mount</code>, <code>ca_cert</code>, <code>verify_ssl</code>, <code>timeout</code></td>
-<td><code>ACO_SECRET_KV_MOUNT</code>, <code>ACO_SECRET_KV_CA_CERT</code>, <code>ACO_SECRET_KV_VERIFY_SSL</code>, <code>ACO_SECRET_KV_TIMEOUT</code></td>
+<td><code>ANSIBLE_SECRET_KV_MOUNT</code>, <code>ANSIBLE_SECRET_KV_CA_CERT</code>, <code>ANSIBLE_SECRET_KV_VERIFY_SSL</code>, <code>ANSIBLE_SECRET_KV_TIMEOUT</code></td>
 <td>Mount KV v2 (por defecto <code>secret</code>), CA, verificación TLS y espera.</td>
 </tr>
 </tbody>
 </table></div>
 <p>La verificación TLS está activa por defecto y el timeout predeterminado es 30 segundos. La consulta CCP es <code>Safe=...;Object=...</code>; en KV la ruta es relativa al mount.</p>
 <h3>Varias bóvedas y nuevos adaptadores</h3>
-<p>Para conectar CCP hoy, configura <code>ACO_SECRET_BACKEND=cyberark_ccp</code>, <code>ACO_SECRET_CYBERARK_CCP_URL</code> y <code>ACO_SECRET_CYBERARK_APP_ID</code>; añade <code>ACO_SECRET_CYBERARK_REASON</code> si corresponde y las rutas <code>ACO_SECRET_CYBERARK_CLIENT_CERT</code> y <code>ACO_SECRET_CYBERARK_CLIENT_KEY</code> cuando se use mTLS. <code>vars/deploy-k8s/example-cyberark-ccp.yml</code> contiene un ejemplo completo.</p>
+<p>Para conectar CCP hoy, configura <code>ANSIBLE_SECRET_BACKEND=cyberark_ccp</code>, <code>ANSIBLE_SECRET_CYBERARK_CCP_URL</code> y <code>ANSIBLE_SECRET_CYBERARK_APP_ID</code>; añade <code>ANSIBLE_SECRET_CYBERARK_REASON</code> si corresponde y las rutas <code>ANSIBLE_SECRET_CYBERARK_CLIENT_CERT</code> y <code>ANSIBLE_SECRET_CYBERARK_CLIENT_KEY</code> cuando se use mTLS. <code>vars/deploy-k8s/example-cyberark-ccp.yml</code> contiene un ejemplo completo.</p>
 <p><code>vars/deploy-k8s/example-multivault.yml</code> combina en una sola ejecución el clúster desde <code>cyberark_ccp</code> (backend predeterminado) y las credenciales de artefactos desde <code>openbao</code> o <code>hashicorp_vault</code>, seleccionados por lookup con <code>backend=</code>. Así no hay que modificar <code>deploy_k8s</code>.</p>
 <p>Para añadir mañana una bóveda como AWS Secrets Manager, Azure Key Vault o Infisical:</p>
 <ol>
@@ -1958,12 +1958,12 @@ class LookupModule(LookupBase):
 </ol>
 <h3>Ansible Core con CyberArk CCP</h3>
 <p>En el control node, desde <code>ansible-platform</code>, configura el entorno y sustituye los ejemplos por los valores autorizados:</p>
-<pre class="code" tabindex="0"><code class="language-bash">export ACO_SECRET_BACKEND=cyberark_ccp
-export ACO_SECRET_CYBERARK_CCP_URL=https://ccp.example.com
-export ACO_SECRET_CYBERARK_APP_ID=app-demo-ccp
+<pre class="code" tabindex="0"><code class="language-bash">export ANSIBLE_SECRET_BACKEND=cyberark_ccp
+export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://ccp.example.com
+export ANSIBLE_SECRET_CYBERARK_APP_ID=app-demo-ccp
 # Si CCP exige mTLS:
-export ACO_SECRET_CYBERARK_CLIENT_CERT=/run/secrets/ccp.crt
-export ACO_SECRET_CYBERARK_CLIENT_KEY=/run/secrets/ccp.key
+export ANSIBLE_SECRET_CYBERARK_CLIENT_CERT=/run/secrets/ccp.crt
+export ANSIBLE_SECRET_CYBERARK_CLIENT_KEY=/run/secrets/ccp.key
 </code></pre>
 <p>En <code>vars/deploy-k8s/dev.yml</code>, conserva las demás entradas y usa:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">deploy_k8s_credentials:
@@ -1975,13 +1975,13 @@ export ACO_SECRET_CYBERARK_CLIENT_KEY=/run/secrets/ccp.key
 </code></pre>
 <h3>Ansible Core con OpenBao o HashiCorp Vault</h3>
 <p>Configura uno de estos entornos; entrega el token por un mecanismo protegido, sin incluirlo en Git ni en la línea de comandos:</p>
-<pre class="code" tabindex="0"><code class="language-bash">export ACO_SECRET_BACKEND=openbao
+<pre class="code" tabindex="0"><code class="language-bash">export ANSIBLE_SECRET_BACKEND=openbao
 export OPENBAO_ADDR=https://openbao.example.com
 # OPENBAO_TOKEN debe estar ya inyectado de forma segura.
 export OPENBAO_NAMESPACE=equipo
-export ACO_SECRET_KV_MOUNT=secret
+export ANSIBLE_SECRET_KV_MOUNT=secret
 </code></pre>
-<p>Para Vault, usa <code>ACO_SECRET_BACKEND=hashicorp_vault</code>, <code>VAULT_ADDR</code>, <code>VAULT_TOKEN</code> y, opcionalmente, <code>VAULT_NAMESPACE</code>. Omite el namespace cuando no corresponda. En el archivo de variables:</p>
+<p>Para Vault, usa <code>ANSIBLE_SECRET_BACKEND=hashicorp_vault</code>, <code>VAULT_ADDR</code>, <code>VAULT_TOKEN</code> y, opcionalmente, <code>VAULT_NAMESPACE</code>. Omite el namespace cuando no corresponda. En el archivo de variables:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">deploy_k8s_credentials:
   cluster:
     type: bearer
@@ -2022,12 +2022,12 @@ all:
 # El control node se gestiona a sí mismo sin SSH.
 ansible_connection: local
 </code></pre>
-<p>El Execution Environment: para resolver mediante el lookup en Ansible Core, el entorno inyecta <code>ACO_SECRET_CYBERARK_APP_ID</code> y, si CCP exige mTLS, el certificado y la clave en <code>/run/secrets/client.crt</code> y <code>/run/secrets/client.key</code>. Monta la CA corporativa y configura <code>SSL_CERT_FILE</code>, <code>https_proxy</code> y <code>no_proxy</code> según la red. La escritura por PVWA requiere credenciales adicionales solo en la estrategia separada de ciclo de vida. Para navigator local, configura los valores del entorno y los montajes antes de ejecutar, por ejemplo:</p>
+<p>El Execution Environment: para resolver mediante el lookup en Ansible Core, el entorno inyecta <code>ANSIBLE_SECRET_CYBERARK_APP_ID</code> y, si CCP exige mTLS, el certificado y la clave en <code>/run/secrets/client.crt</code> y <code>/run/secrets/client.key</code>. Monta la CA corporativa y configura <code>SSL_CERT_FILE</code>, <code>https_proxy</code> y <code>no_proxy</code> según la red. La escritura por PVWA requiere credenciales adicionales solo en la estrategia separada de ciclo de vida. Para navigator local, configura los valores del entorno y los montajes antes de ejecutar, por ejemplo:</p>
 <pre class="code" tabindex="0"><code class="language-yaml"># ansible-navigator.yml
 ansible-navigator:
   execution-environment:
     environment-variables:
-      pass: [ACO_SECRET_CYBERARK_APP_ID, ACO_SECRET_BACKEND, ACO_SECRET_CYBERARK_CCP_URL, SSL_CERT_FILE, https_proxy, no_proxy]
+      pass: [ANSIBLE_SECRET_CYBERARK_APP_ID, ANSIBLE_SECRET_BACKEND, ANSIBLE_SECRET_CYBERARK_CCP_URL, SSL_CERT_FILE, https_proxy, no_proxy]
     volume-mounts:
       - src: &lt;ruta-local-certificado-inyectado&gt;
         dest: /run/secrets/client.crt
