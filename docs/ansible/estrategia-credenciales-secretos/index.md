@@ -2,7 +2,7 @@
 
 [Inicio](../../../index.html) · [OpenShift y API](../../openshift/buenas-practicas-despliegue-oc-api/index.md) · [Objetos YAML](../../kubernetes/buenas-practicas-objetos-yaml/index.md) · [Golden path Ansible](../golden-path-deploy-k8s/index.md) · Versión HTML: [index.html](index.html)
 
-**Repositorio de referencia:** `wroquem/public-docs-rules` (rama `main`, commits `a360807` y `a8224f9`) **Directorio base:** `ansible-platform/` **Alcance:** Gestión de credenciales y ciclo de vida de secretos en Ansible Core puro (sin servidores adicionales), lista para operar hoy con CyberArk, OpenBao y HashiCorp Vault, y portable sin cambios a AAP u otro orquestador.
+**Repositorio de referencia:** este repositorio (`public-docs-rules`, rama `main`, commits `a360807` y `a8224f9`) **Directorio base:** `ansible-platform/` **Alcance:** Gestión de credenciales y ciclo de vida de secretos en Ansible Core puro (sin servidores adicionales), lista para operar hoy con CyberArk, OpenBao y HashiCorp Vault, y portable sin cambios a AAP u otro orquestador.
 
 ---
 
@@ -117,7 +117,7 @@ En CyberArk existen dos superficies API distintas con modelos de permisos y prop
 
 ```sh
 export ANSIBLE_SECRET_BACKEND=cyberark_ccp
-export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://ccp.banco.interno
+export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://ccp.example.com
 export ANSIBLE_SECRET_CYBERARK_APP_ID=APP_ANSIBLE_DEPLOY
 export ANSIBLE_SECRET_CYBERARK_CLIENT_CERT=/etc/pki/ansible/ccp-client.crt
 export ANSIBLE_SECRET_CYBERARK_CLIENT_KEY=/etc/pki/ansible/ccp-client.key
@@ -317,12 +317,12 @@ Si mañana la empresa incorpora AWS Secrets Manager, Azure Key Vault, Google Sec
 
 ---
 
-## 6. Checklist de revisión crítica para Warren
+## 6. Checklist de revisión crítica para Seguridad y Operaciones
 
-Preguntas concretas para validar y ajustar esta arquitectura con Seguridad y Operaciones en el proyecto bancario actual:
+Preguntas concretas para validar y ajustar esta arquitectura:
 
 1. **Permisos de `AppID` y mTLS en CyberArk CCP:** ¿El `AppID` asignado a Ansible tiene acceso restringido únicamente a los Safes de despliegue por entorno (DEV/QA/PROD), con validación por certificado cliente mTLS y restricción de IP/subnet del controlador?  
-2. **Requisito de campo `Reason` en auditoría CCP:** ¿La política del banco exige enviar `Reason` (por ejemplo número de ticket o cambio) en cada llamada `AIMWebService/api/Accounts`? Si es obligatorio, ya está soportado vía `ANSIBLE_SECRET_CYBERARK_REASON` o `secrets_ops_backend_options.cyberark.reason`.  
+2. **Requisito de campo `Reason` en auditoría CCP:** ¿La política de la organización exige enviar `Reason` (por ejemplo número de ticket o cambio) en cada llamada `AIMWebService/api/Accounts`? Si es obligatorio, ya está soportado vía `ANSIBLE_SECRET_CYBERARK_REASON` o `secrets_ops_backend_options.cyberark.reason`.  
 3. **PVWA API habilitada vs. rotación 100 % programada en CPM:** ¿El equipo de Seguridad autoriza una cuenta de servicio con acceso a PVWA REST API para disparar `/Change` bajo demanda desde Ansible, o prefiere dejar la rotación exclusivamente en la política programada de CPM y correr `playbooks/secrets-lifecycle.yml` solo en `mode: audit` para alertas preventivas?  
 4. **Cuentas agrupadas (`ChangeEntireGroup`):** ¿Existen cuentas de servicio compartidas entre nodos o clústeres que pertenezcan a un Account Group en CyberArk? Confirmar en qué ítems debe declararse `change_entire_group: true` para evitar desincronización al rotar.  
 5. **Política de `warn_before_days` y `fail_on_expired`:** ¿Con cuántos días de anticipación quiere el equipo recibir alertas (por ejemplo 30 días en PROD, 15 en DEV) y en qué pipelines debe bloquear (`fail_on_expired: true`) frente a solo notificar (`false`)?  
