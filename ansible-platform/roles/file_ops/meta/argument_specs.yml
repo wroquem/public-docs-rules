@@ -235,14 +235,19 @@ argument_specs:
         description: Segundos de espera de la conexión. Si se omite no se envía al módulo y rige su valor por defecto.
       file_ops_url_username:
         type: str
-        required: true
+        required: false
         no_log: true
-        description: Usuario del repositorio.
+        description: Usuario para autenticación básica; requiere file_ops_url_password.
       file_ops_url_password:
         type: str
-        required: true
+        required: false
         no_log: true
-        description: Credencial del repositorio.
+        description: Contraseña para autenticación básica; requiere file_ops_url_username.
+      file_ops_url_token:
+        type: str
+        required: false
+        no_log: true
+        description: Token Bearer; excluye usuario y contraseña.
   lineinfile:
     short_description: Asegura una línea en un archivo (o la elimina).
     author:

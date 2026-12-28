@@ -17,7 +17,7 @@ En CCP el término es la consulta `Safe=...;Object=...`; se devuelve `Content` s
 En ansible-core 2.19 o posterior se registra cada valor mediante `register_secret` cuando está disponible. En versiones anteriores no se registra; use `no_log` en tareas que manipulen credenciales y proteja su salida.
 
 ```yaml
-cluster_token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+access_credential: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
 ```
 
 Desde `ansible-platform`, ejecute `pytest -q plugins/lookup/tests` y `ruff check plugins/lookup && ruff format --check plugins/lookup`.

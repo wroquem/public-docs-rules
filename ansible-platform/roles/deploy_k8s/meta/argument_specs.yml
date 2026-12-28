@@ -98,14 +98,10 @@ argument_specs:
             type: path
             description: Ruta de la CA para verificar el API.
             required: false
-          client_cert:
-            type: path
-            description: Ruta del certificado de cliente.
-            required: false
-          username:
+          credential_ref:
             type: str
-            description: Usuario para autenticación compatible.
             required: false
+            description: Nombre de la credencial inyectada para el clúster.
       deploy_k8s_connectivity_timeout:
         type: int
         required: true
@@ -113,33 +109,12 @@ argument_specs:
       deploy_k8s_credentials:
         type: dict
         required: true
+        no_log: true
         description: Credenciales resueltas externamente.
-        options:
-          cluster_token:
-            type: str
-            required: false
-            no_log: true
-            description: Credencial de conexión.
-          cluster_password:
-            type: str
-            required: false
-            no_log: true
-            description: Credencial de conexión.
-          cluster_client_key:
-            type: str
-            required: false
-            no_log: true
-            description: Credencial de conexión.
-          registry_username:
-            type: str
-            required: false
-            no_log: true
-            description: Credencial de conexión.
-          registry_token:
-            type: str
-            required: false
-            no_log: true
-            description: Credencial de conexión.
+      deploy_k8s_artifact_credential_ref:
+        type: str
+        required: false
+        description: Nombre de la credencial inyectada para el repositorio.
       deploy_k8s_lock:
         type: dict
         required: true
@@ -157,40 +132,6 @@ argument_specs:
             type: int
             description: Tiempo en segundos para considerar huérfano un lock.
             required: true
-      deploy_k8s_token:
-        type: dict
-        required: true
-        description: Configuración de token.
-        options:
-          check:
-            required: true
-            type: bool
-            description: Activa la comprobación del token de conexión.
-          min_days:
-            required: true
-            type: int
-            description: Días mínimos restantes, entero no negativo.
-          duration:
-            required: true
-            type: int
-            description: Duración solicitada en segundos, entero positivo.
-          renewal:
-            type: dict
-            required: false
-            description: Backend, backend_options, map y name para escritura del token.
-          serviceaccount:
-            required: false
-            type: dict
-            description: ServiceAccount propio, obligatorio para renovar.
-            options:
-              namespace:
-                type: str
-                required: false
-                description: Namespace del ServiceAccount.
-              name:
-                type: str
-                required: false
-                description: Nombre del ServiceAccount.
       deploy_k8s_record:
         type: dict
         required: true
