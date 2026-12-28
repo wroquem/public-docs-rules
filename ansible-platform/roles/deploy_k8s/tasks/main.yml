@@ -104,48 +104,45 @@
         file_ops_url: "{{ deploy_k8s_artifact_url }}"
         file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
         file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
-      when: deploy_k8s_credentials.registry_token | default('') | length == 0
-    - name: Deploy_k8s | Descargar con credenciales y reintentar ante rechazo
-      when: deploy_k8s_credentials.registry_token | default('') | length > 0
+      when: deploy_k8s_artifact_credential_ref is not defined
+    - name: Deploy_k8s | Descargar con credenciales
+      when: deploy_k8s_artifact_credential_ref is defined
       block:
-        - name: Deploy_k8s | Descargar artefacto autenticado
+        - name: Deploy_k8s | Descargar artefacto con autenticación básica
           ansible.builtin.include_role:
             name: file_ops
             tasks_from: download_auth
             apply:
               no_log: true
-          vars: &download_auth
+          vars:
             file_ops_url: "{{ deploy_k8s_artifact_url }}"
             file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
             file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
-            file_ops_url_username: "{{ deploy_k8s_credentials.registry_username | default('') }}"
-            file_ops_url_password: "{{ deploy_k8s_credentials.registry_token }}"
+            file_ops_url_username: "{{ deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].username }}"
+            file_ops_url_password: "{{ deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].password }}"
+          when: deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].type == 'basic'
+          no_log: true
+        - name: Deploy_k8s | Descargar artefacto con Bearer
+          ansible.builtin.include_role:
+            name: file_ops
+            tasks_from: download_auth
+            apply:
+              no_log: true
+          vars:
+            file_ops_url: "{{ deploy_k8s_artifact_url }}"
+            file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
+            file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
+            file_ops_url_token: "{{ deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].token }}"
+          when: deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].type == 'bearer'
           no_log: true
       rescue:
-        - name: Deploy_k8s | Propagar fallos distintos de rechazo de autenticación
+        - name: Deploy_k8s | Informar fallo de descarga autenticada
           ansible.builtin.fail:
-            msg: "{{ (ansible_failed_result.msg if 'msg' in ansible_failed_result else 'Error de descarga autenticada') }}"
-          when: >-
-            ('status_code' not in ansible_failed_result or ansible_failed_result.status_code | int not in [401, 403]) and
-            ('msg' not in ansible_failed_result or ansible_failed_result.msg is not search('HTTP Error (401|403)'))
-        - name: Deploy_k8s | Reintentar descarga autenticada una vez
-          block:
-            - name: Deploy_k8s | Descargar con credencial recibida
-              ansible.builtin.include_role:
-                name: file_ops
-                tasks_from: download_auth
-                apply:
-                  no_log: true
-              vars: *download_auth
-              no_log: true
-          rescue:
-            - name: Deploy_k8s | Informar rechazo persistente
-              ansible.builtin.fail:
-                msg: >-
-                  {{ 'ERR_AUTH_REJECTED: jfrog_repo rechazado por el repositorio'
-                  if (('status_code' in ansible_failed_result and ansible_failed_result.status_code | int in [401, 403]) or
-                  ('msg' in ansible_failed_result and ansible_failed_result.msg is search('HTTP Error (401|403)')))
-                  else (ansible_failed_result.msg if 'msg' in ansible_failed_result else 'Error de descarga autenticada') }}
+            msg: >-
+              {{ 'ERR_AUTH_REJECTED: credencial del repositorio de artefactos rechazada'
+              if (('status_code' in ansible_failed_result and ansible_failed_result.status_code | int in [401, 403]) or
+              ('msg' in ansible_failed_result and ansible_failed_result.msg is search('HTTP Error (401|403)')))
+              else 'Error de descarga autenticada; revise conectividad e integridad del artefacto.' }}
     - name: Deploy_k8s | Extraer artefacto
       ansible.builtin.include_role:
         name: archive_ops
@@ -185,12 +182,6 @@
     - name: Deploy_k8s | Preparar opciones de conexión
       ansible.builtin.include_tasks: connect_options.yml
       no_log: true
-
-    - name: Deploy_k8s | Comprobar token de conexión
-      ansible.builtin.include_tasks: token.yml
-      when:
-        - deploy_k8s_cluster.auth == 'token'
-        - deploy_k8s_token.check | bool
 
     - name: Deploy_k8s | Conectar al clúster
       ansible.builtin.include_role:

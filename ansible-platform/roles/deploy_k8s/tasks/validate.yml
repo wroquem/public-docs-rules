@@ -11,8 +11,6 @@
 - name: Deploy_k8s | Exigir entradas válidas
   ansible.builtin.assert:
     that:
-      - deploy_k8s_token.min_days | int >= 0
-      - deploy_k8s_token.duration | int > 0
       - >-
         deploy_k8s_manifest_kinds is defined and deploy_k8s_manifest_kinds is sequence and
         deploy_k8s_manifest_kinds is not string and deploy_k8s_manifest_kinds | length > 0
@@ -36,7 +34,7 @@
     quiet: true
   loop: >-
     {{ query('ansible.builtin.varnames', '(?i)(password|passwd|token|secret|api_key|client_key|kubeconfig)')
-    | difference(['deploy_k8s_credentials', 'deploy_k8s_token']) }}
+    | difference(['deploy_k8s_credentials']) }}
   loop_control:
     label: "{{ item }}"
 
@@ -50,7 +48,6 @@
   loop:
     - "{{ deploy_k8s_cluster }}"
     - "{{ deploy_k8s_lock }}"
-    - "{{ deploy_k8s_token }}"
     - "{{ deploy_k8s_record }}"
     - "{{ deploy_k8s_health if deploy_k8s_health is defined else {} }}"
     - "{{ deploy_k8s_restart_targets if deploy_k8s_restart_targets is defined else [] }}"
@@ -58,13 +55,134 @@
     label: configuración
   no_log: true
 
-- name: Deploy_k8s | Validar credencial del clúster
+- name: Deploy_k8s | Exigir método de autenticación admitido
   ansible.builtin.assert:
-    that:
-      - deploy_k8s_cluster.auth != 'token' or deploy_k8s_credentials.cluster_token | default('') | length > 0
-      - deploy_k8s_cluster.auth != 'oauth' or deploy_k8s_credentials.cluster_password | default('') | length > 0
-      - deploy_k8s_cluster.auth != 'client_cert' or deploy_k8s_credentials.cluster_client_key | default('') | length > 0
-      - deploy_k8s_connectivity_timeout | int > 0
-    fail_msg: Falta la credencial requerida para el método de autenticación o el timeout es inválido.
+    that: deploy_k8s_cluster.auth in ['token', 'oauth', 'client_cert']
+    fail_msg: "Auth {{ deploy_k8s_cluster.auth }} no admitida; use token, oauth o client_cert."
     quiet: true
+
+- name: Deploy_k8s | Exigir timeout de conectividad positivo
+  ansible.builtin.assert:
+    that: deploy_k8s_connectivity_timeout | int > 0
+    fail_msg: deploy_k8s_connectivity_timeout debe ser positivo.
+    quiet: true
+
+- name: Deploy_k8s | Exigir referencia del clúster
+  ansible.builtin.assert:
+    that: deploy_k8s_cluster.credential_ref is defined
+    fail_msg: Falta deploy_k8s_cluster.credential_ref para el método de autenticación del clúster.
+    quiet: true
+
+- name: Deploy_k8s | Validar nombres de referencias
+  ansible.builtin.assert:
+    that: item.ref is string and item.ref is match('^[a-z][a-z0-9_]*$')
+    fail_msg: "Referencia de credencial {{ item.ref }} inválida."
+    quiet: true
+  loop: &references >-
+    {{ [{'ref': deploy_k8s_cluster.credential_ref, 'destination': 'cluster'}] +
+       ([{'ref': deploy_k8s_artifact_credential_ref, 'destination': 'artifact'}]
+        if deploy_k8s_artifact_credential_ref is defined else []) }}
+  loop_control:
+    label: "{{ item.ref }}"
+
+- name: Deploy_k8s | Comprobar existencia de referencias
+  ansible.builtin.set_fact:
+    __deploy_k8s_exists: "{{ __deploy_k8s_exists | default({}) | combine({item.ref: item.ref in deploy_k8s_credentials}) }}"
+  loop: *references
+  loop_control:
+    label: "{{ item.ref }}"
   no_log: true
+
+- name: Deploy_k8s | Exigir referencias existentes
+  ansible.builtin.assert:
+    that: __deploy_k8s_exists[item.ref] | bool
+    fail_msg: "La referencia de credencial {{ item.ref }} no existe."
+    quiet: true
+  loop: *references
+  loop_control:
+    label: "{{ item.ref }}"
+
+- name: Deploy_k8s | Comprobar estructura de credenciales referenciadas
+  ansible.builtin.set_fact:
+    __deploy_k8s_structures: >-
+      {{ __deploy_k8s_structures | default({}) | combine({item.ref: deploy_k8s_credentials[item.ref] is mapping}) }}
+  loop: *references
+  loop_control:
+    label: "{{ item.ref }}"
+  no_log: true
+
+- name: Deploy_k8s | Exigir estructura de credenciales
+  ansible.builtin.assert:
+    that: __deploy_k8s_structures[item.ref] | bool
+    fail_msg: "Credencial {{ item.ref }}: se requiere un diccionario."
+    quiet: true
+  loop: *references
+  loop_control:
+    label: "{{ item.ref }}"
+
+- name: Deploy_k8s | Comprobar tipos de credenciales referenciadas
+  ansible.builtin.set_fact:
+    __deploy_k8s_types: >-
+      {{ __deploy_k8s_types | default({}) | combine({item.ref:
+         deploy_k8s_credentials[item.ref].type if deploy_k8s_credentials[item.ref].type | default('') in
+         ['bearer', 'basic', 'mtls'] else 'invalid'}) }}
+  loop: *references
+  loop_control:
+    label: "{{ item.ref }}"
+  no_log: true
+
+- name: Deploy_k8s | Exigir tipo de credencial admitido
+  ansible.builtin.assert:
+    that: __deploy_k8s_types[item.ref] != 'invalid'
+    fail_msg: "Credencial {{ item.ref }}: type debe ser bearer, basic o mtls."
+    quiet: true
+  loop: *references
+  loop_control:
+    label: "{{ item.ref }}"
+
+- name: Deploy_k8s | Exigir compatibilidad de credenciales
+  ansible.builtin.assert:
+    that: >-
+      (__deploy_k8s_types[item.ref] == {'token': 'bearer', 'oauth': 'basic', 'client_cert': 'mtls'}[deploy_k8s_cluster.auth])
+      if item.destination == 'cluster' else (__deploy_k8s_types[item.ref] in ['basic', 'bearer'])
+    fail_msg: >-
+      Credencial {{ item.ref }} incompatible con {{ item.destination }}; tipo esperado:
+      {{ {'token': 'bearer', 'oauth': 'basic', 'client_cert': 'mtls'}[deploy_k8s_cluster.auth]
+         if item.destination == 'cluster' else 'basic o bearer' }}.
+    quiet: true
+  loop: *references
+  loop_control:
+    label: "{{ item.ref }}"
+
+- name: Deploy_k8s | Comprobar campos de credenciales referenciadas
+  ansible.builtin.set_fact:
+    __deploy_k8s_missing_fields: >-
+      {{ __deploy_k8s_missing_fields | default({}) | combine({item.ref:
+        (['token'] if __deploy_k8s_types[item.ref] == 'bearer' and
+          (deploy_k8s_credentials[item.ref].token is not defined or deploy_k8s_credentials[item.ref].token is not string or
+           deploy_k8s_credentials[item.ref].token | trim | length == 0) else []) +
+        (['username'] if __deploy_k8s_types[item.ref] == 'basic' and
+          (deploy_k8s_credentials[item.ref].username is not defined or deploy_k8s_credentials[item.ref].username is not string or
+           deploy_k8s_credentials[item.ref].username | trim | length == 0) else []) +
+        (['password'] if __deploy_k8s_types[item.ref] == 'basic' and
+          (deploy_k8s_credentials[item.ref].password is not defined or deploy_k8s_credentials[item.ref].password is not string or
+           deploy_k8s_credentials[item.ref].password | trim | length == 0) else []) +
+        (['client_cert'] if __deploy_k8s_types[item.ref] == 'mtls' and
+          (deploy_k8s_credentials[item.ref].client_cert is not defined or deploy_k8s_credentials[item.ref].client_cert is not string or
+           deploy_k8s_credentials[item.ref].client_cert | trim | length == 0) else []) +
+        (['client_key'] if __deploy_k8s_types[item.ref] == 'mtls' and
+          (deploy_k8s_credentials[item.ref].client_key is not defined or deploy_k8s_credentials[item.ref].client_key is not string or
+           deploy_k8s_credentials[item.ref].client_key | trim | length == 0) else [])}) }}
+  loop: *references
+  loop_control:
+    label: "{{ item.ref }}"
+  no_log: true
+
+- name: Deploy_k8s | Informar campos ausentes o vacíos
+  ansible.builtin.assert:
+    that: __deploy_k8s_missing_fields[item.ref] | length == 0
+    fail_msg: "Credencial {{ item.ref }}: campos ausentes, inválidos o vacíos: {{ __deploy_k8s_missing_fields[item.ref] | join(', ') }}."
+    quiet: true
+  loop: *references
+  loop_control:
+    label: "{{ item.ref }}"

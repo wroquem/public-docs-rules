@@ -350,4 +350,4 @@ falla, el destino no se toca.
 ## Descarga autenticada
 
 Use `download_auth` con `file_ops_url`, `file_ops_dest`, `file_ops_checksum` SHA-256,
-`file_ops_url_username` y `file_ops_url_password`. Obtenga las credenciales de un gestor de secretos.
+`file_ops_url_username` y `file_ops_url_password` para autenticación básica HTTP, o `file_ops_url_token` para enviar `Authorization: Bearer <token>`. Los esquemas son excluyentes; todos los valores deben estar resueltos antes de invocar el rol. La cabecera de autorización no se reenvía en redirecciones.
