@@ -236,6 +236,74 @@ def test_role_in_another_playbook_uses_configured_strategy(tmp_path: Path) -> No
 
 
 @pytest.mark.skipif(not ANSIBLE, reason="ansible-playbook no disponible")
+def test_role_checks_origin_before_connectivity_with_linear(tmp_path: Path) -> None:
+    inventory = tmp_path / "hosts.yml"
+    inventory.write_text(
+        json.dumps(
+            {
+                "all": {
+                    "children": {
+                        "k8s_deploy_targets": {
+                            "hosts": {
+                                "target": {
+                                    "ansible_connection": "local",
+                                    "k8s_inventory_environment": "dev",
+                                    "deploy_k8s_namespace": "demo",
+                                    "deploy_k8s_cluster": {
+                                        "name": "dev",
+                                        "flavor": "openshift",
+                                        "api_url": "https://api.example.com:6443",
+                                        "auth": "token",
+                                        "credential_ref": "cluster",
+                                    },
+                                    "deploy_k8s_credentials": {
+                                        "cluster": {
+                                            "type": "bearer",
+                                            "token": "example",
+                                        }
+                                    },
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        )
+    )
+    playbook = tmp_path / "deploy.yml"
+    playbook.write_text(
+        "---\n- hosts: k8s_deploy_targets\n  gather_facts: false\n"
+        "  strategy: linear\n  roles:\n    - deploy_k8s\n"
+    )
+    result = subprocess.run(
+        [
+            str(ANSIBLE),
+            "-i",
+            str(inventory),
+            str(playbook),
+            "-e",
+            "@vars/deploy-k8s/example-aap.yml",
+            "-e",
+            "deploy_k8s_namespace=demo",
+        ],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
+            "ANSIBLE_NOCOLOR": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert "no se permiten en extra-vars" in output
+    assert "Comprobar conectividad" not in output
+    assert "Preparar opciones de conexión" not in output
+
+
+@pytest.mark.skipif(not ANSIBLE, reason="ansible-playbook no disponible")
 def test_python_interpreter_extra_var_is_allowed(tmp_path: Path) -> None:
     playbook = tmp_path / "check.yml"
     playbook.write_text(
