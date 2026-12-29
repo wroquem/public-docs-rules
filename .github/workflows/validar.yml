@@ -26,6 +26,17 @@ jobs:
           python ansible-platform/examples/deploy-k8s-render/construir_paquetes.py --verificar
           ANSIBLE_DEPRECATION_WARNINGS=true pytest -q ansible-platform/tests/test_aap_template.py ansible-platform/tests/test_ansible_runtime.py
           ANSIBLE_DEPRECATION_WARNINGS=true pytest -q ansible-platform/tests/test_lock_record_preflight.py -k "dev_inventory_passes_preflight or inventory_environment_is_checked_before_connectivity"
+      - name: Validar Golden Path v2
+        run: |
+          python ansible-platform-v2/tools/check_connection_vars.py
+          python ansible-platform-v2/tools/check_playbook_layers.py
+          python ansible-platform-v2/tools/validate_v2_contracts.py
+          pytest -q ansible-platform-v2/tests
+          ruff check ansible-platform-v2
+          ruff format --check ansible-platform-v2
+          mypy --config-file ansible-platform-v2/mypy.ini ansible-platform-v2/tools ansible-platform-v2/tests
+          yamllint -c ansible-platform-v2/.yamllint ansible-platform-v2
+          (cd ansible-platform-v2 && ansible-lint --offline --nocolor playbooks/golden-path.yml roles/)
       - run: npx --yes html-validate@11 "**/*.html"
       - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
