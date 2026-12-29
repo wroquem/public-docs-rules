@@ -1,6 +1,5 @@
 ---
 # Playbook
-target: localhost
 strategy_secrets_lifecycle_mode: audit
 strategy_secrets_lifecycle_warn_before_days: 30
 strategy_secrets_lifecycle_fail_on_expired: true

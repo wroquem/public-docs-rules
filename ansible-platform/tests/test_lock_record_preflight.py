@@ -793,7 +793,6 @@ def test_record_configmap_write_failure_is_reported(
 
 def deploy_vars(api: FakeKubeApi, work: Path, **changes: Any) -> dict[str, Any]:
     values: dict[str, Any] = {
-        "target": "localhost",
         "deploy_k8s_app_name": "app-demo",
         "deploy_k8s_namespace": "demo",
         "deploy_k8s_environment": "dev",

@@ -1,6 +1,5 @@
 ---
 # Playbook
-target: localhost
 # Despliegue
 deploy_k8s_app_name: app-demo
 deploy_k8s_namespace: demo
