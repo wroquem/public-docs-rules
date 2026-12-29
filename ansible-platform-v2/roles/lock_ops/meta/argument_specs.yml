@@ -12,6 +12,7 @@ argument_specs:
       lock_ops_backend:
         type: dict
         required: true
+        description: Backend file_lease o k8s_lease; namespace y ttl para Kubernetes, kubeconfig opcional.
   release:
     short_description: release
     options:
@@ -24,3 +25,8 @@ argument_specs:
       lock_ops_backend:
         type: dict
         required: true
+        description: Backend file_lease o k8s_lease; namespace y ttl para Kubernetes, kubeconfig opcional.
+      lock_ops_status:
+        type: str
+        required: true
+        choices: [succeeded, failed]

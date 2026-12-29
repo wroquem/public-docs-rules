@@ -1,8 +1,8 @@
 ---
-# Decisión abierta: backend distribuido de locks
-- name: Lock | Release lease local
+- name: Lock | Liberar lease
   ansible.builtin.command:
-    argv: [python3, "{{ role_path }}/files/lease.py", release]
-    stdin: "{{ {'key': lock_ops_key, 'owner': lock_ops_owner, 'backend': lock_ops_backend} | to_json }}"
+    argv: [python3, "{{ role_path }}/files/{{ 'k8s_lease.py' if lock_ops_backend.type == 'k8s_lease' else 'lease.py' }}", release]
+    stdin: "{{ {'key': lock_ops_key, 'owner': lock_ops_owner, 'backend': lock_ops_backend, 'status': lock_ops_status} | to_json }}"
+  delegate_to: localhost
   register: __gp_lock_result
   changed_when: __gp_lock_result.stdout == 'changed'
