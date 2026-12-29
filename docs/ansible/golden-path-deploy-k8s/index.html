@@ -366,8 +366,6 @@ library = ./plugins/modules
 callbacks_enabled = ansible.posix.profile_tasks
 gathering = explicit
 forks = 10
-strategy_plugins = ./plugins/strategy
-strategy = guarded_linear
 timeout = 20
 host_key_checking = True
 interpreter_python = auto_silent
@@ -1130,7 +1128,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 </tbody>
 </table></div>
 <h3>El playbook que recibe esas variables</h3>
-<p>El inventario selecciona el ambiente y el playbook fija el grupo. La conexión llega desde group_vars; la aplicación puede llegar desde extra_vars. Ansible da precedencia a extra_vars, por lo que el preflight rechaza allí las claves de conexión y variables internas.</p>
+<p>El inventario selecciona el ambiente y el playbook fija el grupo. La conexión llega desde group_vars; la aplicación puede llegar desde extra_vars. Ansible da precedencia a extra_vars; el control del lanzamiento debe impedir que se proporcionen variables de conexión o internas.</p>
 <h3>deploy-k8s.yml</h3>
 <p>El primer play usa <code>hosts: localhost</code> para comprobar que el grupo existe y contiene exactamente un host. Sin esta guarda, un grupo vacío haría que Ansible omitiera el play de despliegue y terminara con éxito.</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
@@ -1138,13 +1136,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
   hosts: localhost
   connection: local
   gather_facts: false
-  strategy: guarded_linear
   tasks:
-    - name: Verificar el origen de la conexión
-      ansible.builtin.assert:
-        that: lookup(&#x27;connection_origin&#x27;, &#x27;check&#x27;) | bool
-        quiet: true
-      tags: always
     - name: Exigir exactamente un host en k8s_deploy_targets
       ansible.builtin.assert:
         that: groups.get(&#x27;k8s_deploy_targets&#x27;, []) | length == 1
@@ -1156,7 +1148,6 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 - name: Verificar los hosts seleccionados
   hosts: all
   gather_facts: false
-  strategy: guarded_linear
   tasks:
     - name: Exigir que el límite incluya el host de despliegue
       ansible.builtin.assert:
@@ -1170,13 +1161,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 - name: Desplegar manifiestos Kubernetes
   hosts: k8s_deploy_targets
   gather_facts: false
-  strategy: guarded_linear
   pre_tasks:
-    - name: Verificar el origen de la conexión
-      ansible.builtin.assert:
-        that: lookup(&#x27;connection_origin&#x27;, &#x27;check&#x27;) | bool
-        quiet: true
-      tags: always
     - name: Exigir exactamente un host en el inventario
       ansible.builtin.assert:
         that: groups.get(&#x27;k8s_deploy_targets&#x27;, []) | length == 1
@@ -1197,8 +1182,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
           {{ deploy_k8s_environment | default(&#x27;no definido&#x27;) }}.
         quiet: true
   roles:
-    - deploy_k8s
-</code></pre>
+    - deploy_k8s</code></pre>
 <h4 id="ejecutar-playbook">Ejecutar el playbook</h4>
 <p>Configura la conexión en el inventario y las variables de aplicación en <code>vars/deploy-k8s/dev.yml</code>. <code>ansible-navigator</code> toma la imagen y el entorno de <code>ansible-navigator.yml</code>; consulta <a href="#ee-comandos">Comandos de ejecución</a>.</p>
 <pre class="code" tabindex="0"><code class="language-bash">cd ansible-platform
@@ -1236,7 +1220,7 @@ deploy_k8s_lock:
 deploy_k8s_record:
   backend: configmap
 </code></pre>
-<p>En AAP, el mismo conjunto completo va en las extra_vars del Job Template; se puede lanzar con <code>awx job_templates launch &lt;id&gt; --extra_vars @vars/deploy-k8s/dev.yml</code>. Cambia los valores editando <code>dev.yml</code> o pasando extra_vars desde afuera (<code>--extra-vars clave=valor</code>), con los mismos nombres.</p>
+<p>En AAP/AWX configura las variables de aplicación en la plantilla y limita la survey a sus campos. Desactiva Prompt on launch para extra variables; no aceptes variables de conexión ni internas en la survey.</p>
 <p>El archivo <code>vars/deploy-k8s/dev.yml</code>, pasado con <code>--extra-vars</code>, aporta los atributos de aplicación, artefacto, lock, directorios, registro y renderizado. El inventario define <code>ansible_connection: local</code> para <code>k8s-dev</code>. El contenedor del Execution Environment ejecuta el playbook. En Ansible Core el entorno configura el lookup para resolver las credenciales en el borde.</p>
 <p>Configura el lookup <code>secret</code> para resolver el token mediante el gestor de secretos en Ansible Core, y proporciona al entorno las credenciales del proveedor. El ciclo de vida se gestiona mediante una estrategia separada.</p>
 <p>Para autenticar la descarga, define la referencia de artefactos en las variables de aplicación y agrega su credencial al diccionario del inventario:</p>
@@ -1307,7 +1291,7 @@ resources:
 </code></pre>
 <p>En AAP, configura el Job Template con el playbook, inventario, credenciales y variables. El plano de inyección resuelve la autenticación y la entrega al rol; el adaptador recibe la URL y la credencial ya resuelta y devuelve una conexión para consultar, aplicar y verificar los objetos. El resultado de la estrategia se publica en <code>deploy_k8s_result</code>.</p>
 <h3>Inventario por ambiente</h3><p>Los módulos <code>kubernetes.core</code> corren en el Execution Environment y llaman a la API por HTTPS sin SSH. El host lógico usa conexión local. El localhost implícito no pertenece al grupo <code>k8s_deploy_targets</code>, así que no recibe sus group_vars. Un parámetro libre <code>hosts:</code> con una variable pasada por <code>-e</code> puede seleccionar por error otro host o el grupo <code>all</code>.</p>
-<p>La estrategia guarded_linear comprueba el origen antes de seleccionar tareas, incluso con --skip-tags always, --step o --start-at-task. Los playbooks que usan deploy_k8s deben conservar esta estrategia y la configuración del repositorio. El inventario del ambiente es la fuente de verdad de deploy_k8s_namespace, deploy_k8s_cluster y deploy_k8s_credentials. El preflight rechaza esas claves en extra-vars y archivos de estrategia, incluso con valores idénticos. Ansible da mayor precedencia a extra-vars que a group_vars; la comprobación evita que una estrategia redirija la conexión. La verificación TLS siempre está activa; ca_path selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa deploy_k8s_namespace.</p>
+<p>El inventario del ambiente es la fuente de verdad de <code>deploy_k8s_namespace</code>, <code>deploy_k8s_cluster</code> y <code>deploy_k8s_credentials</code>. CI comprueba los archivos de variables y ejemplos del repositorio. El preflight valida presencia y formato, pero no detecta overrides: <code>hostvars</code> también refleja extra-vars. Ansible da mayor precedencia a extra-vars que a group_vars, por lo que el playbook no impide por sí mismo sustituir la conexión. En AAP/AWX desactiva Prompt on launch para extra variables y limita la survey a variables de aplicación; restringe la edición de la plantilla y del inventario a administradores autorizados. En ansible-navigator usa únicamente el archivo de aplicación revisado del comando documentado, sin añadir <code>-e</code> de conexión ni variables internas. La verificación TLS siempre está activa; <code>ca_path</code> selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa <code>deploy_k8s_namespace</code>.</p>
 <p>Contenido de <code>inventories/dev/hosts.yml</code>:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
 # Inventario del ambiente dev: un host lógico por clúster, con conexión local desde el Execution Environment.
@@ -2738,7 +2722,7 @@ inventories/dev/group_vars/k8s_deploy_targets.yml
 vars/deploy-k8s/dev.yml
 playbooks/deploy-k8s.yml
 </code></pre>
-<p>El inventario del ambiente es la fuente de verdad de deploy_k8s_namespace, deploy_k8s_cluster y deploy_k8s_credentials. El preflight rechaza esas claves en extra-vars y archivos de estrategia, incluso con valores idénticos. Ansible da mayor precedencia a extra-vars que a group_vars; la comprobación evita que una estrategia redirija la conexión. La verificación TLS siempre está activa; ca_path selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa deploy_k8s_namespace.</p>
+<p>El inventario del ambiente es la fuente de verdad de <code>deploy_k8s_namespace</code>, <code>deploy_k8s_cluster</code> y <code>deploy_k8s_credentials</code>. CI comprueba los archivos de variables y ejemplos del repositorio. El preflight valida presencia y formato, pero no detecta overrides: <code>hostvars</code> también refleja extra-vars. Ansible da mayor precedencia a extra-vars que a group_vars, por lo que el playbook no impide por sí mismo sustituir la conexión. En AAP/AWX desactiva Prompt on launch para extra variables y limita la survey a variables de aplicación; restringe la edición de la plantilla y del inventario a administradores autorizados. En ansible-navigator usa únicamente el archivo de aplicación revisado del comando documentado, sin añadir <code>-e</code> de conexión ni variables internas. La verificación TLS siempre está activa; <code>ca_path</code> selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa <code>deploy_k8s_namespace</code>.</p>
 <p>Contenido de <code>inventories/dev/hosts.yml</code>:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
 # Inventario del ambiente dev: un host lógico por clúster, con conexión local desde el Execution Environment.
