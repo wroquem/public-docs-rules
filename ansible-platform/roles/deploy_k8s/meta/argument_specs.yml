@@ -122,15 +122,21 @@ argument_specs:
         options:
           dir:
             type: path
-            description: 'Directorio del lock. Patrón: ^/.'
+            description: >-
+              Directorio del lock. Patrón: ^/. Para excluir entre contenedores EE debe ser un volumen compartido y
+              persistente, montado en la misma ruta en todos los que ejecutan jobs; con EE efímeros /tmp no se comparte.
             required: true
           host:
             type: str
-            description: 'Nodo del lock. Patrón: ^[A-Za-z0-9_.-]+$.'
+            description: >-
+              Nodo del lock. Patrón: ^[A-Za-z0-9_.-]+$. Debe ser el host del play o localhost, con conexión local; no sirve
+              para compartir el lock entre contenedores EE.
             required: true
           stale_seconds:
             type: int
-            description: Tiempo en segundos para considerar huérfano un lock.
+            description: >-
+              Tiempo en segundos para considerar huérfano un lock; un lock más antiguo se reemplaza sin comprobar si la
+              corrida dueña sigue activa. Debe superar la duración máxima esperada de un despliegue.
             required: true
       deploy_k8s_record:
         type: dict
@@ -139,11 +145,15 @@ argument_specs:
         options:
           facts_dir:
             type: path
-            description: Directorio del fact local de despliegue.
+            description: >-
+              Directorio del fact local de despliegue. Con contenedores EE efímeros debe apuntar a un volumen persistente
+              montado en el contenedor; si no, el fact desaparece al terminar el job y start no encuentra la versión anterior.
             required: true
           log_dir:
             type: path
-            description: Directorio del log de despliegues.
+            description: >-
+              Directorio del log de despliegues. Con contenedores EE efímeros debe apuntar a un volumen persistente
+              montado en el contenedor.
             required: true
       deploy_k8s_health:
         type: dict

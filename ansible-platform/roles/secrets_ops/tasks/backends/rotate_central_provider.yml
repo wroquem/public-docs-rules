@@ -1,0 +1,72 @@
+---
+- name: Secrets_ops | Validar opciones de administración y solicitudes
+  ansible.builtin.assert:
+    that:
+      - __admin.api_url is match('^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))')
+      - __admin.username_env is match('^[A-Z_][A-Z0-9_]*$')
+      - __admin.password_env is match('^[A-Z_][A-Z0-9_]*$')
+      - __admin.auth_type is match('^[A-Za-z][A-Za-z0-9]*$')
+      - __admin.concurrent_session is boolean
+      - __admin.validate_certs is boolean
+      - __admin.timeout is integer and __admin.timeout >= 1 and __admin.timeout <= 300
+      - lookup('ansible.builtin.env', __admin.username_env) | length > 0
+      - lookup('ansible.builtin.env', __admin.password_env) | length > 0
+      - item.value | secret_path_valid
+    fail_msg: Opciones o solicitud del proveedor central inválidas.
+    quiet: true
+  vars:
+    __admin: "{{ secrets_ops_backend_options.central_provider }}"
+  loop: "{{ __secrets_ops_requests | dict2items }}"
+  no_log: true
+
+- name: Secrets_ops | Actualizar cuentas de administración
+  when: not ansible_check_mode
+  no_log: true
+  vars:
+    __admin: "{{ secrets_ops_backend_options.central_provider }}"
+  block:
+    - name: Secrets_ops | Iniciar sesión de administración
+      ansible.builtin.uri:
+        url: >-
+          {{ __admin.api_url | regex_replace('/+$', '') }}/PasswordVault/API/Auth/{{
+           {'ldap': 'LDAP'}.get(__admin.auth_type, __admin.auth_type) }}/Logon
+        method: POST
+        body_format: json
+        body:
+          username: "{{ lookup('ansible.builtin.env', __admin.username_env) }}"
+          password: "{{ lookup('ansible.builtin.env', __admin.password_env) }}"
+          concurrentSession: "{{ __admin.concurrent_session }}"
+        validate_certs: "{{ __admin.validate_certs }}"
+        timeout: "{{ __admin.timeout }}"
+        return_content: true
+      register: secrets_ops_admin_login
+    - name: Secrets_ops | Actualizar cada cuenta existente
+      ansible.builtin.include_tasks: rotate_central_provider_account.yml
+      loop: "{{ __secrets_ops_requests | dict2items }}"
+      loop_control:
+        loop_var: __admin_request
+    - name: Secrets_ops | Registrar escritura
+      ansible.builtin.set_fact:
+        __secrets_ops_write_status: rotado
+  always:
+    - name: Secrets_ops | Cerrar sesión y limpiar datos
+      block:
+        - name: Secrets_ops | Cerrar sesión de administración
+          ansible.builtin.uri:
+            url: "{{ __admin.api_url | regex_replace('/+$', '') }}/PasswordVault/API/Auth/Logoff"
+            method: POST
+            headers:
+              Authorization: "{{ secrets_ops_admin_login.json }}"
+            validate_certs: "{{ __admin.validate_certs }}"
+            timeout: "{{ __admin.timeout }}"
+            status_code: [200, 204]
+          when: secrets_ops_admin_login is defined and secrets_ops_admin_login.json is defined
+      always:
+        - name: Secrets_ops | Borrar datos de sesión de administración
+          ansible.builtin.set_fact:
+            secrets_ops_admin_login: {}
+            secrets_ops_admin_search: {}
+            __secrets_ops_values: {}
+            __central_results: {}
+            __kv_results: {}
+          no_log: true

@@ -28,7 +28,7 @@ deploy_k8s_connectivity_timeout: 30
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 # Lock
 deploy_k8s_lock:
   dir: /tmp

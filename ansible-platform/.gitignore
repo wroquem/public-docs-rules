@@ -2,3 +2,6 @@
 vars/*/dev-secrets.yml
 # Artefactos de tools/build-collection.sh.
 dist/
+
+# Registro de ansible-navigator (ansible-navigator.yml).
+logs/

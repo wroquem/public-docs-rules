@@ -4,6 +4,8 @@ Registro de despliegues: `deploy_record_facts_dir/deploy_<app>.fact` y `deploy_r
 
 `/etc/ansible/facts.d` es la ubicación estándar de custom facts locales de Ansible: acepta JSON y lo lee durante `gather_facts` como `ansible_local`. El contenido es propio del rol: `run_id`, `app`, `stack`, `version`, `artifact_checksum`, `estrategia`, `entorno`, `usuario`, `control_node`, `inicio`, `fin`, `resultado`, `version_anterior`, `estado_nodo` y, si se informa, `secretos_origen`. El fact guarda la versión y checksum activos. El log es propio del rol y guarda una línea JSON por registro escrito con la versión y checksum intentados; su nombre y ruta dependen de `deploy_record_app` y `deploy_record_log_dir`. No se escribe una línea en una ejecución idéntica sin cambios.
 
+El fact y el log viven en el sistema de archivos donde corren las tareas. Con contenedores de Execution Environment efímeros y conexión local desaparecen al terminar el job, y `start` no encuentra la versión anterior, salvo que `deploy_record_facts_dir` y `deploy_record_log_dir` apunten a un volumen persistente montado en el contenedor.
+
 **Manejo de errores:** rol transversal e idempotente, sin `block`/`rescue`. Su entry point `finish` va en el `always` de las estrategias, así el registro se cierra con `ok`, `rollback`, `fallido` o `rollback_fallido` pase lo que pase. Ver [Modelo de manejo de errores](../README.md#modelo-de-manejo-de-errores).
 
 ## Propiedades
@@ -109,7 +111,7 @@ Escribe fact y registro solo si hubo cambio de versión o el resultado no fue ok
     deploy_record_artifact_checksum: '{{ pagos_artifact_checksum }}'
     deploy_record_result: ok
     deploy_record_secret_sources:
-      db_password: cyberark
+      db_password: central_provider
     deploy_record_facts_dir: /etc/ansible/facts.d
     deploy_record_log_dir: /var/log/despliegues
     deploy_record_log_max_bytes: 10485760

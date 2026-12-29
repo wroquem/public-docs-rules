@@ -1,6 +1,6 @@
 # archive_ops
 
-Comprime y extrae archivos (tar.gz, zip y otros formatos).
+Extrae archivos (tar.gz, zip y otros formatos). La compresión no forma parte del golden path y requeriría una colección que la imagen del Execution Environment no incluye.
 
 **Manejo de errores:** rol primitivo, atómico e idempotente. Falla rápido y no lleva `block`/`rescue`: el error sube a la estrategia que lo incluyó, que es la única que hace rollback. Ver [Modelo de manejo de errores](../README.md#modelo-de-manejo-de-errores).
 
@@ -15,7 +15,6 @@ Comprime y extrae archivos (tar.gz, zip y otros formatos).
 
 ## Entry points
 
-- `compress` (`tasks_from: compress`): Comprime rutas del nodo en un archivo; no lo recrea si el contenido no cambió.
 - `extract` (`tasks_from: extract`): Extrae un archivo tar.gz o zip en un directorio; con creates no repite la extracción.
 
 Las opciones de cada entry point, su tipo, si son obligatorias y su descripción están en `meta/argument_specs.yml`.
@@ -37,29 +36,6 @@ Las opciones de cada entry point, su tipo, si son obligatorias y su descripción
 ## Ejemplos por operación
 
 Valores reales de ejemplo con una aplicación ficticia (`pagos-api`, usuario `pagos`, carpeta `/opt/apps/pagos-api`). En una estrategia esos valores llegan desde el YAML de valores (`strategy_*`), nunca escritos en el rol. El detalle de cada opción está en `meta/argument_specs.yml` y en el comentario de cabecera de `tasks/<operación>.yml`.
-
-### `compress`
-
-Comprime rutas del nodo en un archivo; no lo recrea si el contenido no cambió.
-
-**Cuándo usarla:** Para guardar una copia comprimida de una carpeta antes de cambiarla (por ejemplo la configuración actual) o para empaquetar logs.
-
-**Salida:** archive_ops_result (resultado del módulo: changed, failed y los datos que devuelve).
-
-```yaml
-- name: Pagos | Respaldar la configuración antes de desplegar
-  ansible.builtin.include_role:
-    name: archive_ops
-    tasks_from: compress
-  vars:
-    archive_ops_src:
-      - /opt/apps/pagos-api/config
-    archive_ops_dest: /var/backups/pagos-api/config-1.4.1.tar.gz
-    archive_ops_format: gz
-    archive_ops_owner: pagos
-    archive_ops_group: pagos
-    archive_ops_mode: '0640'
-```
 
 ### `extract`
 

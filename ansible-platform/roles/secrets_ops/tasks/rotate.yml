@@ -11,7 +11,7 @@
   loop: "{{ secrets_ops_names }}"
   no_log: true
 - name: Secrets_ops | Rotar cuentas
-  ansible.builtin.include_tasks: backends/rotate_cyberark.yml
+  ansible.builtin.include_tasks: backends/rotate_central_provider.yml
 - name: Secrets_ops | Publicar resultado de rotación
   ansible.builtin.set_fact:
     "{{ secrets_ops_result_fact | default('secrets_ops_rotate_result') }}": >-

@@ -1,0 +1,81 @@
+---
+# Proveedor central de credenciales: GET de Accounts con identidad de aplicación, consulta nativa y
+# opciones mTLS. La consulta nativa se arma aquí a partir de la ruta genérica (filtro central_query).
+- name: Secrets_ops | Seleccionar las opciones del proveedor central
+  ansible.builtin.set_fact:
+    __central: "{{ secrets_ops_backend_options.central_provider }}"
+  no_log: true
+
+- name: Secrets_ops | Validar opciones del proveedor central
+  ansible.builtin.assert:
+    that:
+      - __central is mapping
+      - __central.url is match('^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))')
+      - __central.app_id is match('^[A-Za-z0-9_.-]+$')
+      - __central.validate_certs is boolean
+      - __central.timeout is integer and __central.timeout >= 1 and __central.timeout <= 300
+      - (__central.client_cert is defined) == (__central.client_key is defined)
+      - __central.client_cert is not defined or __central.client_cert is match('^/')
+      - __central.client_key is not defined or __central.client_key is match('^/')
+      - __central.reason is not defined or (__central.reason is string and ';' not in __central.reason)
+    fail_msg: Opciones de del proveedor central inválidas.
+    quiet: true
+  no_log: true
+
+- name: Secrets_ops | Verificar archivos mTLS
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ [__central.client_cert, __central.client_key] }}"
+  register: __central_files
+  when: __central.client_cert is defined
+  no_log: true
+
+- name: Secrets_ops | Exigir archivos mTLS existentes
+  ansible.builtin.assert:
+    that: item.stat.exists and item.stat.isreg
+    quiet: true
+  loop: "{{ __central_files.results if __central_files is defined and 'results' in __central_files else [] }}"
+  when: item is not skipped
+  no_log: true
+
+- name: Secrets_ops | Validar rutas genéricas
+  ansible.builtin.assert:
+    that: item.value | secret_path_valid
+    fail_msg: "Ruta de secreto inválida: use <ámbito>/<objeto> o <ámbito>/<entorno>/<nombre> en minúsculas, sin sintaxis nativa."
+    quiet: true
+  loop: "{{ __secrets_ops_requests | dict2items }}"
+  no_log: true
+
+- name: Secrets_ops | Consultar cuentas del proveedor central
+  ansible.builtin.uri:
+    url: >-
+      {{ __central.url | regex_replace('/+$', '') }}/AIMWebService/api/Accounts?{{
+      'AppID=' }}{{ __central.app_id | urlencode }}&Query={{ item.value | central_query | urlencode }}{{
+       '&Reason=' ~ (__central.reason | urlencode) if __central.reason is defined else '' }}
+    method: GET
+    client_cert: "{{ __central.client_cert | default(omit) }}"
+    client_key: "{{ __central.client_key | default(omit) }}"
+    validate_certs: "{{ __central.validate_certs }}"
+    timeout: "{{ __central.timeout }}"
+    status_code: [200, 404]
+    return_content: true
+  loop: "{{ __secrets_ops_requests | dict2items }}"
+  register: __central_results
+  check_mode: false
+  no_log: true
+
+- name: Secrets_ops | Extraer cuentas del proveedor central
+  ansible.builtin.set_fact:
+    __secrets_ops_found: >-
+      {{ __secrets_ops_found | combine({item.item.key: (item.json | central_extract(
+         secrets_ops_map[item.item.key].fields if 'fields' in secrets_ops_map[item.item.key] else []))}) }}
+  loop: "{{ __central_results.results }}"
+  when: item.status == 200 and item.json.Content is defined and item.json.Content | string | length > 0
+  no_log: true
+
+- name: Secrets_ops | Clasificar resolución del gestor
+  ansible.builtin.set_fact:
+    __secrets_ops_status: >-
+      {{ 'resuelto' if __secrets_ops_found | length == __secrets_ops_requests | length
+         else ('parcial' if __secrets_ops_found | length > 0 else 'no encontrado') }}
+  no_log: true

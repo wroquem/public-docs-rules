@@ -2,7 +2,7 @@
 - name: Secrets_ops | Validar rotación
   ansible.builtin.assert:
     that:
-      - secrets_ops_backend == 'cyberark'
+      - secrets_ops_backend == 'central_provider'
       - secrets_ops_backend in secrets_ops_backend_options
       - secrets_ops_names | length > 0
       - secrets_ops_names | unique | length == secrets_ops_names | length
@@ -13,6 +13,6 @@
     that:
       - item is match('^[a-z][a-z0-9_]*$')
       - item in secrets_ops_map
-      - secrets_ops_map[item].path | ccp_query_valid
+      - secrets_ops_map[item].path | secret_path_valid
     quiet: true
   loop: "{{ secrets_ops_names }}"

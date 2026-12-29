@@ -27,9 +27,13 @@ argument_specs:
           backend:
             type: str
             required: true
+            choices: [central_provider, kv_v2, env]
           path:
             type: str
             required: true
+            description: >-
+              Ruta genérica del secreto (<ámbito>/<objeto> o <ámbito>/<entorno>/<nombre>); en el backend env, el
+              nombre de la variable de entorno.
           fields:
             type: list
             elements: str

@@ -1,0 +1,46 @@
+---
+- name: Secrets_ops | Preparar búsqueda exacta
+  ansible.builtin.set_fact:
+    __admin_parts: "{{ __admin_request.value | central_parts }}"
+  no_log: true
+- name: Secrets_ops | Buscar cuenta en la API de administración
+  ansible.builtin.uri:
+    url: >-
+      {{ __admin.api_url | regex_replace('/+$', '') }}/PasswordVault/api/Accounts?filter={{
+      ('safeName eq ' ~ __admin_parts.container) | urlencode }}&search={{ __admin_parts.object | urlencode }}
+    method: GET
+    headers:
+      Authorization: "{{ secrets_ops_admin_login.json }}"
+    validate_certs: "{{ __admin.validate_certs }}"
+    timeout: "{{ __admin.timeout }}"
+    return_content: true
+  register: secrets_ops_admin_search
+  no_log: true
+- name: Secrets_ops | Seleccionar coincidencias exactas
+  ansible.builtin.set_fact:
+    __admin_matches: >-
+      {{ secrets_ops_admin_search.json.value | selectattr('name', 'equalto', __admin_parts.object)
+      | selectattr('safeName', 'equalto', __admin_parts.container)
+      | list }}
+  no_log: true
+- name: Secrets_ops | Exigir una cuenta única
+  ansible.builtin.assert:
+    that:
+      - __admin_matches | length == 1
+      - __admin_matches[0].id is match('^[A-Za-z0-9_-]+$')
+    fail_msg: La búsqueda en la API de administración no identificó una única cuenta válida.
+    quiet: true
+  no_log: true
+- name: Secrets_ops | Actualizar contraseña de cuenta
+  ansible.builtin.uri:
+    url: "{{ __admin.api_url | regex_replace('/+$', '') }}/PasswordVault/API/Accounts/{{ __admin_matches[0].id }}/Password/Update"
+    method: POST
+    headers:
+      Authorization: "{{ secrets_ops_admin_login.json }}"
+    body_format: json
+    body:
+      NewCredentials: "{{ __secrets_ops_values_to_write[__admin_request.key] }}"
+    validate_certs: "{{ __admin.validate_certs }}"
+    timeout: "{{ __admin.timeout }}"
+    status_code: [200, 204]
+  no_log: true

@@ -89,6 +89,6 @@
       ansible.builtin.set_fact:
         __secrets_ops_values: {}
         __secrets_ops_found: {}
-        __ccp_results: {}
+        __central_results: {}
         __kv_results: {}
       no_log: true

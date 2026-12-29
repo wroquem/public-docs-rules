@@ -35,12 +35,16 @@ argument_specs:
         description: >-
           Directorio de facts locales del nodo donde se guarda deploy_<app>.fact (deploy_<app>.json en Windows; el
           fact_path de Ansible). Patrón: ^(/|[A-Za-z]:) (ruta absoluta de Linux o de Windows).
+          Con contenedores EE efímeros debe apuntar a un volumen persistente montado en el contenedor; si no, el
+          registro desaparece al terminar el job.
       deploy_record_log_dir:
         type: path
         required: true
         description: >-
           Directorio del registro de despliegues (<app>.log, una línea JSON por despliegue). Patrón: ^(/|[A-Za-z]:)
           (ruta absoluta de Linux o de Windows).
+          Con contenedores EE efímeros debe apuntar a un volumen persistente montado en el contenedor; si no, el
+          registro desaparece al terminar el job.
   finish:
     short_description: Escribe fact y registro solo si hubo cambio de versión o el resultado no fue ok.
     author:
@@ -93,12 +97,16 @@ argument_specs:
         description: >-
           Directorio de facts locales del nodo donde se guarda deploy_<app>.fact (deploy_<app>.json en Windows; el
           fact_path de Ansible). Patrón: ^(/|[A-Za-z]:) (ruta absoluta de Linux o de Windows).
+          Con contenedores EE efímeros debe apuntar a un volumen persistente montado en el contenedor; si no, el
+          registro desaparece al terminar el job.
       deploy_record_log_dir:
         type: path
         required: true
         description: >-
           Directorio del registro de despliegues (<app>.log, una línea JSON por despliegue). Patrón: ^(/|[A-Za-z]:)
           (ruta absoluta de Linux o de Windows).
+          Con contenedores EE efímeros debe apuntar a un volumen persistente montado en el contenedor; si no, el
+          registro desaparece al terminar el job.
       deploy_record_ship_url:
         type: str
         required: false

@@ -30,6 +30,13 @@ Las opciones están en `meta/argument_specs.yml`.
   nada) y lo sueltan en el `always` del último host o del host que falló.
 - Es transitorio: tomarlo y soltarlo no cuenta como cambio, así una segunda corrida idéntica
   sigue dando `changed=0`.
+- Solo excluye entre ejecuciones que ven el mismo directorio de locks. Con contenedores de Execution
+  Environment efímeros y conexión local, `/tmp` no se comparte entre jobs: para excluir entre
+  contenedores, el directorio del lock debe ser un volumen compartido y persistente, montado en la
+  misma ruta en todos los contenedores EE que ejecutan jobs.
+- Reemplaza un lock con más de `lock_ops_stale_seconds` de antigüedad sin comprobar si la corrida
+  dueña sigue activa: `lock_ops_stale_seconds` debe superar la duración máxima esperada de un
+  despliegue, o dos corridas podrían ejecutarse a la vez.
 - Si un nodo queda inalcanzable, Ansible no ejecuta su `always` y el lock queda tomado. Se
   reemplaza solo pasados `lock_ops_stale_seconds` (avisando) o se borra a mano.
 
