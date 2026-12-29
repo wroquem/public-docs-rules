@@ -1,3 +1,5 @@
+[Diseño v2 propuesto](../golden-path-v2/index.md)
+
 [Versiones anteriores: v1](../v1/golden-path-deploy-k8s/index.md)
 
 # Golden path de despliegue con Ansible

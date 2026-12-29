@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+
+<html lang="es-PE"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1" name="viewport">
+<title>Golden Path v2: diseño propuesto</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1f2430;--mut:#505966;--line:#c9ced8;--acc:#244f99;--warn:#805800;--warnbg:#fff7e0;--code:#f2f4f7;--alt:#eef3fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header.top{background:var(--card);border-bottom:1px solid var(--line);padding:28px 20px 18px}.wrap{max-width:1120px;margin:0 auto;padding:0 20px}main.wrap{padding-bottom:60px}h1{font-size:28px}h2{font-size:23px;margin-top:46px;border-bottom:2px solid var(--acc)}h3{font-size:18px;margin-top:28px}h4{font-size:16px}a{color:var(--acc)}nav.toc,.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:14px 0}.note{background:var(--warnbg);border-left:4px solid var(--warn);padding:10px 14px}.info{background:var(--alt);border-left:4px solid var(--acc);padding:10px 14px}table{border-collapse:collapse;width:100%;background:var(--card);margin:12px 0}th,td{border:1px solid var(--line);padding:7px;text-align:left;vertical-align:top}th{background:#eef1f6}caption{text-align:left;font-weight:bold;padding:8px}code{background:var(--code);font-family:monospace}pre{background:#1f2430;color:#fff;padding:14px;overflow:auto}pre code{background:none;color:inherit}.wide,figure{overflow:auto}figure svg{display:block;min-width:760px;width:100%;height:auto}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.badge{display:inline-block;padding:3px 7px}footer{color:var(--mut);text-align:center}a:focus-visible,[tabindex]:focus-visible{outline:3px solid #111;outline-offset:2px}
+
+.vbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0}.vtitle{font-weight:600}.zoom-open,.zoom-dialog button{min-width:44px;min-height:44px;padding:8px 14px;border:1px solid #244f99;border-radius:5px;background:#fff;color:#17396f;font:600 16px system-ui;cursor:pointer}button:focus-visible{outline:3px solid #111;outline-offset:2px}.zoom-hint{display:none;color:#505966;font-size:14px}figure svg{cursor:zoom-in}.zoom-dialog{position:fixed;inset:0;width:100vw;height:100vh;width:100dvw;height:100dvh;max-width:100vw;max-height:100vh;max-width:100dvw;max-height:100dvh;min-width:0;min-height:0;margin:0;padding:0;border:0;background:#fff;color:#1f2430}.zoom-dialog[open]{display:flex;flex-direction:column}.zoom-dialog::backdrop{background:#000}.zoom-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px;background:#eef3fb}.zoom-toolbar strong{flex:1 0 100%;min-width:0;overflow-wrap:anywhere}.zoom-stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;touch-action:none;background:#e2e8f0;cursor:grab}.zoom-stage:active{cursor:grabbing}.zoom-stage svg{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none}@media(max-width:600px){figure{margin-left:0;margin-right:0}figure svg{min-width:1000px}.zoom-hint{display:block;width:100%}}
+.tw{overflow-x:auto}
+</style></head><body><header class="top"><div class="wrap"><h1>Catálogo de adaptadores Golden Path v2</h1></div></header><main class="wrap">
+<blockquote class="note">
+<p><strong>Diseño propuesto, pendiente de implementación.</strong> Los fragmentos son ilustrativos, no esquemas definitivos; referencias y destinos requieren autorización.</p>
+</blockquote>
+<p><a href="../index.html">Diseño v2</a> · <a href="../ejemplos/index.html">Ejemplos completos</a></p>
+<h2 id="kubernetes-helm">Kubernetes Helm</h2>
+<pre><code class="language-yaml">replicaCount: 3
+image: {repository: registry.example.com/apps/orders, digest: &quot;sha256:3333333333333333333333333333333333333333333333333333333333333333&quot;}
+</code></pre>
+<p>El chart valida estos valores con su esquema nativo. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="linux-nodejs">Linux Node.js</h2>
+<pre><code class="language-yaml">artifact: {type: tgz, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
+runtime: {process_manager: pm2, entrypoint: server.js, port: 8080}
+</code></pre>
+<p>El adaptador entrega el paquete y configura el proceso. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="linux-python">Linux Python</h2>
+<pre><code class="language-yaml">artifact: {type: wheel, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
+runtime: {server: gunicorn, entrypoint: &quot;orders:app&quot;, port: 8080}
+</code></pre>
+<p>El adaptador prepara el entorno y el servicio. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="linux-ibm-websphere">Linux IBM WebSphere</h2>
+<pre><code class="language-yaml">artifact: {type: war, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
+target_ref: orders-websphere
+</code></pre>
+<p>El destino autorizado identifica el servidor licenciado; Open Liberty requeriría otro adaptador. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="linux-oracle-weblogic">Linux Oracle WebLogic</h2>
+<pre><code class="language-yaml">artifact: {type: ear, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
+target_ref: orders-cluster
+</code></pre>
+<p>El adaptador despliega EAR o WAR; WildFly requeriría otro adaptador. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="windows-iis">Windows IIS</h2>
+<pre><code class="language-yaml">artifact: {type: zip, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
+site: {name: orders, application_pool: orders, port: 8080}
+</code></pre>
+<p>El destino y las credenciales son externos. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="windows-servicio">Windows servicio</h2>
+<pre><code class="language-yaml">artifact: {type: zip, ref: &quot;oci://registry.example.com/apps/worker:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
+service: {name: orders-worker, executable: worker.exe}
+</code></pre>
+<p>El adaptador administra el servicio y su recuperación. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="api-gateway">API gateway</h2>
+<pre><code class="language-yaml">api: {definition: openapi.yaml, route: /orders, policy: standard}
+target_ref: gateway-prod
+</code></pre>
+<p>Publica definición y políticas después de comprobar el backend; no lo despliega. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<p>En los ejemplos de migración, <code>tool</code> es ilustrativo y depende de la decisión abierta sobre herramientas.</p>
+<h2 id="base-de-datos-oracle">Base de datos Oracle</h2>
+<pre><code class="language-yaml">database_type: relational
+engine: oracle
+migration: {tool: liquibase, changelog: changelog/db.changelog-master.yaml}
+target_ref: orders-oracle
+</code></pre>
+<p>Ejecuta cambios versionados sobre un motor existente licenciado. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="base-de-datos-postgresql">Base de datos PostgreSQL</h2>
+<pre><code class="language-yaml">database_type: relational
+engine: postgresql
+migration: {tool: liquibase, changelog: changelog/db.changelog-master.yaml}
+target_ref: orders-primary
+</code></pre>
+<p>Ejecuta una sola vez por base con la herramienta que se decida. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="base-de-datos-teradata">Base de datos Teradata</h2>
+<pre><code class="language-yaml">database_type: relational
+engine: teradata
+migration: {tool: bteq, scripts: [migrations/001-create-orders.sql]}
+target_ref: orders-warehouse
+</code></pre>
+<p>El almacén analítico licenciado requiere validar herramienta y driver. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<h2 id="base-de-datos-mongodb">Base de datos MongoDB</h2>
+<pre><code class="language-yaml">database_type: nonrelational
+engine: mongodb
+migration: {tool: native, scripts: [migrations/001-create-index.js]}
+target_ref: orders-document
+</code></pre>
+<p>Los cambios de colecciones e índices requieren herramienta e historial acordados. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+</main><dialog class="zoom-dialog" aria-label="Visor de diagramas"><div class="zoom-toolbar"><strong class="zoom-name"></strong><button type="button" data-action="in" aria-label="Acercar">+</button><button type="button" data-action="out" aria-label="Alejar">−</button><button type="button" data-action="reset">100%</button><button type="button" data-action="fit">Ajustar</button><button type="button" data-action="close">Cerrar</button></div><div class="zoom-stage"></div></dialog>
+<script>
+(() => {
+ const dialog = document.querySelector('.zoom-dialog'), stage = dialog.querySelector('.zoom-stage');
+ const name = dialog.querySelector('.zoom-name'), buttons = [...dialog.querySelectorAll('button')];
+ let svg, opener, scale = 1, x = 0, y = 0, width, height, fitted = false;
+ const pointers = new Map();
+ const draw = () => { svg.style.transform = `translate(${x}px, ${y}px) scale(${scale})`; };
+ const zoom = (factor, px, py) => { fitted = false; const next = Math.max(0.03, Math.min(20, scale * factor)); x = px - (px - x) * next / scale; y = py - (py - y) * next / scale; scale = next; draw(); };
+ const center = () => [stage.clientWidth / 2, stage.clientHeight / 2];
+ const fit = () => { fitted = true; scale = Math.min(stage.clientWidth / width, stage.clientHeight / height) * 0.96; x = (stage.clientWidth - width * scale) / 2; y = (stage.clientHeight - height * scale) / 2; draw(); };
+ document.querySelectorAll('figure').forEach(figure => {
+  const source = figure.querySelector('svg'), button = figure.querySelector('.zoom-open');
+  if (!source || !button) return;
+  const open = () => { opener = button; name.textContent = source.querySelector('title').textContent; svg = source.cloneNode(true); svg.removeAttribute('id'); svg.querySelectorAll('[id]').forEach(element => { const old = element.id, replacement = 'zoom-' + old; element.id = replacement; svg.querySelectorAll('*').forEach(node => [...node.attributes].forEach(attribute => { if (attribute.value.includes('url(#' + old + ')')) node.setAttribute(attribute.name, attribute.value.replaceAll('url(#' + old + ')', 'url(#' + replacement + ')')); })); }); stage.replaceChildren(svg); const box = source.viewBox.baseVal; width = box.width; height = box.height; svg.setAttribute('width', width); svg.setAttribute('height', height); dialog.showModal(); fit(); buttons[0].focus(); };
+  button.addEventListener('click', open); source.addEventListener('click', open);
+ });
+ dialog.addEventListener('close', () => { pointers.clear(); stage.replaceChildren(); opener.focus(); });
+ dialog.addEventListener('keydown', event => { if (event.key !== 'Tab') return; const first = buttons[0], last = buttons[buttons.length - 1]; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } });
+ dialog.querySelector('.zoom-toolbar').addEventListener('click', event => { const action = event.target.dataset.action; if (!action) return; const [cx, cy] = center(); if (action === 'in') zoom  (1.25, cx, cy); if (action === 'out') zoom(0.8, cx, cy); if (action === 'fit') fit(); if (action === 'reset') { fitted = false; scale = 1; x = cx - width / 2; y = cy - height / 2; draw(); } if (action === 'close') dialog.close(); });
+ stage.addEventListener('wheel', event => { event.preventDefault(); const r = stage.getBoundingClientRect(); zoom(Math.exp(-event.deltaY * 0.001), event.clientX - r.left, event.clientY - r.top); }, { passive: false });
+ const point = e => ({ x: e.clientX, y: e.clientY });
+ stage.addEventListener('pointerdown', event => { stage.setPointerCapture(event.pointerId); pointers.set(event.pointerId, point(event)); });
+ stage.addEventListener('pointermove', event => { if (!pointers.has(event.pointerId)) return; const before = [...pointers.values()]; pointers.set(event.pointerId, point(event)); const after = [...pointers.values()]; if (after.length === 1) { fitted = false; x += after[0].x - before[0].x; y += after[0].y - before[0].y; draw(); } else if (after.length === 2) { const mid = a => ({ x:(a[0].x+a[1].x)/2, y:(a[0].y+a[1].y)/2 }); const dist = a => Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y); const b = mid(before), n = mid(after), r = stage.getBoundingClientRect(); x += n.x-b.x; y += n.y-b.y; if (dist(before)) zoom(dist(after)/dist(before), n.x-r.left, n.y-r.top); } });
+ window.addEventListener('resize', () => { if (dialog.open && fitted) fit(); });
+ ['pointerup','pointercancel','lostpointercapture'].forEach(type => stage.addEventListener(type, event => pointers.delete(event.pointerId)));
+})();
+</script></body></html>

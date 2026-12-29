@@ -1,3 +1,5 @@
+[Diseño v2 propuesto](../golden-path-v2/index.md)
+
 [Versiones anteriores: v1](../v1/estrategia-credenciales-secretos/index.md)
 
 # Estrategia de Credenciales y Secretos en Ansible Core — Arquitectura de 3 Planos y Guía del Proveedor Central
