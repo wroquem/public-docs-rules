@@ -3,6 +3,8 @@
 - name: Lock | Acquire lease local
   ansible.builtin.command:
     argv: [python3, "{{ role_path }}/files/lease.py", acquire]
-    stdin: "{{ {'key': lock_ops_key, 'owner': lock_ops_owner, 'backend': lock_ops_backend} | to_json }}"
+    stdin: >-
+      {{ {'key': lock_ops_key, 'owner': lock_ops_owner, 'backend': lock_ops_backend,
+          'wait_timeout': lock_ops_wait_timeout, 'retry_interval': lock_ops_retry_interval} | to_json }}
   register: __gp_lock_result
   changed_when: __gp_lock_result.stdout == 'changed'

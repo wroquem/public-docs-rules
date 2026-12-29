@@ -9,7 +9,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 # Explicit allowlist: add only immutable, role-internal constants here.
-ROLE_CONSTANTS: dict[str, frozenset[str]] = {}
+ROLE_CONSTANTS: dict[str, frozenset[str]] = {
+    "lock_ops": frozenset({"lock_ops_wait_timeout", "lock_ops_retry_interval"}),
+}
 ADAPTER_FAMILIES = frozenset({"linux", "database"})
 DISPATCH_ROLES = {
     "strategy_gp_dispatcher": "strategy_gp_",
@@ -88,6 +90,8 @@ def inspect_role_vars(
         return
     for name, value in data.items():
         if name in ROLE_CONSTANTS.get(role, frozenset()):
+            if type(value) is not int or value <= 0:
+                errors.append(f"{path}: invalid positive integer constant {name}")
             continue
         prefix = DISPATCH_ROLES.get(role)
         if name != f"{role}_dispatch" or prefix is None:

@@ -1,0 +1,4 @@
+---
+# Constantes internas de espera, expresadas en segundos.
+lock_ops_wait_timeout: 300
+lock_ops_retry_interval: 5
