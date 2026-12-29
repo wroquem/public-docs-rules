@@ -12,9 +12,9 @@
 <blockquote class="note">
 <p><strong>Estado: implementación v2</strong>: consulta el <a href="../v1/index.html">archivo de versiones</a>, la <a href="../v1/golden-path-deploy-k8s/index.html">guía v1</a>, la <a href="../golden-path-deploy-k8s/index.html">guía vigente de despliegue</a> y la <a href="../estrategia-credenciales-secretos/index.html">estrategia vigente de credenciales y secretos</a>.</p>
 </blockquote>
-<p><a href="../../../index.html">Inicio</a> · <a href="ejemplos/index.html">Ejemplos completos</a> · <a href="adaptadores/index.html">Catálogo de adaptadores</a> · <a href="index.html">Versión HTML</a></p>
+<p><a href="../../../index.html">Inicio</a> · <a href="contrato-deployment.html">Contrato de despliegue</a> · <a href="ejemplos/index.html">Ejemplos completos</a> · <a href="adaptadores/index.html">Catálogo de adaptadores</a> · <a href="index.html">Versión HTML</a></p>
 <h2 id="contexto-y-problema">Contexto y problema</h2>
-<p>Una plataforma de desarrolladores (IDP) solo se comunica con Ansible Automation Platform (AAP) por API. Usa un contrato JSON para cuatro familias: Kubernetes, Linux, API y base de datos. Windows es un track aparte, por definir. Cada proyecto conserva su configuración en <code>.deploy/</code>. Un solo playbook de interfaz recibe la solicitud y delega la ejecución.</p>
+<p>Una plataforma de desarrolladores (IDP) solo se comunica con Ansible Automation Platform (AAP) por API. Usa un contrato JSON para cuatro familias: Kubernetes, Linux, API y base de datos. Cada proyecto conserva su configuración en <code>.deploy/</code>. Un solo playbook de interfaz recibe la solicitud y delega la ejecución.</p>
 <h2 id="decisiones">Decisiones</h2>
 <div class="tw"><table>
 <thead>

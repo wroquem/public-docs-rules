@@ -1,0 +1,44 @@
+# Primer documento: .deploy/golden-path.yaml
+---
+# Tipo: string; obligatorio; propósito: Identifica la versión del contrato.
+# Formato: Solo goldenpath.example.com/v2alpha1.
+apiVersion: goldenpath.example.com/v2alpha1
+# Tipo: string; obligatorio; propósito: Identifica el tipo de documento.
+# Formato: Solo GoldenPathDeployment.
+kind: GoldenPathDeployment
+# Tipo: object; obligatorio; propósito: Agrupa la identidad del proyecto.
+# Formato: Objeto con los campos indicados.
+metadata:
+  # Tipo: string; obligatorio; propósito: Identifica el proyecto y coincide con la solicitud.
+  # Formato: Expresión: ^[a-z0-9][a-z0-9-]*$; longitud máxima 100.
+  name: orders
+# Tipo: object; obligatorio; propósito: Selecciona la familia y su adaptador.
+# Formato: Objeto con los campos indicados.
+spec:
+  # Tipo: string; obligatorio; propósito: Selecciona la familia solicitada.
+  # Formato: Uno de: k8s, linux, api, database.
+  family: k8s
+# Segundo documento: .deploy/values.yaml
+---
+# Tipo: integer; obligatorio; propósito: Fija el número de réplicas.
+# Formato: mínimo 1.
+replicaCount: 3
+# Tipo: object; obligatorio; propósito: Identifica la imagen del contenedor.
+# Formato: Objeto con los campos indicados.
+image:
+  # Tipo: string; obligatorio; propósito: Indica el repositorio de la imagen.
+  # Formato: longitud mínima 1; longitud máxima 512.
+  repository: registry.example.com/apps/orders
+  # Tipo: string; obligatorio; propósito: Fija el digest inmutable de la imagen.
+  # Formato: Expresión: ^sha256:[a-f0-9]{64}$.
+  digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+# Tipo: object; obligatorio; propósito: Configura el servicio de Kubernetes.
+# Formato: Objeto con los campos indicados.
+service:
+  # Tipo: integer; obligatorio; propósito: Indica el puerto del servicio.
+  # Formato: mínimo 1; máximo 65535.
+  port: 8080
+# Tipo: object; obligatorio; propósito: Asocia variables con referencias a secretos externos.
+# claves: expresión ^[A-Z][A-Z0-9_]*$; valores: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud
+# Formato: máxima 512.
+secretRefs: {DATABASE_URL: orders/database}

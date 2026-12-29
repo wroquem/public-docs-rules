@@ -1,6 +1,7 @@
 """Verify the loader and strategy agree on the family contract."""
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -27,7 +28,24 @@ def assert_schema_fields(schema: dict, options: dict, value: dict) -> None:
 
 
 @pytest.mark.parametrize("index", EXAMPLES, ids=lambda p: p.parents[1].name)
-def test_family_contract(index: Path) -> None:
+@pytest.mark.parametrize("use_template", [False, True], ids=["example", "template"])
+def test_family_contract(index: Path, use_template: bool, tmp_path: Path) -> None:
+    if use_template:
+        import yaml
+
+        template = ROOT / "vars" / f"{index.parents[1].name}.yaml"
+        index_data, native_data = list(yaml.safe_load_all(template.read_text()))
+        directory = tmp_path / ".deploy"
+        shutil.copytree(index.parent, directory)
+        index = directory / "golden-path.yaml"
+        index.write_text(yaml.safe_dump(index_data))
+        native_name = {
+            "k8s": "values.yaml",
+            "api": "api.yaml",
+            "linux": "linux.yaml",
+            "database": "database.yaml",
+        }[index_data["spec"]["family"]]
+        (directory / native_name).write_text(yaml.safe_dump(native_data))
     document = load_yaml(index)
     spec = document["spec"]
     family = spec["family"]
@@ -89,11 +107,6 @@ def test_family_contract(index: Path) -> None:
         if task.get("ansible.builtin.include_role", {}).get("name") == prefix[:-1]
     )
     assert set(family_task["vars"]) == set(arguments)
-    templates = ROOT / "vars"
-    if templates.exists():
-        template = templates / f"{family}.yml"
-        assert template.is_file(), f"Missing canonical template {template}"
-        assert set(load_yaml(template)) == set(arguments)
 
 
 def test_loader_rejects_mismatched_adapter() -> None:

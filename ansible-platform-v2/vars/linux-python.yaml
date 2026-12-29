@@ -1,0 +1,95 @@
+# Primer documento: .deploy/golden-path.yaml
+---
+# Tipo: string; obligatorio; propósito: Identifica la versión del contrato.
+# Formato: Solo goldenpath.example.com/v2alpha1.
+apiVersion: goldenpath.example.com/v2alpha1
+# Tipo: string; obligatorio; propósito: Identifica el tipo de documento.
+# Formato: Solo GoldenPathDeployment.
+kind: GoldenPathDeployment
+# Tipo: object; obligatorio; propósito: Agrupa la identidad del proyecto.
+# Formato: Objeto con los campos indicados.
+metadata:
+  # Tipo: string; obligatorio; propósito: Identifica el proyecto y coincide con la solicitud.
+  # Formato: Expresión: ^[a-z0-9][a-z0-9-]*$; longitud máxima 100.
+  name: orders
+# Tipo: object; obligatorio; propósito: Selecciona la familia y su adaptador.
+# Formato: Objeto con los campos indicados.
+spec:
+  # Tipo: string; obligatorio; propósito: Selecciona la familia solicitada.
+  # Formato: Uno de: k8s, linux, api, database.
+  family: linux
+  # Tipo: string; obligatorio; propósito: Selecciona el adaptador solicitado.
+  # Formato: Linux: nodejs, python, websphere o weblogic; database: oracle, postgresql, teradata o mongodb.
+  adapter: python
+# Segundo documento: .deploy/linux.yaml
+---
+# Tipo: object; obligatorio; propósito: Agrupa la configuración compartida de Linux.
+# Formato: Objeto con los campos indicados.
+common:
+  # Tipo: object; obligatorio; propósito: Identifica el artefacto a desplegar.
+  # Formato: Objeto con los campos indicados.
+  artifact:
+    # Tipo: string; obligatorio; propósito: Indica el formato del artefacto.
+    # Formato: Uno de: wheel.
+    type: wheel
+    # Tipo: string; obligatorio; propósito: Identifica el artefacto OCI por digest.
+    # Formato: Expresión: ^oci://[A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64}$; longitud mínima 1; longitud máxima 512.
+    ref: oci://registry.example.com/apps/orders@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    # Tipo: string; obligatorio; propósito: Verifica el contenido del artefacto.
+    # Formato: Expresión: ^sha256:[a-f0-9]{64}$.
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  # Tipo: string; obligatorio; propósito: Selecciona un destino autorizado del inventario.
+  # Formato: Expresión: ^[a-zA-Z0-9_-]+$.
+  target_ref: orders-python
+  # Tipo: object; obligatorio; propósito: Agrupa la identidad de ejecución del servicio.
+  # Formato: Objeto con los campos indicados.
+  service:
+    # Tipo: string; obligatorio; propósito: Identifica el servicio que se administra.
+    # Formato: Expresión: ^[a-zA-Z0-9_-]+$.
+    name: orders
+    # Tipo: string; obligatorio; propósito: Indica el usuario de ejecución del servicio.
+    # Formato: Expresión: ^[a-z_][a-z0-9_-]*$.
+    user: appsvc
+  # Tipo: object; obligatorio; propósito: Agrupa los puertos del servicio.
+  # Formato: Objeto con los campos indicados.
+  ports:
+    # Tipo: integer; obligatorio; propósito: Indica el puerto de la aplicación.
+    # Formato: mínimo 1; máximo 65535.
+    application: 8080
+  # Tipo: object; obligatorio; propósito: Configura la comprobación de salud del servicio.
+  # Formato: Objeto con los campos indicados.
+  healthcheck:
+    # Tipo: string; obligatorio; propósito: Indica la URL de la comprobación de salud.
+    # Formato: Formato: uri.
+    url: https://python-dev.example.com/health
+    # Tipo: array; obligatorio; propósito: Enumera los códigos HTTP considerados saludables.
+    # Formato: mínimo de elementos 1; elementos: mínimo 100; máximo 599.
+    status_codes: [200]
+    # Tipo: integer; obligatorio; propósito: Limita en segundos la espera de salud.
+    # Formato: mínimo 1.
+    timeout: 30
+  # Tipo: object; obligatorio; propósito: Agrupa las rutas del despliegue.
+  # Formato: Objeto con los campos indicados.
+  paths:
+    # Tipo: string; obligatorio; propósito: Indica el directorio de instalación.
+    # Formato: Expresión: ^/opt/[a-zA-Z0-9_/-]+$.
+    deploy: /opt/orders/python
+# Tipo: object; obligatorio; propósito: Agrupa la configuración del adaptador python.
+# Formato: Objeto con los campos indicados.
+python:
+  # Tipo: object; obligatorio; propósito: Configura el runtime del adaptador.
+  # Formato: Objeto con los campos indicados.
+  runtime:
+    # Tipo: string; obligatorio; propósito: Selecciona el servidor de aplicaciones.
+    # Formato: longitud mínima 1; longitud máxima 512.
+    server: gunicorn
+    # Tipo: string; obligatorio; propósito: Indica el punto de entrada de la aplicación.
+    # Formato: longitud mínima 1; longitud máxima 512.
+    entrypoint: orders:app
+  # Tipo: object; opcional; propósito: Define variables de entorno no secretas.
+  # Formato: claves: expresión ^[A-Z][A-Z0-9_]*$; valores: longitud máxima 4096.
+  env: {}
+  # Tipo: object; opcional; propósito: Asocia variables con referencias a secretos externos.
+  # claves: expresión ^[A-Z][A-Z0-9_]*$; valores: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1;
+  # Formato: longitud máxima 512.
+  secret_refs: {}
