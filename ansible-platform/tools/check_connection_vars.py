@@ -73,6 +73,93 @@ def check_markdown(path: Path) -> set[str]:
     return found
 
 
+def check_template(root: Path) -> list[str]:
+    """Verify the template's complete file-loading guard and its allowlist."""
+    path = root / "aap/job-template.yml"
+    if not path.exists() and not (root / "aap").exists():
+        return []
+    try:
+        plays = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(plays, list) or len(plays) != 1:
+            raise ValueError("se esperaba un solo play")
+        play = plays[0]
+        if set(play) != {"name", "hosts", "connection", "gather_facts", "tasks"}:
+            raise ValueError("estructura del play no admitida")
+        if (play["hosts"], play["connection"], play["gather_facts"]) != (
+            "localhost",
+            "local",
+            False,
+        ):
+            raise ValueError("contexto del play no admitido")
+        tasks = play["tasks"]
+        if not isinstance(tasks, list) or len(tasks) != 2:
+            raise ValueError("se esperan únicamente la validación y la plantilla")
+        guard, task = tasks
+        if set(guard) != {"name", "ansible.builtin.assert"}:
+            raise ValueError("validación modificada")
+        assertion = guard["ansible.builtin.assert"]
+        if set(assertion) != {"that", "fail_msg"}:
+            raise ValueError("validación modificada")
+        conditions = assertion["that"]
+        if not isinstance(conditions, list) or len(conditions) != 3:
+            raise ValueError("condiciones de validación modificadas")
+        prefix = "controller_vars_file in "
+        if not isinstance(conditions[0], str) or not conditions[0].startswith(prefix):
+            raise ValueError("lista de archivos no declarativa")
+        allowed = yaml.safe_load(conditions[0][len(prefix) :])
+        if not isinstance(allowed, list) or not allowed:
+            raise ValueError("lista de archivos vacía o inválida")
+        if conditions[1:] != [
+            (
+                "(playbook_dir ~ '/../vars/deploy-k8s') | realpath == "
+                "(playbook_dir ~ '/..') | realpath ~ '/vars/deploy-k8s'"
+            ),
+            (
+                "(playbook_dir ~ '/../vars/deploy-k8s/' ~ controller_vars_file) | realpath == "
+                "(playbook_dir ~ '/../vars/deploy-k8s') | realpath ~ '/' ~ controller_vars_file"
+            ),
+        ]:
+            raise ValueError("protección de rutas modificada")
+        if set(task) != {"name", "awx.awx.job_template"}:
+            raise ValueError("tarea de plantilla modificada")
+        template = task["awx.awx.job_template"]
+        expected = (
+            "{{ lookup('ansible.builtin.file', playbook_dir ~ "
+            "'/../vars/deploy-k8s/' ~ controller_vars_file) | from_yaml }}"
+        )
+        if template.get("extra_vars") != expected:
+            raise ValueError("origen de extra_vars no admitido")
+        directory = root / "vars/deploy-k8s"
+        for name in allowed:
+            if not isinstance(name, str) or not re.fullmatch(
+                r"[a-zA-Z0-9_-]+\.ya?ml", name
+            ):
+                raise ValueError(f"archivo no permitido: {name}")
+            candidate = directory / name
+            if directory.resolve() != root.resolve() / "vars/deploy-k8s":
+                raise ValueError("directorio de variables fuera del proyecto")
+            if (
+                candidate.resolve() != directory.resolve() / name
+                or not candidate.is_file()
+            ):
+                raise ValueError(f"archivo ausente o enlace no permitido: {name}")
+            keys = parse_content(candidate.read_text(encoding="utf-8"), name)
+            if keys:
+                raise ValueError(
+                    f"{candidate}: variables de conexión: {', '.join(sorted(keys))}"
+                )
+    except (
+        OSError,
+        UnicodeError,
+        yaml.YAMLError,
+        ValueError,
+        TypeError,
+        KeyError,
+    ) as exc:
+        return [f"{path}: {exc}"]
+    return []
+
+
 def check(root: Path) -> list[str]:
     """Check YAML under vars directories and examples, failing closed on parse errors."""
     paths: set[Path] = set()
@@ -90,7 +177,7 @@ def check(root: Path) -> list[str]:
     guide = root.parent / "docs/ansible/golden-path-deploy-k8s/index.md"
     if guide.is_file():
         paths.add(guide)
-    errors = []
+    errors = check_template(root)
     for path in sorted(paths):
         if path.is_relative_to(root / "inventories"):
             continue

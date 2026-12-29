@@ -5,6 +5,13 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Validar archivo de aplicación
+      ansible.builtin.assert:
+        that:
+          - controller_vars_file in ['dev.yml', 'example-aap.yml']
+          - (playbook_dir ~ '/../vars/deploy-k8s') | realpath == (playbook_dir ~ '/..') | realpath ~ '/vars/deploy-k8s'
+          - (playbook_dir ~ '/../vars/deploy-k8s/' ~ controller_vars_file) | realpath == (playbook_dir ~ '/../vars/deploy-k8s') | realpath ~ '/' ~ controller_vars_file
+        fail_msg: Archivo de aplicación no permitido
     - name: Aplicar plantilla y survey
       awx.awx.job_template:
         name: "{{ controller_template_name }}"
@@ -14,7 +21,7 @@
         project: "{{ controller_project }}"
         execution_environment: "{{ controller_execution_environment }}"
         playbook: playbooks/deploy-k8s.yml
-        extra_vars: "{{ lookup('ansible.builtin.file', controller_vars_file) | from_yaml }}"
+        extra_vars: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../vars/deploy-k8s/' ~ controller_vars_file) | from_yaml }}"
         ask_variables_on_launch: false
         survey_enabled: true
         survey_spec:

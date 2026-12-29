@@ -84,3 +84,54 @@ def test_markdown_inline_mapping_and_guide(tmp_path: Path) -> None:
     guide.parent.mkdir(parents=True)
     guide.write_text("```yaml\napp: {deploy_k8s_credentials: {}}\n```\n")
     assert "deploy_k8s_credentials" in checker.check(root)[0]
+
+
+def template_project(tmp_path: Path) -> tuple[Path, Path]:
+    """Create a self-contained copy of the template and its allowed inputs."""
+    import shutil
+
+    root = tmp_path / "ansible-platform"
+    (root / "aap").mkdir(parents=True)
+    variables = root / "vars/deploy-k8s"
+    variables.mkdir(parents=True)
+    shutil.copy(checker.ROOT / "aap/job-template.yml", root / "aap/job-template.yml")
+    for name in ("dev.yml", "example-aap.yml"):
+        (variables / name).write_text("deploy_k8s_app_name: demo\n", encoding="utf-8")
+    return root, variables
+
+
+def test_template_allowed_files_checked(tmp_path: Path) -> None:
+    root, variables = template_project(tmp_path)
+    assert checker.check(root) == []
+    (variables / "example-aap.yml").write_text("ansible_host: example\n")
+    assert any("ansible_host" in error for error in checker.check(root))
+
+
+def test_template_rejects_unchecked_path_and_guard_changes(tmp_path: Path) -> None:
+    root, _ = template_project(tmp_path)
+    path = root / "aap/job-template.yml"
+    original = path.read_text()
+    path.write_text(original.replace("'dev.yml'", "'../../inventories/dev.yml'"))
+    assert checker.check(root)
+    path.write_text(
+        original.replace(
+            "playbook_dir ~ '/../vars/deploy-k8s/' ~ controller_vars_file",
+            "controller_vars_file",
+        )
+    )
+    assert checker.check(root)
+    path.write_text(
+        original.replace(
+            "ansible.builtin.assert:", "when: false\n      ansible.builtin.assert:"
+        )
+    )
+    assert checker.check(root)
+
+
+def test_template_rejects_symlink_outside_project(tmp_path: Path) -> None:
+    root, variables = template_project(tmp_path)
+    target = tmp_path / "outside.yml"
+    target.write_text("app: demo\n")
+    (variables / "dev.yml").unlink()
+    (variables / "dev.yml").symlink_to(target)
+    assert checker.check(root)
