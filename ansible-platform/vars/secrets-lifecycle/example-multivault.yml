@@ -6,19 +6,22 @@ strategy_secrets_lifecycle_warn_before_days: 30
 strategy_secrets_lifecycle_fail_on_expired: true
 strategy_secrets_lifecycle_backend_options:
   central_provider:
+    # Lectura: URL e identidad de la aplicación. Para mTLS, define client_cert y client_key
+    # (ambos con ruta absoluta). Escritura y rotación: API de administración y sus credenciales,
+    # que llegan por variables de entorno.
     url: https://central.example.com
     app_id: platform
     api_url: https://admin.example.com
     username_env: SECRETS_ADMIN_USERNAME
     password_env: SECRETS_ADMIN_PASSWORD
-    auth_type: ldap
+    auth_type: ldap  # Método de inicio de sesión que admita el gestor, por ejemplo ldap o radius.
     concurrent_session: false
     validate_certs: true
     timeout: 30
   kv_v2:
     addr: https://kv.example.com
     mount: secret
-    token_env: ANSIBLE_SECRET_KV_TOKEN
+    token_env: SECRETS_KV_TOKEN
     validate_certs: true
     timeout: 30
   env: {}
@@ -26,13 +29,14 @@ strategy_secrets_lifecycle_items:
   - id: cluster
     backend: central_provider
     path: cluster/ocp-dev/sa-deploy-app-demo
-    rotation_strategy: vault_managed
+    rotation_strategy: vault_managed  # Solicita al gestor el cambio de la credencial.
+    # change_entire_group: false      # Opcional para cuentas que pertenecen a un grupo.
   - id: app
     backend: kv_v2
     path: apps/demo/deploy
-    rotation_strategy: renew_and_write
+    rotation_strategy: renew_and_write  # Lee renew_env y escribe el valor en el gestor.
     renew_env: APP_RENEWED_TOKEN
   - id: service
     backend: env
-    path: SERVICE_TOKEN
-    rotation_strategy: none
+    path: SERVICE_TOKEN  # En el backend env, el nombre de la variable de entorno.
+    rotation_strategy: none  # Solo auditoría, nunca rota.
