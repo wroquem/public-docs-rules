@@ -131,7 +131,7 @@
   &quot;inventory&quot;: 12
 }
 </code></pre>
-<p><code>gp_ref</code> es un SHA completo o un tag, no una rama. Se recomienda exigir SHA en producción porque un tag puede moverse; se registra siempre el commit resuelto. El survey contiene solo estas seis variables, con opciones cerradas para familia y ambiente; los campos de texto tienen formato y longitud validados, sin variables libres. Se desactiva <code>ask_variables_on_launch</code> y se habilita <code>ask_inventory_on_launch</code>; credencial, límite y EE no se pueden elegir al lanzar. El rol valida de nuevo el contrato y la autorización mediante un JSON Schema cerrado. Las variables adicionales tienen precedencia máxima: no se acepta Jinja ni variables internas, de conexión o credenciales.</p>
+<p>En producción, <code>gp_ref</code> debe ser un SHA completo de 40 caracteres hexadecimales. En dev y staging se acepta ese SHA o <code>refs/tags/&lt;tag&gt;</code>; no se aceptan ramas. Se registra siempre el commit resuelto. El survey contiene solo estas seis variables, con opciones cerradas para familia y ambiente; los campos de texto tienen formato y longitud validados, sin variables libres. Se desactiva <code>ask_variables_on_launch</code> y se habilita <code>ask_inventory_on_launch</code>; credencial, límite y EE no se pueden elegir al lanzar. El rol valida de nuevo el contrato y la autorización mediante un JSON Schema cerrado. Las variables adicionales tienen precedencia máxima: no se acepta Jinja ni variables internas, de conexión o credenciales.</p>
 <pre><code class="language-yaml"># Fragmento propuesto de meta/argument_specs.yml
 argument_specs:
   main:

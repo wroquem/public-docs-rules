@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,7 @@ class LeaseBackend:
         self.namespace = self.backend["namespace"]
         self.key = params["key"]
         self.owner = params["owner"]
+        self.token = params.get("token", uuid.uuid4().hex)
         self.ttl = self.backend["ttl"]
         if not all(
             isinstance(x, str) and x for x in (self.namespace, self.key, self.owner)
@@ -99,7 +101,7 @@ class LeaseBackend:
     def write_request(self, status: str, existing: Any = None) -> None:
         timestamp = now().isoformat()
         data = dict(existing.data or {}) if existing else {}
-        data.update(status=status, key=self.key, updated_at=timestamp)
+        data.update(status=status, key=self.key, updated_at=timestamp, token=self.token)
         if status == "running":
             data["started_at"] = timestamp
         else:
@@ -124,23 +126,62 @@ class LeaseBackend:
         ):
             raise ValueError("Timeout o intervalo inválido")
         deadline = time.monotonic() + timeout
+        # Create-only is the arbiter for a new request. A conflicting create
+        # must inspect the existing record, never proceed as its owner.
+        try:
+            self.write_request("running")
+        except ApiException as exc:
+            if exc.status != 409:
+                raise
+            request = self.request()
+            if not request:
+                raise RuntimeError("Registro de solicitud desapareció") from exc
+            if request.data.get("key") != self.key:
+                raise ValueError("El ID de solicitud pertenece a otra clave")
+            status = request.data.get("status")
+            if status == "succeeded":
+                return "duplicate_succeeded"
+            if status == "running":
+                lease = self.lease()
+                try:
+                    updated = datetime.fromisoformat(request.data["updated_at"])
+                    fresh = updated + timedelta(seconds=self.ttl) > now()
+                except (KeyError, ValueError, TypeError):
+                    raise ValueError("Registro de solicitud inválido") from exc
+                if fresh or (
+                    self.valid(lease) and lease.spec.holder_identity == self.owner
+                ):
+                    raise RuntimeError(
+                        "duplicate_running: solicitud concurrente en ejecución"
+                    ) from exc
+            elif status != "failed":
+                raise ValueError("Estado de solicitud inválido") from exc
+            try:
+                self.write_request("running", request)
+            except ApiException as conflict:
+                if conflict.status == 409:
+                    raise RuntimeError(
+                        "duplicate_running: solicitud concurrente en ejecución"
+                    ) from conflict
+                raise
+
         while True:
             request = self.request()
-            lease = self.lease()
-            if request and request.data.get("key") != self.key:
-                raise ValueError("El ID de solicitud pertenece a otra clave")
-            if request and request.data.get("status") == "succeeded":
-                return "duplicate_succeeded"
             if (
-                request
-                and request.data.get("status") == "running"
-                and self.valid(lease)
-                and lease.spec.holder_identity == self.owner
+                not request
+                or request.data.get("token") != self.token
+                or request.data.get("status") != "running"
             ):
-                raise RuntimeError(
-                    "duplicate_running: solicitud concurrente en ejecución"
-                )
-            if not self.valid(lease) or lease.spec.holder_identity == self.owner:
+                raise RuntimeError("Reserva de solicitud perdida")
+            # Refresh waiting reservations with a conditional write.
+            try:
+                self.write_request("running", request)
+            except ApiException as exc:
+                if exc.status == 409:
+                    raise RuntimeError("Reserva de solicitud perdida") from exc
+                raise
+            lease = self.lease()
+            if not self.valid(lease):
                 timestamp = now()
                 body = client.V1Lease(
                     metadata=client.V1ObjectMeta(
@@ -148,6 +189,7 @@ class LeaseBackend:
                         resource_version=lease.metadata.resource_version
                         if lease
                         else None,
+                        annotations={"gp-attempt": self.token},
                     ),
                     spec=client.V1LeaseSpec(
                         holder_identity=self.owner,
@@ -163,21 +205,40 @@ class LeaseBackend:
                         )
                     else:
                         self.coordination.create_namespaced_lease(self.namespace, body)
-                    self.write_request("running", request)
-                    return "changed"
                 except ApiException as exc:
                     if exc.status != 409:
                         raise
+                else:
+                    request = self.request()
+                    if (
+                        not request
+                        or request.data.get("token") != self.token
+                        or request.data.get("status") != "running"
+                    ):
+                        raise RuntimeError("Reserva de solicitud perdida")
+                    return "changed"
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                # A timed-out reservation is safely retryable via CAS.
+                request = self.request()
+                if request and request.data.get("token") == self.token:
+                    self.write_request("failed", request)
                 raise TimeoutError("Tiempo de espera agotado para adquirir el lock")
             time.sleep(min(interval, remaining))
 
     def renew(self) -> bool:
+        request = self.request()
+        if (
+            not request
+            or request.data.get("token") != self.token
+            or request.data.get("status") != "running"
+        ):
+            return False
         lease = self.lease()
         if (
             not lease
             or lease.spec.holder_identity != self.owner
+            or (lease.metadata.annotations or {}).get("gp-attempt") != self.token
             or not self.valid(lease)
         ):
             return False
@@ -197,12 +258,22 @@ class LeaseBackend:
             raise ValueError("Estado de cierre inválido")
         while True:
             lease = self.lease()
-            if not lease or lease.spec.holder_identity != self.owner:
+            if (
+                not lease
+                or lease.spec.holder_identity != self.owner
+                or (lease.metadata.annotations or {}).get("gp-attempt") != self.token
+            ):
                 return "unchanged"
             request = self.request()
             try:
-                if request and request.data.get("key") == self.key:
-                    self.write_request(status, request)
+                if (
+                    not request
+                    or request.data.get("key") != self.key
+                    or request.data.get("token") != self.token
+                    or request.data.get("status") != "running"
+                ):
+                    return "unchanged"
+                self.write_request(status, request)
                 lease.spec.holder_identity = ""
                 self.coordination.replace_namespaced_lease(
                     self.lease_name, self.namespace, lease
@@ -249,6 +320,7 @@ def main() -> None:
         result = backend.acquire()
         if result == "changed":
             p["parent"] = parent
+            p["token"] = backend.token
             try:
                 child = subprocess.Popen(
                     [sys.executable, __file__, "renew"],
@@ -261,7 +333,8 @@ def main() -> None:
                 child.stdin.write(json.dumps(p).encode())
                 child.stdin.close()
                 path.write_text(
-                    f"{child.pid} {process_info(child.pid)[1]}", encoding="utf-8"
+                    f"{child.pid} {process_info(child.pid)[1]} {backend.token}",
+                    encoding="utf-8",
                 )
             except Exception:
                 backend.release("failed")
@@ -273,12 +346,13 @@ def main() -> None:
     elif operation == "release":
         path = pid_path(p)
         try:
-            pid, started = path.read_text(encoding="utf-8").split()
+            pid, started, backend.token = path.read_text(encoding="utf-8").split()
             if alive(int(pid), started):
                 os.kill(int(pid), signal.SIGTERM)
             path.unlink(missing_ok=True)
         except FileNotFoundError:
-            pass
+            print("unchanged")
+            return
         print(backend.release(p["status"]))
     else:
         raise ValueError("Operación desconocida")

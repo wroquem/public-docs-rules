@@ -54,7 +54,7 @@ def test_sparse_checkout_requires_tag_or_sha(tmp_path: Path, ref_kind: str) -> N
     )
     sparse_argv = sparse["ansible.builtin.command"]["argv"]
     assert git(clone, *sparse_argv[1:]).returncode == 0
-    ref = {"tag": "v1", "sha": commit, "branch": "main"}[ref_kind]
+    ref = {"tag": "refs/tags/v1", "sha": commit, "branch": "main"}[ref_kind]
     environment = Environment()
     environment.tests["match"] = lambda value, pattern: (
         re.match(pattern, value) is not None

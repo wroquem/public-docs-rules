@@ -2,6 +2,8 @@
 
 import copy
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -46,20 +48,28 @@ def test_invalid_example(tmp_path: Path, change: str) -> None:
     assert validate_example(path)
 
 
-def test_sha_and_tag_accepted_in_production() -> None:
+@pytest.mark.parametrize(
+    ("environment", "ref", "valid"),
+    [
+        ("prod", "a" * 40, True),
+        ("prod", "refs/tags/v1", False),
+        ("dev", "refs/tags/v1", True),
+        ("staging", "A" * 40, True),
+        ("dev", "main", False),
+        ("prod", "a" * 39, False),
+    ],
+)
+def test_request_refs(environment: str, ref: str, valid: bool) -> None:
     schema = json.loads((ROOT / "schemas/request.schema.json").read_text())
     request = {
         "gp_family": "linux",
         "gp_adapter": "nodejs",
         "gp_project": "orders",
-        "gp_ref": "main",
-        "gp_environment": "prod",
+        "gp_ref": ref,
+        "gp_environment": environment,
         "gp_request_id": "00000000-0000-0000-0000-000000000000",
     }
-    request["gp_ref"] = "v1.0.0"
-    assert not list(Draft202012Validator(schema).iter_errors(request))
-    request["gp_ref"] = "a" * 40
-    assert not list(Draft202012Validator(schema).iter_errors(request))
+    assert (not list(Draft202012Validator(schema).iter_errors(request))) == valid
 
 
 @pytest.mark.parametrize("family", ["k8s", "api", "linux", "database"])
@@ -74,3 +84,31 @@ def test_adapter_presence_depends_on_family(family: str) -> None:
     else:
         del data["spec"]["adapter"]
     assert list(validator.iter_errors(data))
+
+
+@pytest.mark.parametrize(("ref", "returncode"), [("refs/tags/v1", 1), ("a" * 40, 0)])
+def test_request_preflight_production(ref: str, returncode: int) -> None:
+    payload = {
+        "request": {
+            "gp_family": "k8s",
+            "gp_project": "orders",
+            "gp_ref": ref,
+            "gp_environment": "prod",
+            "gp_request_id": "00000000-0000-0000-0000-000000000000",
+        },
+        "platform": {
+            "projects": {"orders": {"repository": "https://example.com/repo"}}
+        },
+    }
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "roles/deploy_config_ops/files/request.py"),
+            str(ROOT / "schemas/request.schema.json"),
+        ],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert (result.returncode == 0) == (returncode == 0)

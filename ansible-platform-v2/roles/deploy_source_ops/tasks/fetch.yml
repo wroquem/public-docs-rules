@@ -23,7 +23,7 @@
     that:
     - deploy_source_ops_path == '.deploy'
     - deploy_source_ops_repository is match('^https://[^/@]+(/[^@]*)?$')
-    - deploy_source_ops_ref is match('^[A-Za-z0-9][A-Za-z0-9._/-]*$')
+    - deploy_source_ops_ref is match('^([0-9a-fA-F]{40}|refs/tags/[A-Za-z0-9][A-Za-z0-9._/-]*)$')
     quiet: true
   no_log: true
 - name: Fuente | Clonar revisión dispersa
@@ -46,7 +46,9 @@
     - git
     - checkout
     - --detach
-    - "{{ deploy_source_ops_ref if deploy_source_ops_ref is match('^[0-9a-f]{40}$') else 'refs/tags/' ~ deploy_source_ops_ref }}"
+    - >-
+      {{ deploy_source_ops_ref if deploy_source_ops_ref is match('^[0-9a-fA-F]{40}$')
+         or deploy_source_ops_ref is match('^refs/tags/') else 'refs/tags/' ~ deploy_source_ops_ref }}
     chdir: "{{ __gp_source_tmp.path }}/repo"
   changed_when: true
   environment:
