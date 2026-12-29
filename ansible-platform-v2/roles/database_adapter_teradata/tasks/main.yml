@@ -1,0 +1,22 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Decisión abierta: herramienta de migración por motor
+- name: Validar tipo y motor
+  ansible.builtin.assert:
+    that:
+      - database_config.database_type == 'relational'
+      - database_config.engine == 'teradata'
+    quiet: true
+
+- name: Ejecutar migración
+  ansible.builtin.include_role:
+    name: db_migration_ops
+    tasks_from: migrate
+  vars:
+    db_migration_ops_migration: >-
+      {{ database_config.migration | combine({'scripts': database_config.migration.scripts
+      | default([database_config.migration.changelog | default('')])}) }}
+    db_migration_ops_command: "{{ database_target.command }}"
+    db_migration_ops_connection: "{{ database_target | combine(gp_credentials) }}"
+    db_migration_ops_history: "{{ database_target.history }}"
+  no_log: true

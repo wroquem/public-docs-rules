@@ -1,0 +1,12 @@
+---
+- name: Desplegar chart con values nativo
+  kubernetes.core.helm:
+    name: "{{ k8s_ops_release }}"
+    chart_ref: "{{ k8s_ops_chart }}"
+    release_namespace: "{{ k8s_ops_namespace }}"
+    values_files:
+    - "{{ k8s_ops_values_file }}"
+    kubeconfig: "{{ k8s_ops_kubeconfig }}"
+    state: present
+    wait: true
+  no_log: true

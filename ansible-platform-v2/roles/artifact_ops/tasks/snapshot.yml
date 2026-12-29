@@ -1,0 +1,29 @@
+---
+- name: Snapshot | Validar destino
+  ansible.builtin.assert:
+    that:
+    - artifact_ops_app is match('^[A-Za-z0-9_-]+$')
+    - artifact_ops_target.deploy_path is match('^/[^\n]+$')
+    - artifact_ops_target.deploy_path not in ['/', '/tmp']
+    quiet: true
+- name: Snapshot | Consultar despliegue
+  ansible.builtin.stat:
+    path: "{{ artifact_ops_target.deploy_path }}"
+  register: __gp_snapshot_stat
+- name: Snapshot | Eliminar copia anterior
+  ansible.builtin.file:
+    path: "{{ artifact_ops_target.deploy_path }}.gp-snapshot"
+    state: absent
+- name: Snapshot | Copiar despliegue actual
+  ansible.builtin.command:
+    argv: [cp, '-a', '--', "{{ artifact_ops_target.deploy_path }}", "{{ artifact_ops_target.deploy_path }}.gp-snapshot"]
+  when: __gp_snapshot_stat.stat.exists
+  changed_when: true
+  no_log: true
+- name: Snapshot | Publicar resultado
+  ansible.builtin.set_fact:
+    __gp_snapshot:
+      exists: "{{ __gp_snapshot_stat.stat.exists }}"
+      path: "{{ artifact_ops_target.deploy_path }}.gp-snapshot"
+      target: "{{ artifact_ops_target.deploy_path }}"
+      app: "{{ artifact_ops_app }}"

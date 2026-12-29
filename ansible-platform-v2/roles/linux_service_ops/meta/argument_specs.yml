@@ -1,0 +1,16 @@
+---
+argument_specs:
+  deploy:
+    short_description: Desplegar servicio Linux
+    options:
+      linux_service_ops_name: {type: str, required: true}
+      linux_service_ops_artifact_path: {type: path, required: true}
+      linux_service_ops_config: {type: dict, required: true}
+      linux_service_ops_target: {type: dict, required: true}
+  rollback:
+    short_description: Restaurar servicio Linux
+    options:
+      linux_service_ops_name: {type: str, required: true}
+      linux_service_ops_snapshot: {type: dict, required: true}
+      linux_service_ops_config: {type: dict, required: true}
+      linux_service_ops_target: {type: dict, required: true}

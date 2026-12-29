@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "database_type": {
+      "const": "nonrelational"
+    },
+    "engine": {
+      "const": "mongodb"
+    },
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "const": "native"
+        },
+        "scripts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^(?!/)(?!.*\\.\\.)(?!.*\\{\\{)[A-Za-z0-9][A-Za-z0-9._/-]*$"
+          }
+        }
+      },
+      "required": [
+        "tool",
+        "scripts"
+      ]
+    },
+    "target_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!/)(?!.*\\.\\.)(?!.*\\{\\{)[A-Za-z0-9][A-Za-z0-9._/-]*$"
+    }
+  },
+  "required": [
+    "database_type",
+    "engine",
+    "migration",
+    "target_ref"
+  ]
+}

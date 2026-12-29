@@ -76,7 +76,7 @@ ansible-platform/
 │   ├── windows_adapter_{iis,service}/
 │   ├── api_adapter_gateway/
 │   ├── database_adapter_{oracle,postgresql,teradata,mongodb}/
-│   └── {inventory_guard,deploy_source,deploy_config,lock,deploy_record,artifact,credentials,healthcheck,k8s,iis,windows_service,api_gateway,db_migration,weblogic}_ops/
+│   └── {inventory_guard,deploy_source,deploy_config,lock,deploy_record,artifact,credentials,healthcheck,k8s,linux_service,websphere,weblogic,iis,windows_service,api_gateway,db_migration}_ops/
 ├── schemas/{request,golden-path}.schema.json
 ├── schemas/{linux,windows,api,database}/
 └── charts/k8s-app/{Chart.yaml,values.yaml,values.schema.json,templates/}
@@ -255,11 +255,11 @@ strategy_golden_path_dispatch:
         tasks_from: request
       vars:
         deploy_config_ops_request:
-          family: "{{ gp_family }}"
-          project: "{{ gp_project }}"
-          ref: "{{ gp_ref }}"
-          environment: "{{ gp_environment }}"
-          requestId: "{{ gp_request_id }}"
+          gp_family: "{{ gp_family }}"
+          gp_project: "{{ gp_project }}"
+          gp_ref: "{{ gp_ref }}"
+          gp_environment: "{{ gp_environment }}"
+          gp_request_id: "{{ gp_request_id }}"
         deploy_config_ops_platform: "{{ gp_platform }}"
 
     - name: Entrada | Descargar deployment/ en una revisión fija

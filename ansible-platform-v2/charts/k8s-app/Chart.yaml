@@ -1,0 +1,7 @@
+---
+apiVersion: v2
+name: k8s-app
+description: Chart genérico para aplicaciones
+type: application
+version: 1.0.0
+appVersion: 1.0.0

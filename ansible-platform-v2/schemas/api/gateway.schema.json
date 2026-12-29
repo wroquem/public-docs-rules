@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "definition": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?!/)(?!.*\\.\\.)(?!.*\\{\\{)[A-Za-z0-9][A-Za-z0-9._/-]*$"
+        },
+        "route": {
+          "type": "string",
+          "pattern": "^/",
+          "maxLength": 512
+        },
+        "policy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "definition",
+        "route",
+        "policy"
+      ]
+    },
+    "target_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!/)(?!.*\\.\\.)(?!.*\\{\\{)[A-Za-z0-9][A-Za-z0-9._/-]*$"
+    }
+  },
+  "required": [
+    "api"
+  ]
+}

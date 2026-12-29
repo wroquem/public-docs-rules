@@ -1,0 +1,4 @@
+---
+profile: production
+exclude_paths:
+- charts/k8s-app/templates/

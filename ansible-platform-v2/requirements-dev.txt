@@ -1,0 +1,15 @@
+# Herramientas de desarrollo y de CI para validar este repositorio (lint, formato, tipos y pruebas).
+# No son parte del nodo de control ni del Execution Environment: la ejecución del golden path usa
+# solo requirements.txt (ansible-navigator) y la imagen construida con execution-environment.yml.
+# ansible-core se fija en la misma versión que la imagen para que el lint y las pruebas coincidan.
+# Colecciones para el lint: ansible-galaxy collection install -r requirements.yml
+ansible-core==2.22.1
+ansible-lint==26.11.1
+yamllint==1.38.0
+pytest==9.2.0
+ruff==0.17.8
+mypy==2.5.0
+cryptography==51.0.1
+jsonschema==4.26.0
+PyYAML==6.0.3
+types-PyYAML==6.0.12.20250915

@@ -1,0 +1,1 @@
+ansible-navigator==26.11.1

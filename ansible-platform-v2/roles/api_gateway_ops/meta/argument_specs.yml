@@ -1,0 +1,24 @@
+---
+argument_specs:
+  deploy:
+    short_description: Publica configuración de deploy
+    options: &id001
+      api_gateway_ops_base_url:
+        type: str
+        required: true
+      api_gateway_ops_token:
+        type: str
+        required: true
+        no_log: true
+      api_gateway_ops_openapi:
+        type: dict
+        required: true
+      api_gateway_ops_route:
+        type: dict
+        required: true
+      api_gateway_ops_policy:
+        type: dict
+        required: true
+  rollback:
+    short_description: Publica configuración de rollback
+    options: *id001

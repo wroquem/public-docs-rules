@@ -1,0 +1,10 @@
+---
+# Decisión abierta: se recomiendan dos EE; registro OCI neutro.
+version: 3
+images:
+  base_image:
+    name: registry.example.com/base/ansible-runner:1.0.0
+dependencies:
+  galaxy: requirements.yml
+  python: requirements.txt
+  system: bindep.txt

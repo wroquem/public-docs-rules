@@ -1,0 +1,11 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+- name: Restaurar snapshot
+  ansible.builtin.include_role:
+    name: iis_ops
+    tasks_from: rollback
+  vars:
+    iis_ops_name: "{{ windows_config.site.name }}"
+    iis_ops_path: "{{ __gp_snapshot.path }}"
+    iis_ops_port: "{{ windows_config.site.port }}"
+  no_log: true

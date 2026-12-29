@@ -1,0 +1,13 @@
+---
+- name: Ejecutar rollback mediante el adaptador del servidor
+  ansible.builtin.command:
+    argv:
+      - "{{ websphere_ops_command }}"
+      - rollback
+      - "{{ websphere_ops_name }}"
+      - "{{ websphere_ops_admin_url }}"
+      - "{{ websphere_ops_snapshot }}"
+    stdin: "{{ {'username': websphere_ops_username, 'password': websphere_ops_password} | to_json }}"
+    stdin_add_newline: true
+  changed_when: true
+  no_log: true

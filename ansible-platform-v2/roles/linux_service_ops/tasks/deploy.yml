@@ -1,0 +1,98 @@
+---
+- name: Servicio | Validar contrato
+  ansible.builtin.assert:
+    that:
+    - linux_service_ops_name is match('^[A-Za-z0-9_-]+$')
+    - linux_service_ops_target.deploy_path is match('^/[^\n]+$')
+    - linux_service_ops_target.deploy_path not in ['/', '/tmp']
+    - linux_service_ops_config.artifact.type in ['tgz', 'wheel']
+    - linux_service_ops_config.runtime.entrypoint is match('^[A-Za-z0-9_./:-]+$')
+    - linux_service_ops_config.runtime.port | int > 0
+    - linux_service_ops_config.runtime.port | int < 65536
+    - linux_service_ops_config.artifact.type != 'tgz' or linux_service_ops_config.runtime.process_manager in ['pm2', 'systemd']
+    - linux_service_ops_config.artifact.type != 'wheel' or linux_service_ops_config.runtime.server == 'gunicorn'
+    quiet: true
+  no_log: true
+- name: Servicio | Crear directorio
+  ansible.builtin.file:
+    path: "{{ linux_service_ops_target.deploy_path }}"
+    state: directory
+    mode: '0750'
+- name: Servicio | Descomprimir Node.js
+  ansible.builtin.unarchive:
+    src: "{{ linux_service_ops_artifact_path }}"
+    dest: "{{ linux_service_ops_target.deploy_path }}"
+    remote_src: true
+  when: linux_service_ops_config.artifact.type == 'tgz'
+  no_log: true
+- name: Servicio | Instalar wheel en entorno virtual
+  ansible.builtin.pip:
+    name: "{{ linux_service_ops_artifact_path }}"
+    virtualenv: "{{ linux_service_ops_target.deploy_path }}/venv"
+    virtualenv_command: python3 -m venv
+  when: linux_service_ops_config.artifact.type == 'wheel'
+  no_log: true
+- name: Servicio | Configurar variables privadas
+  ansible.builtin.copy:
+    dest: "{{ linux_service_ops_target.deploy_path }}/environment"
+    mode: '0600'
+    content: |
+      {% for key, value in (linux_service_ops_config.env | default({})).items() %}
+      {{ key }}={{ value | to_json }}
+      {% endfor %}
+  no_log: true
+- name: Servicio | Instalar unidad systemd
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ linux_service_ops_name }}.service"
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Golden Path {{ linux_service_ops_name }}
+      [Service]
+      WorkingDirectory={{ linux_service_ops_target.deploy_path }}
+      EnvironmentFile={{ linux_service_ops_target.deploy_path }}/environment
+      ExecStart={{ linux_service_ops_target.deploy_path }}/venv/bin/gunicorn \
+        --bind 0.0.0.0:{{ linux_service_ops_config.runtime.port }} {{ linux_service_ops_config.runtime.entrypoint }}
+      Restart=on-failure
+      [Install]
+      WantedBy=multi-user.target
+  when: linux_service_ops_config.artifact.type == 'wheel'
+  no_log: true
+- name: Servicio | Instalar unidad Node.js systemd
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ linux_service_ops_name }}.service"
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Golden Path {{ linux_service_ops_name }}
+      [Service]
+      WorkingDirectory={{ linux_service_ops_target.deploy_path }}
+      EnvironmentFile={{ linux_service_ops_target.deploy_path }}/environment
+      ExecStart=/usr/bin/node {{ linux_service_ops_target.deploy_path }}/{{ linux_service_ops_config.runtime.entrypoint }}
+      Restart=on-failure
+      [Install]
+      WantedBy=multi-user.target
+  when: linux_service_ops_config.artifact.type == 'tgz' and linux_service_ops_config.runtime.process_manager == 'systemd'
+  no_log: true
+- name: Servicio | Reiniciar systemd
+  ansible.builtin.systemd_service:
+    name: "{{ linux_service_ops_name }}"
+    state: restarted
+    enabled: true
+    daemon_reload: true
+  when: linux_service_ops_config.artifact.type == 'wheel' or linux_service_ops_config.runtime.process_manager == 'systemd'
+  no_log: true
+- name: Servicio | Iniciar o actualizar PM2
+  ansible.builtin.command:
+    argv:
+    - pm2
+    - startOrRestart
+    - "{{ linux_service_ops_target.deploy_path }}/{{ linux_service_ops_config.runtime.entrypoint }}"
+    - '--name'
+    - "{{ linux_service_ops_name }}"
+    - '--update-env'
+    chdir: "{{ linux_service_ops_target.deploy_path }}"
+  environment: "{{ linux_service_ops_config.env | default({}) }}"
+  when: linux_service_ops_config.artifact.type == 'tgz' and linux_service_ops_config.runtime.process_manager == 'pm2'
+  changed_when: true
+  no_log: true

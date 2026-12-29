@@ -1,0 +1,15 @@
+---
+- name: Publicar OpenAPI, ruta y política
+  ansible.builtin.uri:
+    url: "{{ api_gateway_ops_base_url }}/{{ item.endpoint }}"
+    method: PUT
+    headers:
+      Authorization: "Bearer {{ api_gateway_ops_token }}"
+    body_format: json
+    body: "{{ item.body }}"
+    status_code: [200, 201, 204]
+  loop:
+    - {endpoint: openapi, body: "{{ api_gateway_ops_openapi }}"}
+    - {endpoint: route, body: "{{ api_gateway_ops_route }}"}
+    - {endpoint: policy, body: "{{ api_gateway_ops_policy }}"}
+  no_log: true

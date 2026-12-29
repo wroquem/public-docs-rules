@@ -1,0 +1,7 @@
+---
+argument_specs:
+  main:
+    short_description: Valida el inventario y el límite del destino
+    options:
+      gp_environment: {type: str, required: true, choices: [dev, staging, prod]}
+      gp_platform: {type: dict, required: true}

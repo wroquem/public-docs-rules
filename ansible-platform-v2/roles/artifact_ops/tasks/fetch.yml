@@ -1,0 +1,42 @@
+---
+- name: Artefacto | Validar contrato
+  ansible.builtin.include_tasks: preflight.yml
+- name: Artefacto | Validar solicitud y política
+  ansible.builtin.assert:
+    that:
+    - artifact_ops_request_id is match('^[A-Za-z0-9_-]{1,80}$')
+    - artifact_ops_artifact.type in ['tgz', 'wheel', 'war', 'ear', 'zip']
+    - artifact_ops_signing_key is match('^/[^\n]+$')
+    quiet: true
+- name: Artefacto | Crear directorio privado
+  ansible.builtin.file:
+    path: "/tmp/gp-artifact-{{ artifact_ops_request_id }}"
+    state: directory
+    mode: '0700'
+- name: Artefacto | Verificar firma OCI
+  ansible.builtin.command:
+    argv: [cosign, verify, '--key', "{{ artifact_ops_signing_key }}", "{{ artifact_ops_artifact.ref | regex_replace('^oci://', '') }}"]
+  changed_when: false
+  no_log: true
+- name: Artefacto | Descargar contenido OCI
+  ansible.builtin.command:
+    argv: [oras, pull, "{{ artifact_ops_artifact.ref | regex_replace('^oci://', '') }}", '--output', "/tmp/gp-artifact-{{ artifact_ops_request_id }}"]
+  changed_when: true
+  no_log: true
+- name: Artefacto | Localizar archivo único
+  ansible.builtin.find:
+    paths: "/tmp/gp-artifact-{{ artifact_ops_request_id }}"
+    file_type: file
+    recurse: false
+  register: __gp_artifact_files
+- name: Artefacto | Exigir archivo único
+  ansible.builtin.assert:
+    that:
+    - __gp_artifact_files.matched == 1
+    quiet: true
+- name: Artefacto | Publicar artefacto verificado
+  ansible.builtin.set_fact:
+    __gp_artifact:
+      path: "{{ __gp_artifact_files.files[0].path }}"
+      digest: "{{ artifact_ops_artifact.digest }}"
+      ref: "{{ artifact_ops_artifact.ref }}"

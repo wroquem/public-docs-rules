@@ -1,0 +1,10 @@
+---
+artifact:
+  type: zip
+  ref: oci://registry.example.com/apps/orders-web:1.0.0
+  digest: sha256:4444444444444444444444444444444444444444444444444444444444444444
+site:
+  name: orders
+  application_pool: orders-pool
+  port: 8080
+target_ref: orders-iis

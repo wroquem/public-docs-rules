@@ -1,0 +1,71 @@
+---
+- name: Fuente | Crear directorio temporal
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: gp-source-
+  register: __gp_source_tmp
+- name: Fuente | Publicar directorio para limpieza
+  ansible.builtin.set_fact:
+    __gp_source: {workdir: "{{ __gp_source_tmp.path }}"}
+- name: Fuente | Crear helper de autenticación
+  ansible.builtin.copy:
+    dest: "{{ __gp_source_tmp.path }}/askpass"
+    mode: '0700'
+    content: |
+      #!/bin/sh
+      case "$1" in
+        *Username*) printf '%s\n' x-access-token ;;
+        *) printf '%s\n' "$GP_GIT_TOKEN" ;;
+      esac
+  no_log: true
+- name: Fuente | Validar parámetros
+  ansible.builtin.assert:
+    that:
+    - deploy_source_ops_path == 'deployment'
+    - deploy_source_ops_repository is match('^https://[^/@]+(/[^@]*)?$')
+    - deploy_source_ops_ref is match('^[A-Za-z0-9][A-Za-z0-9._/-]*$')
+    quiet: true
+  no_log: true
+- name: Fuente | Clonar revisión dispersa
+  ansible.builtin.command:
+    argv: [git, clone, '--filter=blob:none', '--no-checkout', '--sparse', '--', "{{ deploy_source_ops_repository }}", "{{ __gp_source_tmp.path }}/repo"]
+  changed_when: true
+  environment:
+    GIT_ASKPASS: "{{ __gp_source_tmp.path }}/askpass"
+    GP_GIT_TOKEN: "{{ deploy_source_ops_token }}"
+    GIT_TERMINAL_PROMPT: '0'
+  no_log: true
+- name: Fuente | Seleccionar deployment
+  ansible.builtin.command:
+    argv: [git, sparse-checkout, set, deployment]
+    chdir: "{{ __gp_source_tmp.path }}/repo"
+  changed_when: true
+- name: Fuente | Fijar revisión
+  ansible.builtin.command:
+    argv: [git, checkout, '--detach', "{{ deploy_source_ops_ref }}"]
+    chdir: "{{ __gp_source_tmp.path }}/repo"
+  changed_when: true
+  environment:
+    GIT_ASKPASS: "{{ __gp_source_tmp.path }}/askpass"
+    GP_GIT_TOKEN: "{{ deploy_source_ops_token }}"
+    GIT_TERMINAL_PROMPT: '0'
+  no_log: true
+- name: Fuente | Rechazar enlaces simbólicos
+  ansible.builtin.command:
+    argv:
+    - python3
+    - "{{ role_path }}/files/check_links.py"
+    - "{{ __gp_source_tmp.path }}/repo/deployment"
+  changed_when: false
+- name: Fuente | Resolver commit
+  ansible.builtin.command:
+    argv: [git, rev-parse, HEAD]
+    chdir: "{{ __gp_source_tmp.path }}/repo"
+  register: __gp_source_commit
+  changed_when: false
+- name: Fuente | Publicar fuente
+  ansible.builtin.set_fact:
+    __gp_source:
+      directory: "{{ __gp_source_tmp.path }}/repo/deployment"
+      commit: "{{ __gp_source_commit.stdout }}"
+      workdir: "{{ __gp_source_tmp.path }}"

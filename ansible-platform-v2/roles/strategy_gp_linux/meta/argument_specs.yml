@@ -1,0 +1,13 @@
+---
+argument_specs:
+  main:
+    short_description: Orquesta el despliegue de la familia linux
+    options:
+      gp_context: {type: dict, required: true}
+      gp_adapter:
+        type: str
+        required: true
+        choices: [nodejs, python, websphere, weblogic]
+      gp_config: {type: dict, required: true}
+      gp_targets: {type: dict, required: true}
+      gp_credentials: {type: dict, required: true, no_log: true}

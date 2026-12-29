@@ -1,0 +1,15 @@
+---
+- name: Configuración | Validar índice, archivos y destino
+  ansible.builtin.command:
+    argv: [python3, "{{ role_path }}/files/load.py", "{{ playbook_dir }}/.."]
+    stdin: >-
+      {{ {'directory': deploy_config_ops_directory, 'family': deploy_config_ops_family,
+          'project': deploy_config_ops_project, 'environment': deploy_config_ops_environment,
+          'dispatch': deploy_config_ops_dispatch, 'platform': deploy_config_ops_platform} | to_json }}
+  register: __gp_load_result
+  changed_when: false
+- name: Configuración | Publicar resultados
+  ansible.builtin.set_fact:
+    __gp_index: "{{ (__gp_load_result.stdout | from_json).index }}"
+    __gp_config: "{{ (__gp_load_result.stdout | from_json).config }}"
+    __gp_targets: "{{ (__gp_load_result.stdout | from_json).targets }}"

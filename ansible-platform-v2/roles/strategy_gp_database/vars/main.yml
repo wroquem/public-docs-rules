@@ -1,0 +1,8 @@
+---
+strategy_gp_database_dispatch:
+  relational:
+    oracle: database_adapter_oracle
+    postgresql: database_adapter_postgresql
+    teradata: database_adapter_teradata
+  nonrelational:
+    mongodb: database_adapter_mongodb

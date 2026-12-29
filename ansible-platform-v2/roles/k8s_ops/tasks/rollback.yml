@@ -1,0 +1,15 @@
+---
+- name: Restaurar revisión Helm
+  ansible.builtin.command:
+    argv:
+    - helm
+    - rollback
+    - "{{ k8s_ops_release }}"
+    - "{{ k8s_ops_revision | string }}"
+    - --namespace
+    - "{{ k8s_ops_namespace }}"
+    - --wait
+  environment:
+    KUBECONFIG: "{{ k8s_ops_kubeconfig }}"
+  changed_when: true
+  no_log: true

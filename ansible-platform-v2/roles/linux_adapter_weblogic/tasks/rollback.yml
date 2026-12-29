@@ -1,0 +1,14 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+- name: WebLogic | Restaurar snapshot
+  ansible.builtin.include_role:
+    name: weblogic_ops
+    tasks_from: rollback
+  vars:
+    weblogic_ops_command: "{{ linux_target.command }}"
+    weblogic_ops_name: "{{ gp_context.project }}"
+    weblogic_ops_snapshot: "{{ __gp_snapshot }}"
+    weblogic_ops_admin_url: "{{ linux_target.admin_url }}"
+    weblogic_ops_username: "{{ gp_credentials.weblogic_username }}"
+    weblogic_ops_password: "{{ gp_credentials.weblogic_password }}"
+  no_log: true

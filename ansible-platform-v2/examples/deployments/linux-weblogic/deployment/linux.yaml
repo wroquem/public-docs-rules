@@ -1,0 +1,6 @@
+---
+artifact:
+  type: ear
+  ref: oci://registry.example.com/apps/orders-java:1.0.0
+  digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+target_ref: orders-cluster

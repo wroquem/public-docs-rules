@@ -1,0 +1,45 @@
+---
+argument_specs:
+  deploy:
+    short_description: Despliega EAR o WAR
+    options:
+      websphere_ops_command: &id001
+        type: path
+        required: true
+      websphere_ops_name: &id002
+        type: str
+        required: true
+      websphere_ops_admin_url: &id003
+        type: str
+        required: true
+      websphere_ops_username: &id004
+        type: str
+        required: true
+        no_log: true
+      websphere_ops_password: &id005
+        type: str
+        required: true
+        no_log: true
+      websphere_ops_artifact_path:
+        type: path
+        required: true
+      websphere_ops_artifact_type:
+        type: str
+        required: true
+        choices:
+        - ear
+        - war
+      websphere_ops_cluster:
+        type: str
+        required: true
+  rollback:
+    short_description: Restaura el snapshot
+    options:
+      websphere_ops_command: *id001
+      websphere_ops_name: *id002
+      websphere_ops_admin_url: *id003
+      websphere_ops_username: *id004
+      websphere_ops_password: *id005
+      websphere_ops_snapshot:
+        type: path
+        required: true

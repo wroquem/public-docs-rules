@@ -1,0 +1,26 @@
+---
+argument_specs:
+  acquire:
+    short_description: acquire
+    options:
+      lock_ops_key:
+        type: str
+        required: true
+      lock_ops_owner:
+        type: str
+        required: true
+      lock_ops_backend:
+        type: dict
+        required: true
+  release:
+    short_description: release
+    options:
+      lock_ops_key:
+        type: str
+        required: true
+      lock_ops_owner:
+        type: str
+        required: true
+      lock_ops_backend:
+        type: dict
+        required: true

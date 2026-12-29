@@ -1,0 +1,8 @@
+---
+database_type: relational
+engine: teradata
+migration:
+  tool: bteq
+  scripts:
+  - migrations/001-create-orders.sql
+target_ref: orders-warehouse

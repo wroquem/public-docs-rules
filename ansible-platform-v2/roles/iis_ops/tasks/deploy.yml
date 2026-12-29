@@ -1,0 +1,10 @@
+---
+- name: Configurar sitio IIS
+  microsoft.iis.website:
+    name: "{{ iis_ops_name }}"
+    physical_path: "{{ iis_ops_path }}"
+    bindings:
+      set:
+        - protocol: http
+          binding_information: "*:{{ iis_ops_port }}:"
+    state: started

@@ -1,0 +1,6 @@
+---
+- name: Fuente | Limpiar temporales
+  ansible.builtin.file:
+    path: "{{ __gp_source.workdir }}"
+    state: absent
+  when: __gp_source.workdir is defined

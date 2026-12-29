@@ -1,0 +1,9 @@
+---
+artifact:
+  type: wheel
+  ref: oci://registry.example.com/apps/orders:1.0.0
+  digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+runtime:
+  server: gunicorn
+  entrypoint: orders:app
+  port: 8080

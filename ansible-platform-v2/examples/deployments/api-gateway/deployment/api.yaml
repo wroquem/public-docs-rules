@@ -1,0 +1,6 @@
+---
+api:
+  definition: openapi.yaml
+  route: /orders
+  policy: standard
+target_ref: gateway-prod

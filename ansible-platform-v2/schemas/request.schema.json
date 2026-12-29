@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://goldenpath.example.com/schemas/request.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["gp_family", "gp_project", "gp_ref", "gp_environment", "gp_request_id"],
+  "properties": {
+    "gp_family": {"enum": ["k8s", "linux", "windows", "api", "database"]},
+    "gp_project": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "gp_ref": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"},
+    "gp_environment": {"enum": ["dev", "staging", "prod"]},
+    "gp_request_id": {"type": "string", "format": "uuid"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"gp_environment": {"const": "prod"}}, "required": ["gp_environment"]},
+      "then": {"properties": {"gp_ref": {"pattern": "^[0-9a-f]{40}$"}}}
+    }
+  ]
+}
