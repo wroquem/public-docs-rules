@@ -1,6 +1,6 @@
 # Golden path de despliegue con Ansible
 
-Del rol atómico al Job Template: cómo se arman las capas, cómo viaja cada variable desde el JSON y cómo `deploy_k8s` aplica manifiestos de Kubernetes con una sola estrategia.
+Tres capas de código dentro de un plano de ejecución: cómo se arman las capas, cómo corren en el Execution Environment, cómo viaja cada variable desde el JSON y cómo `deploy_k8s` aplica manifiestos de Kubernetes con una sola estrategia.
 
 [Inicio](../../../index.html) · [OpenShift y API](../../openshift/buenas-practicas-despliegue-oc-api/index.md) · [Objetos YAML](../../kubernetes/buenas-practicas-objetos-yaml/index.md) · [Golden path Ansible](../../ansible/golden-path-deploy-k8s/index.md) · [Credenciales y secretos](../estrategia-credenciales-secretos/index.md) · Versión HTML: [index.html](index.html)
 
@@ -10,23 +10,23 @@ Del rol atómico al Job Template: cómo se arman las capas, cómo viaja cada var
 
 El Golden Path tiene un único playbook, `playbooks/deploy-k8s.yml`, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm.
 
-Usa este camino repetible para desplegar manifiestos: la herramienta de release o AAP lanza el playbook, que ejecuta `deploy_k8s`. La estrategia coordina `file_ops`, `k8s_ops` y `deploy_record` para gestionar artefactos, operaciones y registro. Las credenciales se resuelven y se inyectan fuera de la estrategia.
+Usa este camino repetible para desplegar manifiestos: el orquestador (Job Template de AAP/AWX o pipeline de CI) lanza el playbook dentro de un Execution Environment, y el playbook delgado llama a un único rol estratégico, publicado como `deploy_k8s`. Ese rol coordina los roles atómicos `file_ops`, `archive_ops`, `lock_ops` y `k8s_ops` y el rol de registro del despliegue `deploy_record` para gestionar artefactos, operaciones y registro. Las credenciales se resuelven y se inyectan fuera del rol estratégico.
 
 ## Arquitectura: tres planos desacoplados
 
 ```mermaid
 flowchart LR
   I["Plano de Inyección: Orquestador, AAP o CI/CD"] -->|"credenciales resueltas y referencias"| D["Plano de Despliegue: deploy_k8s"]
-  L["Plano de Ciclo de Vida: estrategia separada"] -->|"mantiene credenciales en la bóveda"| I
+  L["Plano de Ciclo de Vida: estrategia separada"] -->|"mantiene credenciales en el gestor de secretos"| I
   D -->|"manifiestos por API"| K["Kubernetes"]
-  R["Secretos de aplicación: OpenBao Agent / Injector / CSI"] --> K
+  R["Secretos de aplicación: agente, inyector o driver CSI del gestor de secretos"] --> K
 ```
 
-1. **Plano de Despliegue:** `deploy_k8s` usa credenciales ya resueltas, con 0 % de acceso a bóvedas y 0 % de ciclo de vida de secretos. El contrato universal es `<rol>_credentials`, un mapa nombrado, y `credential_ref` para seleccionar una entrada. Falla rápido si falta la credencial, es inválida o el destino la rechaza.
-2. **Plano de Inyección:** Un orquestador, AAP con credenciales externas o CI/CD resuelve e inyecta los valores. En Ansible Core puro, el archivo de variables del borde puede usar `lookup('secret', ...)` con CyberArk CCP, OpenBao o HashiCorp Vault.
-3. **Plano de Ciclo de Vida de Secretos:** una estrategia separada usa `secrets_ops` para escritura, rotación y vencimientos, y `k8s_ops` con `token_check` y `token_renew` cuando corresponda. Para secretos de aplicación en runtime, usa OpenBao Agent en VMs y OpenBao Agent Injector o CSI en Kubernetes. External Secrets Operator se contempla solo para escenarios Kubernetes multi-bóveda.
+1. **Plano de Despliegue:** `deploy_k8s` usa credenciales ya resueltas, con 0 % de acceso a gestores de secretos y 0 % de ciclo de vida de secretos. El contrato universal es `<rol>_credentials`, un mapa nombrado, y `credential_ref` para seleccionar una entrada. Falla rápido si falta la credencial, es inválida o el destino la rechaza.
+2. **Plano de Inyección:** Un orquestador, AAP con credenciales externas o CI/CD resuelve e inyecta los valores. En Ansible Core puro, el archivo de variables del borde puede usar `lookup('secret', ...)` contra un proveedor central de credenciales, un gestor de secretos compatible con KV v2 o variables de entorno.
+3. **Plano de Ciclo de Vida de Secretos:** una estrategia separada usa `secrets_ops` para escritura, rotación y vencimientos, y `k8s_ops` con `token_check` y `token_renew` cuando corresponda. Para secretos de aplicación en runtime, usa el agente del gestor de secretos en VMs y su inyector o el driver CSI en Kubernetes. External Secrets Operator se contempla solo para escenarios Kubernetes con varios gestores.
 
-El mismo contrato de mapa nombrado y referencias aplica a futuros Golden Paths, incluidos servidores tradicionales y bases de datos.
+El mismo contrato de mapa nombrado y referencias aplica a otros Golden Paths, como los de servidores tradicionales y bases de datos.
 
 <a id="capas"></a>
 ## Las capas, de abajo hacia arriba
@@ -35,37 +35,368 @@ El mismo contrato de mapa nombrado y referencias aplica a futuros Golden Paths, 
 
 ```mermaid
 flowchart LR
-  A["Job Template"] --> B["playbook deploy-k8s.yml"] --> C["deploy_k8s"] --> D["adaptador OpenShift"] --> E["roles atómicos"] --> F["API del clúster"]
+  A["Orquestador: Job Template de AAP/AWX o pipeline de CI"] -->|"lanza dentro de"| X["Execution Environment (imagen por digest)"]
+  X --> B["playbook deploy-k8s.yml"] --> C["rol estratégico deploy_k8s"] --> D["adaptador OpenShift"] --> E["roles atómicos"] --> F["API del clúster"]
   G["extra_vars y archivo del entorno"] -->|"variables"| C
   G -->|"variables para cada operación"| E
 ```
 
-Seis capas. Los roles atómicos hacen una sola cosa; la estrategia los encadena; el playbook solo llama a la estrategia; el Execution Environment trae las herramientas (no las variables); el Job Template junta todo y recibe el JSON; la herramienta de release lo lanza por la API de AAP.
+El estándar tiene tres capas de código. Los roles atómicos hacen una sola cosa; el rol estratégico los encadena con preflight, `block`, `rescue` y `always`; el playbook delgado solo llama al rol estratégico. El estándar nombra los roles estratégicos `strategy_*` y los atómicos `*_ops`. Esta guía describe los roles publicados por su responsabilidad: `deploy_k8s` es el rol estratégico que orquesta el despliegue y `deploy_record` registra el inicio y el cierre del despliegue. Las tres capas se ejecutan siempre dentro de un Execution Environment (EE). El EE no es una cuarta capa: es el plano de ejecución, que define dónde y con qué herramientas corre el código (no las variables). El orquestador lanza la ejecución, recibe el JSON, aporta inventario y credenciales y selecciona la imagen del EE. Consulta [Plano de ejecución: Execution Environment](#plano-ejecucion).
 
-Capas: del rol atómico al Job Template
-
-**Capas: del rol atómico al Job Template**
+**Tres capas de código dentro del plano de ejecución**
 
 ```mermaid
 flowchart TD
-  A["6. Herramienta de release / API de AAP<br/>POST …/job_templates/#lt;id#gt;/launch/<br/>JSON de extra_vars"] -->|"llama a"| B["5. Job Template en AAP<br/>Playbook, inventario, credenciales, Execution Environment<br/>Survey / extra_vars al lanzar"]
-  B -->|"llama a"| C["4. Execution Environment (imagen de contenedor)<br/>ansible-core, kubernetes.core, oc / kubectl<br/>colección del gestor de secretos, librería Python kubernetes<br/>Aporta herramientas y colecciones, no variables"]
-  C -->|"llama a"| D["3. Playbook deploy-k8s.yml<br/>hosts: {{ target }}<br/>roles: deploy_k8s"]
-  D -->|"llama a"| E["2. deploy_k8s<br/>1. Preflight; 7. valida y clasifica por kind y namespace<br/>block / rescue / always, rollout_restart"]
-  E -->|"llama a"| F["1. Roles atómicos"]
+  O["Orquestador: Job Template de AAP/AWX o pipeline de CI<br/>POST …/job_templates/#lt;id#gt;/launch/ con el JSON de extra_vars<br/>Aporta playbook, inventario, credenciales y la imagen del Execution Environment"] -->|"lanza dentro de"| EE
+  subgraph EE["Plano de ejecución: Execution Environment (imagen de contenedor por digest)<br/>ansible-core, ansible-runner, kubernetes.core, kubectl / helm<br/>biblioteca Python kubernetes, colecciones de autenticación<br/>Aporta herramientas y colecciones, no variables"]
+    D["3. Playbook delgado deploy-k8s.yml<br/>hosts: {{ target }}<br/>roles: deploy_k8s"] -->|"llama a"| E["2. Rol estratégico (convención strategy_*)<br/>publicado como deploy_k8s<br/>1. Preflight; 7. valida y clasifica por kind y namespace<br/>block / rescue / always, rollout_restart"]
+    E -->|"llama a"| F["1. Roles atómicos (convención *_ops)"]
+  E -->|"llama a"| J
+  end
   G["Credenciales resueltas e inyectadas externamente"] --> E
   F --> H["file_ops: 4. download / download_auth según deploy_k8s_artifact_credential_ref; 15. delete"]
   F --> I["archive_ops: 5. extract"]
-  F --> J["3. deploy_record.start / 15. finish: abre y cierra el registro"]
+  J["Registro del despliegue, rol publicado deploy_record<br/>3. start / 15. finish: abre y cierra el registro"]
   F --> K["k8s_ops: 6. render_manifests (opc.), 7. classify, 8. connect, 9. dry-run server-side, 10. info, 11. apply,<br/>12. rollout_restart, 13. rollout_status, 14. rollback / apply<br/>Opera el clúster por API"]
 ```
+
+<a id="plano-ejecucion"></a>
+## Plano de ejecución: Execution Environment
+
+El Execution Environment (EE) es una imagen de contenedor que trae `ansible-core`, `ansible-runner`, las colecciones, las bibliotecas Python y los binarios que necesita el Golden Path. Responde a dónde y con qué se ejecuta el código; no es una capa de código. Los roles nunca saben en qué imagen corren: el mismo código corre igual con `ansible-navigator` en el nodo de control, en un pipeline de CI y en AAP/AWX.
+
+Toda ejecución del estándar pasa por un EE: `ansible-navigator run` en el nodo de control o en el pipeline de CI, y el Job Template en AAP/AWX. `ansible-playbook` solo se invoca dentro del contenedor del EE, nunca instalado en el host.
+
+**Ciclo de vida de la imagen y consumo por digest**
+
+```mermaid
+flowchart LR
+  subgraph CI["Pipeline de CI"]
+    Y["execution-environment.yml (version: 3)"] --> B["ansible-builder build"] --> S["SBOM y firma de artefactos"] --> P["Publicación en el registro OCI privado"]
+  end
+  P -->|"digest sha256"| N["ansible-navigator.yml: execution-environment.image"]
+  P -->|"digest sha256"| A["AAP/AWX: Execution Environment del Job Template"]
+  N --> R["Ejecución en el contenedor: las 3 capas de código"]
+  A --> R
+```
+
+<a id="ee-nodo-control"></a>
+### Mínimo del nodo de control
+
+El nodo de control solo necesita lo imprescindible para lanzar el contenedor:
+
+- Un motor de contenedores: Podman (preferido, sin demonio y con ejecución sin privilegios) o Docker.
+- Python 3.10 o superior.
+- `ansible-navigator` fijado en la versión exacta 26.11.1, instalado en un entorno virtual dedicado.
+- Acceso al registro OCI privado, con la sesión del motor iniciada fuera del repositorio (`podman login registry.example.com`).
+
+```bash
+python3 -m venv "${HOME}/.venvs/navigator"
+"${HOME}/.venvs/navigator/bin/python" -m pip install "ansible-navigator==26.11.1"
+"${HOME}/.venvs/navigator/bin/ansible-navigator" --version
+```
+
+No instales `ansible-core` en el host: `ansible-core`, las colecciones y las herramientas viven dentro de la imagen. Las conexiones SSH hacia hosts gestionados salen desde el contenedor, no desde el host. `ansible-builder` no se instala en el nodo de control: corre en el pipeline de CI.
+
+<a id="ee-imagen"></a>
+### La imagen
+
+Construye la imagen en el pipeline de CI con `ansible-builder` 3.x y el esquema `version: 3`. `ansible-builder` 3.x exige imágenes base basadas en RPM (`dnf`); las imágenes Debian, Ubuntu y Alpine no están soportadas. `ansible-builder` 3.2 requiere Python 3.11 o superior en el runner del pipeline.
+
+Fija todo, sin `latest` ni rangos abiertos:
+
+| Componente | Versión fijada | Dónde se fija |
+| --- | --- | --- |
+| Imagen base | `registry.example.com/base/ubi9@sha256:...` | `images.base_image.name`, siempre por digest. |
+| `ansible-builder` | 3.2.0 | Pipeline de CI. |
+| `ansible-navigator` | 26.11.1 | Nodo de control. |
+| `ansible-core` | 2.22.1 | `dependencies.ansible_core.package_pip`. |
+| `ansible-runner` | 2.4.3 | `dependencies.ansible_runner.package_pip`. |
+| Intérprete Python de la imagen | `python3.14` (AppStream de UBI 9) | `dependencies.python_interpreter`. |
+| `kubernetes.core`, `community.okd`, `ansible.posix` | Versión exacta de cada colección | `dependencies.galaxy.collections`. |
+| Biblioteca Python `kubernetes` y dependencias | Versión exacta | `dependencies.python`. |
+| `helm` y `kubectl` | Versión exacta con checksum SHA-256 verificado | `additional_build_steps.append_final`. |
+
+Incluye además los plugins o colecciones de autenticación que exija el sabor de clúster; para OpenShift, `community.okd` 6.0.0, la colección comunitaria pública de la que se construye la colección downstream `redhat.openshift`. Antes de subir una versión, confirma que cada colección soporta el `ansible-core` fijado.
+
+`ansible-core` 2.22.1 exige Python 3.13 o superior (metadatos en PyPI). La base UBI 9 publica en AppStream `python3.11`, `python3.12` y `python3.14`, pero no `python3.13`; por eso la imagen instala `python3.14`, que `ansible-core` 2.22.1 declara compatible. `ansible-runner` 2.4.3 declara `>=3.9` y sus clasificadores llegan a 3.12: ejecuta las pruebas de la imagen antes de publicarla. Si cambias la base o la versión de `ansible-core`, verifica de nuevo la pareja intérprete y `ansible-core`.
+
+Las colecciones fijadas declaran un mínimo de `ansible-core` 2.16 (`kubernetes.core` 6.6.0, `community.okd` 6.0.0 y `ansible.posix` 2.2.2), que 2.22.1 cumple; `community.okd` 6.0.0 exige además `kubernetes.core` 6.0.0 o superior. Ese mínimo no prueba que su CI cubra 2.22: valida el conjunto con las pruebas de la imagen.
+
+```yaml
+---
+# execution-environment.yml
+version: 3
+images:
+  base_image:
+    name: registry.example.com/base/ubi9@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+options:
+  package_manager_path: /usr/bin/dnf
+dependencies:
+  python_interpreter:
+    package_system: python3.14
+    python_path: /usr/bin/python3.14
+  ansible_core:
+    package_pip: ansible-core==2.22.1
+  ansible_runner:
+    package_pip: ansible-runner==2.4.3
+  galaxy:
+    collections:
+      - name: kubernetes.core
+        version: 6.6.0
+      - name: community.okd
+        version: 6.0.0
+      - name: ansible.posix
+        version: 2.2.2
+  python:
+    - kubernetes==37.0.3
+    - PyYAML==6.0.3
+    - jsonpatch==1.33
+  system:
+    - openssh-clients [platform:rpm]
+    - tar [platform:rpm]
+    - gzip [platform:rpm]
+additional_build_steps:
+  append_final:
+    - RUN set -eux; curl -fsSL -o /tmp/helm.tar.gz https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz; echo "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd  /tmp/helm.tar.gz" | sha256sum -c -; tar -xzf /tmp/helm.tar.gz -C /tmp; install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm; rm -rf /tmp/helm.tar.gz /tmp/linux-amd64; helm version --short
+    - RUN set -eux; curl -fsSL -o /tmp/kubectl https://dl.k8s.io/release/v1.38.0/bin/linux/amd64/kubectl; echo "1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd  /tmp/kubectl" | sha256sum -c -; install -m 0755 /tmp/kubectl /usr/local/bin/kubectl; rm -f /tmp/kubectl; kubectl version --client
+```
+
+Usa el checksum que publica cada proyecto para la versión y la arquitectura elegidas, y sustituye el digest de la imagen base por el de tu registro. Con una imagen base mínima, que trae `microdnf` en lugar de `dnf`, ajusta `options.package_manager_path`. El detalle del binario Helm está en [Binario Helm v3 en el Execution Environment](#helm-ee).
+
+Construye, genera el SBOM, firma y verifica en el pipeline de CI. Los ejemplos usan Syft y Cosign como herramientas de referencia:
+
+```bash
+python3 -m pip install "ansible-builder==3.2.0"
+
+ansible-builder build \
+  --file execution-environment.yml \
+  --context ./context \
+  --container-runtime podman \
+  --tag registry.example.com/ee/golden-path-k8s:1.0.0 \
+  --verbosity 2
+
+podman push --digestfile ee.digest registry.example.com/ee/golden-path-k8s:1.0.0
+EE_REF="registry.example.com/ee/golden-path-k8s@$(cat ee.digest)"
+
+# SBOM de la imagen publicada.
+syft "${EE_REF}" --output spdx-json=ee-sbom.spdx.json
+
+# Firma de la imagen y atestación del SBOM.
+cosign sign --yes "${EE_REF}"
+cosign attest --yes --type spdxjson --predicate ee-sbom.spdx.json "${EE_REF}"
+
+# Verificación antes de promover el digest.
+cosign verify \
+  --certificate-identity "<identidad-del-pipeline>" \
+  --certificate-oidc-issuer "<emisor-oidc>" \
+  "${EE_REF}"
+cosign verify-attestation --type spdxjson \
+  --certificate-identity "<identidad-del-pipeline>" \
+  --certificate-oidc-issuer "<emisor-oidc>" \
+  "${EE_REF}"
+```
+
+El tag (`1.0.0`) es solo un nombre legible; la identidad de la imagen es el digest. Publica el digest como salida del pipeline y consúmelo siempre así, nunca por tag. Para actualizar la base, una colección o una herramienta, construye una versión nueva con un digest nuevo y promuévela; no reescribas un tag existente. Comprueba la imagen publicada antes de promoverla:
+
+```bash
+podman run --rm "${EE_REF}" ansible --version
+podman run --rm "${EE_REF}" ansible-galaxy collection list
+podman run --rm "${EE_REF}" ansible-doc kubernetes.core.k8s
+```
+
+<a id="ee-configuracion"></a>
+### En el repositorio: `ansible.cfg` y `ansible-navigator.yml`
+
+La configuración viaja con el repositorio y nunca vive en `/etc/ansible` ni en `~/.ansible.cfg` del host: el mismo repositorio se ejecuta igual en cualquier nodo de control, en CI y en AAP. Cada archivo cubre un ámbito:
+
+| Archivo | Ámbito |
+| --- | --- |
+| `ansible.cfg` | Comportamiento de Ansible dentro del contenedor: rutas, `forks`, `pipelining`, timeouts y `host_key_checking`. |
+| `ansible-navigator.yml` | Cómo se lanza el contenedor: imagen por digest, política de descarga, motor, variables de entorno que se pasan y montajes. |
+
+Contenido de `ansible.cfg`:
+
+```ini
+# ansible.cfg
+[defaults]
+inventory = ./inventories/dev/hosts.yml
+roles_path = ./roles
+lookup_plugins = ./plugins/lookup
+callbacks_enabled = ansible.posix.profile_tasks
+gathering = explicit
+forks = 10
+strategy = linear
+timeout = 20
+host_key_checking = True
+interpreter_python = auto_silent
+retry_files_enabled = False
+display_args_to_stdout = False
+
+[privilege_escalation]
+become = False
+
+[ssh_connection]
+pipelining = True
+retries = 3
+ssh_args = -o ControlMaster=auto -o ControlPersist=60s -o StrictHostKeyChecking=yes -o BatchMode=yes
+```
+
+- `lookup_plugins` carga el adaptador `secret`; las rutas relativas se resuelven desde el directorio del proyecto, que `ansible-navigator` monta en el contenedor.
+- `callbacks_enabled = ansible.posix.profile_tasks` muestra el tiempo por tarea; la colección `ansible.posix` va en la imagen.
+- `gathering = explicit` recoge facts solo cuando un rol los pide.
+- `forks`, `timeout`, `pipelining` y `host_key_checking` se declaran de forma explícita aunque el Golden Path de Kubernetes use un solo host; consulta [Escala](#ee-escala).
+- `display_args_to_stdout = False` evita mostrar los argumentos de las tareas, que pueden llevar datos sensibles.
+
+Contenido de `ansible-navigator.yml`:
+
+```yaml
+---
+# ansible-navigator.yml
+ansible-navigator:
+  mode: stdout
+  ansible:
+    config:
+      path: ./ansible.cfg
+  execution-environment:
+    enabled: true
+    container-engine: podman
+    image: registry.example.com/ee/golden-path-k8s@sha256:a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+    pull:
+      policy: missing
+    environment-variables:
+      pass:
+        - ANSIBLE_SECRET_BACKEND
+        - ANSIBLE_SECRET_FIELD
+        - ANSIBLE_SECRET_KV_MOUNT
+        - ANSIBLE_SECRET_KV_CA_CERT
+        - ANSIBLE_SECRET_KV_VERIFY_SSL
+        - ANSIBLE_SECRET_KV_TIMEOUT
+        # Agrega aquí las variables ANSIBLE_SECRET_* propias del backend elegido.
+        - https_proxy
+        - no_proxy
+      set:
+        SSL_CERT_FILE: /etc/pki/ca-trust/corporate-ca.pem
+    volume-mounts:
+      - src: /etc/pki/ca-trust/source/anchors/corporate-ca.pem
+        dest: /etc/pki/ca-trust/corporate-ca.pem
+        options: ro
+      - src: /run/secrets/golden-path/client.crt
+        dest: /run/secrets/client.crt
+        options: ro
+      - src: /run/secrets/golden-path/client.key
+        dest: /run/secrets/client.key
+        options: ro
+  logging:
+    level: warning
+    append: true
+    file: ./logs/ansible-navigator.log
+  playbook-artifact:
+    enable: false
+```
+
+- `execution-environment.image` referencia la imagen por digest; sin tag, para que el contenido sea inmutable.
+- `execution-environment.pull.policy` admite `always`, `missing`, `never` y `tag`. Con una imagen por digest, usa `missing`: el contenido de un digest no cambia, así que solo se descarga la primera vez. Reserva `always` y `tag` para imágenes referenciadas por tag, y `never` para nodos sin acceso al registro con la imagen ya cargada.
+- `execution-environment.container-engine` fija `podman` o `docker` en lugar de depender de la detección automática.
+- `execution-environment.environment-variables.pass` copia desde el host solo las variables nombradas: las `ANSIBLE_SECRET_*` del lookup y las de proxy. `set` define valores no secretos, como `SSL_CERT_FILE`. Los valores secretos nunca van en este archivo.
+- `execution-environment.volume-mounts` monta en solo lectura la CA corporativa y, si el backend exige mTLS, el certificado y la clave de cliente. En hosts con SELinux, añade a `options` la etiqueta `z` o `Z` según la política del nodo. `ansible-navigator` rechaza un montaje cuyo `src` no existe: elimina las entradas de certificado y clave si el backend no usa mTLS.
+- `mode: stdout` imprime la salida como `ansible-playbook`, apta para terminal y CI.
+- `ansible.config.path` apunta al `ansible.cfg` del repositorio.
+- `playbook-artifact.enable: false` evita guardar en disco un artefacto con el detalle de cada ejecución.
+
+Las rutas de origen (`src`) de los montajes pertenecen al nodo de control y las inyecta el entorno; en CI, el pipeline las crea desde su gestor de secretos y las elimina al terminar.
+
+<a id="ee-escala"></a>
+### Escala: forks, strategy y serial
+
+- **`forks`:** declara siempre su valor en `ansible.cfg`. Cada fork es un proceso del contenedor con su propia memoria; dimensiona `forks` según los hosts por oleada y los recursos del contenedor, no según el total de la flota. En AAP, el campo Forks del Job Template prevalece sobre `ansible.cfg`: usa el mismo valor.
+- **`strategy`:** `linear` es el valor por defecto y el de este estándar. Usa `free` solo con una justificación documentada junto al play: tareas independientes entre hosts, sin dependencia de orden ni de oleadas.
+- **`serial`:** en flotas grandes, aplica el cambio por oleadas crecientes y corta con `max_fail_percentage`.
+
+```yaml
+- name: Aplicar el cambio por oleadas
+  hosts: "{{ target }}"
+  gather_facts: false
+  serial:
+    - 1
+    - "10%"
+    - "25%"
+    - "100%"
+  max_fail_percentage: 10
+  roles:
+    - <rol_estrategico>
+```
+
+La primera oleada, de un solo host, actúa como canario. Si en una oleada falla más del porcentaje indicado, el play se detiene antes de tocar los hosts restantes. Sustituye `<rol_estrategico>` por el rol estratégico del Golden Path.
+
+**Golden Path de Kubernetes.** `playbooks/deploy-k8s.yml` usa `hosts: localhost` o el nodo de control con conexión local: hay un solo host, así que `forks`, `strategy` y `serial` no aportan paralelismo dentro del job. La escala se obtiene lanzando varios jobs: despliegues de aplicaciones distintas corren en paralelo, limitados por la capacidad del orquestador, y `lock_ops.acquire` rechaza un segundo despliegue concurrente de la misma aplicación: crea con `mkdir` el directorio `<deploy_k8s_lock.dir>/<aplicación>.lock` y, si ya existe, falla con «Hay otro despliegue en curso» sin esperar ni encolar. Solo excluye entre ejecuciones que ven el mismo directorio de locks. Con contenedores de Execution Environment efímeros y conexión local, `/tmp` no se comparte entre jobs: para excluir entre contenedores, apunta `deploy_k8s_lock.dir` a un volumen compartido y persistente, montado en la misma ruta en todos los contenedores EE que ejecutan jobs. `deploy_k8s_lock.host` no sirve para esto: el rol exige conexión local y que ese valor sea el host del play o `localhost`. `lock_ops.acquire` reemplaza un lock con más de `deploy_k8s_lock.stale_seconds` de antigüedad sin comprobar si la corrida dueña sigue activa; define `deploy_k8s_lock.stale_seconds` por encima de la duración máxima esperada de un despliegue, o dos corridas podrían ejecutarse a la vez. La exclusión depende de ambas condiciones.
+
+**Golden Paths sobre flotas de servidores.** Un play que opera sobre un grupo de hosts por SSH declara `forks` dimensionado, `strategy: linear`, `serial` por oleadas y `max_fail_percentage`. Limita con `throttle` las tareas que tocan un recurso compartido. La clave SSH y `known_hosts` llegan al contenedor por montaje de solo lectura o por la credencial de máquina de AAP.
+
+<a id="ee-comandos"></a>
+### Comandos de ejecución
+
+La imagen, el motor y las variables salen de `ansible-navigator.yml`; no uses `--eei` cuando la imagen ya está fijada por digest en ese archivo. Ejecuta los comandos desde `ansible-platform`. `ansible-navigator` pasa a `ansible-playbook` los parámetros que no reconoce, como `--extra-vars`, `--check` y `--diff`.
+
+```bash
+# Sin render: el paquete trae manifiestos finales.
+ansible-navigator run playbooks/deploy-k8s.yml \
+  -i inventories/dev/hosts.yml \
+  --extra-vars @vars/deploy-k8s/dev.yml
+
+# Con render Helm: el paquete trae los valores del entorno.
+ansible-navigator run playbooks/deploy-k8s.yml \
+  -i inventories/dev/hosts.yml \
+  --extra-vars @examples/deploy-k8s-render/vars/11-completo.yml
+
+# Simulación con check mode y diff (no aplica con el render activado).
+ansible-navigator run playbooks/deploy-k8s.yml \
+  -i inventories/dev/hosts.yml \
+  --extra-vars @vars/deploy-k8s/dev.yml \
+  --check --diff
+
+# Plano de ciclo de vida de secretos: pasa las credenciales de administración solo en esta ejecución.
+ansible-navigator run playbooks/secrets-lifecycle.yml \
+  -i inventories/dev/hosts.yml \
+  --extra-vars @vars/secrets-lifecycle/example-multivault.yml \
+  --penv SECRETS_ADMIN_USERNAME \
+  --penv SECRETS_ADMIN_PASSWORD
+```
+
+Los nombres `SECRETS_ADMIN_USERNAME` y `SECRETS_ADMIN_PASSWORD` son los que nombran `username_env` y `password_env` en el archivo de variables.
+
+En AAP/AWX, el Job Template ejecuta dentro de su contenedor el equivalente de `ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml`. Cada opción de `ansible-navigator` tiene su par en el Job Template:
+
+| `ansible-navigator` | AAP/AWX |
+| --- | --- |
+| `execution-environment.image` (digest) | Execution Environment registrado con la misma imagen por digest, asignado al Job Template. |
+| `execution-environment.pull.policy: missing` | Opción de descarga del Execution Environment: descargar solo si la imagen no está presente. |
+| `playbooks/deploy-k8s.yml` | Playbook del Job Template, tomado del proyecto. |
+| `-i inventories/dev/hosts.yml` | Inventario del Job Template. |
+| `--extra-vars @vars/deploy-k8s/dev.yml` | Extra variables o Survey del Job Template. |
+| `environment-variables.pass` y `volume-mounts` | Credenciales del Job Template con inyectores de entorno y de archivo. |
+| `ansible.config.path` | El `ansible.cfg` del proyecto; el campo Forks del Job Template fija `forks`. |
+
+Lanza el Job Template desde la API como se describe en [El JSON del Job Template](#json).
+
+<a id="ee-reversibilidad"></a>
+### Reversibilidad: de `ansible-navigator` a AAP sin reconstruir
+
+La misma imagen, por el mismo digest, corre en AAP/AWX sin reconstruirla:
+
+1. Registra la imagen como Execution Environment en AAP/AWX con la referencia `registry.example.com/ee/golden-path-k8s@sha256:...` y una credencial de tipo registro de contenedores para descargarla.
+2. Asigna ese Execution Environment al Job Template.
+3. Mueve a las credenciales del Job Template las variables y los montajes que `ansible-navigator.yml` pasaba desde el host.
+4. Configura en el Job Template el mismo inventario, las mismas credenciales, las mismas variables de entorno, los mismos montajes y CA, y la misma red que usa `ansible-navigator`.
+
+Pasar de `ansible-navigator` local a AAP no exige reconstruir la imagen ni modificar roles, estrategias ni playbooks: lo único que cambia es quién lanza el contenedor y de dónde salen el inventario, las credenciales y las extra_vars. La paridad con AAP/AWX exige además el paso 4: sin ese mismo inventario, credenciales, entorno, montajes, CA y red, la misma imagen puede comportarse distinto. La vuelta de AAP a `ansible-navigator` es simétrica: el digest del Execution Environment del Job Template va en `execution-environment.image`.
 
 <a id="api-vs-oc"></a>
 ## Aplicación por API
 
 ### Por qué el módulo por API y no oc
 
-Dentro de Ansible, aplica con `kubernetes.core.k8s` y usa `redhat.openshift` para Route y autenticación; nunca ejecutes `oc` con `command` o `shell`.
+Dentro de Ansible, aplica con `kubernetes.core.k8s` y usa `community.okd` para Route y autenticación; nunca ejecutes `oc` con `command` o `shell`.
 
 - Obtén idempotencia: `changed` indica `true` o `false`.
 - Usa check mode y diff con `--check --diff` (con el renderizado Helm activado no aplica: consulta [Limitaciones del render](#render-limitaciones)).
@@ -79,17 +410,17 @@ Usa `oc` para diagnóstico, `oc diff`, `oc rollout status` y scripts de CI sin A
 
 ### Cómo llega la ejecución a la API
 
-La herramienta de release llama a la API de AAP y lanza el Job Template. El Job Template inicia un contenedor desde la imagen del Execution Environment, donde `ansible-playbook` corre con conexión local. `k8s_ops.apply` usa `kubernetes.core.k8s` y la librería Python `kubernetes` de la imagen para llegar con el token a la API de OpenShift por HTTPS en el puerto 6443. `oc` nunca se ejecuta en este flujo; la imagen puede traerlo solo para diagnóstico. Consulta la [cadena de ejecución del golden path](#capas).
+El orquestador lanza la ejecución: la herramienta de release llama a la API de AAP y lanza el Job Template, o el pipeline de CI ejecuta `ansible-navigator run`. En ambos casos se inicia un contenedor desde la misma imagen del Execution Environment, referenciada por digest, donde `ansible-playbook` corre con conexión local. `k8s_ops.apply` usa `kubernetes.core.k8s` y la librería Python `kubernetes` de la imagen para llegar con el token a la API de OpenShift por HTTPS en el puerto 6443. `oc` nunca se ejecuta en este flujo; la imagen puede traerlo solo para diagnóstico. Consulta la [cadena de ejecución del golden path](#capas) y el [plano de ejecución](#plano-ejecucion).
 
 Asegura estos requisitos:
 
-- Red desde el nodo de ejecución de AAP hasta la API del clúster.
+- Red desde el contenedor del Execution Environment (nodo de ejecución de AAP o nodo de control) hasta la API del clúster.
 - Confianza en la CA del clúster.
 - Token de una ServiceAccount con mínimo privilegio, solo en el namespace de destino.
 
 ## Inventario y prerrequisitos
 
-Prepara un execution environment con Ansible, oc y las colecciones necesarias, acceso HTTPS con CA confiable y credenciales de mínimo privilegio. El inventario publicado define control-node con conexión local; el ejemplo usa localhost implícito. La API y el namespace se proporcionan en las variables, sin SSH a los nodos. Conserva solo referencias a credenciales. La [plantilla de inventario](inventario-plantilla.xlsx) incluye hojas de servidores y destinos Kubernetes; verifica el proceso de generación antes de usarla.
+Usa el Execution Environment del estándar, con `ansible-core`, las colecciones y los binarios fijados (consulta [Plano de ejecución](#plano-ejecucion)), acceso HTTPS con CA confiable y credenciales de mínimo privilegio. El inventario publicado define control-node con conexión local; el ejemplo usa localhost implícito. La API y el namespace se proporcionan en las variables, sin SSH a los nodos. Conserva solo referencias a credenciales. La [plantilla de inventario](inventario-plantilla.xlsx) incluye hojas de servidores y destinos Kubernetes; verifica el proceso de generación antes de usarla.
 
 <a id="json"></a>
 ## El JSON del Job Template
@@ -161,7 +492,7 @@ Los ejemplos completos con `lookup` requieren que el Execution Environment tenga
   "deploy_k8s_credentials": {
     "cluster": {
       "type": "bearer",
-      "token": "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+      "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
     }
   },
   "deploy_k8s_lock": {
@@ -187,7 +518,7 @@ El ejemplo concreto es el despliegue de `app-demo` `1.4.2`, con `namespace: demo
 ```mermaid
 flowchart TD
   A["Entrada 1: vars/deploy-k8s/dev.yml o extra_vars del Job Template en AAP<br/>target y variables planas deploy_k8s_*<br/>deploy_k8s_cluster, deploy_k8s_credentials, deploy_k8s_connectivity_timeout, deploy_k8s_lock,<br/>deploy_k8s_record y deploy_k8s_health opcional"]
-  B["Entrada 2: credenciales resueltas por el plano de inyección<br/>ANSIBLE_SECRET_CYBERARK_APP_ID para lookup en Ansible Core<br/>Nunca valores secretos en Git"]
+  B["Entrada 2: credenciales resueltas por el plano de inyección<br/>ANSIBLE_SECRET_* para el lookup en Ansible Core<br/>Nunca valores secretos en Git"]
   C["Entrada 3: inventario inventories/dev/hosts.yml<br/>ansible_connection: local"]
   A --> D["playbooks/deploy-k8s.yml<br/>hosts: {{ target }}"]
   B --> D
@@ -204,7 +535,7 @@ En el paso 8, `k8s_ops.connect` usa la credencial seleccionada por `deploy_k8s_c
 
 ### Variables de entrada: dónde se llenan
 
-En `vars/deploy-k8s/dev.yml`, pasado con `-e @vars/deploy-k8s/dev.yml`, o en AAP en las `extra_vars` del Job Template con el mismo contenido. Las excepciones de inventario y entorno se indican en la tabla.
+En `vars/deploy-k8s/dev.yml`, pasado con `--extra-vars @vars/deploy-k8s/dev.yml`, o en AAP en las `extra_vars` del Job Template con el mismo contenido. Las excepciones de inventario y entorno se indican en la tabla.
 
 #### Variables que tú proporcionas
 
@@ -242,9 +573,9 @@ En `vars/deploy-k8s/dev.yml`, pasado con `-e @vars/deploy-k8s/dev.yml`, o en AAP
 | `deploy_k8s_credentials.<nombre>.client_cert`, `deploy_k8s_credentials.<nombre>.client_key` | Según tipo | Lookup o credencial AAP | Rutas | Obligatorios para mtls. |
 | `deploy_k8s_artifact_credential_ref` | No | Variables o extra_vars | `repositorio` | Referencia a una credencial basic o bearer; sin referencia la descarga es anónima. |
 | `deploy_k8s_lock` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | <code>deploy_k8s_lock:<br>&nbsp;&nbsp;dir: /tmp<br>&nbsp;&nbsp;host: localhost<br>&nbsp;&nbsp;stale_seconds: 3600</code> | Ubicación y vigencia del bloqueo de despliegue. Lo usa lock_ops.acquire. |
-| `deploy_k8s_lock.dir` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/tmp` | Directorio del lock. Patrón: ^/. Lo usa lock_ops.acquire. |
-| `deploy_k8s_lock.host` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `localhost` | Nodo del lock. Patrón: ^[A-Za-z0-9_.-]+$. Lo usa lock_ops.acquire. |
-| `deploy_k8s_lock.stale_seconds` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `3600` | Tiempo en segundos para considerar huérfano un lock. Lo usa lock_ops.acquire. |
+| `deploy_k8s_lock.dir` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/tmp` | Directorio del lock. Patrón: ^/. Para excluir entre contenedores EE debe ser un volumen compartido y persistente, montado en la misma ruta en todos los que ejecutan jobs. Lo usa lock_ops.acquire. |
+| `deploy_k8s_lock.host` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `localhost` | Nodo del lock. Patrón: ^[A-Za-z0-9_.-]+$. Debe ser el host del play o `localhost`, con conexión local; no sirve para compartir el lock entre contenedores EE. Lo usa deploy_k8s. |
+| `deploy_k8s_lock.stale_seconds` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `3600` | Tiempo en segundos para considerar huérfano un lock; un lock más antiguo se reemplaza sin comprobar si la corrida dueña sigue activa. Debe superar la duración máxima esperada de un despliegue. Lo usa lock_ops.acquire. |
 | `deploy_k8s_record` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | <code>deploy_k8s_record:<br>&nbsp;&nbsp;facts_dir: /tmp/facts<br>&nbsp;&nbsp;log_dir: /tmp/records</code> | Directorios del registro y del fact local. Lo usa deploy_record. |
 | `deploy_k8s_record.facts_dir` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/tmp/facts` | Directorio del fact local de despliegue. Lo usa deploy_record. |
 | `deploy_k8s_record.log_dir` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/tmp/records` | Directorio del log de despliegues. Lo usa deploy_record. |
@@ -253,7 +584,7 @@ En `vars/deploy-k8s/dev.yml`, pasado con `-e @vars/deploy-k8s/dev.yml`, o en AAP
 | `deploy_k8s_health.retries` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `3` | Número de reintentos de salud cuando se usa la URL. Opcional. Lo usa postflight.health. |
 | `deploy_k8s_health.delay` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `5` | Segundos entre comprobaciones de salud. Opcional. Lo usa postflight.health. |
 | `ansible_connection` | Sí | Inventario `inventories/dev/hosts.yml` | `local` | Ansible ejecuta la conexión local. |
-| `ANSIBLE_SECRET_CYBERARK_APP_ID` | Según el lookup | Entorno o credencial AAP | `app-demo-ccp` | Identifica la aplicación en CyberArk CCP. |
+| `ANSIBLE_SECRET_BACKEND` | Según el lookup | Entorno o credencial AAP | `<identificador-del-backend>` | Selecciona el backend del lookup `secret`; las demás variables `ANSIBLE_SECRET_*` lo configuran. |
 
 Cada entrada de `deploy_k8s_credentials` es un diccionario nombrado con `type`: `bearer` requiere `token`; `basic` requiere `username` y `password`; `mtls` requiere las rutas `client_cert` y `client_key`. Los campos requeridos no pueden estar vacíos. Para el clúster, `auth: token` exige `bearer`, `auth: oauth` exige `basic` y `auth: client_cert` exige `mtls`. Esos son los métodos admitidos por este contrato; `exec_*` se rechaza hasta ampliar `deploy_k8s_cluster`. La disponibilidad concreta depende del adaptador del clúster. El usuario OAuth y el certificado del cliente vienen dentro de la credencial, no en el diccionario del clúster.
 
@@ -291,14 +622,13 @@ Estas variables las crea la estrategia durante la ejecución; no las escribas en
 <a id="ejecutar-el-playbook"></a>
 #### Ejecutar el playbook
 
-Llena todas las variables en `vars/deploy-k8s/dev.yml` con estos valores, o pásalas desde afuera con `extra_vars` (`-e clave=valor`) con los mismos nombres.
+Llena todas las variables en `vars/deploy-k8s/dev.yml` con estos valores, o pásalas desde afuera con `extra_vars` (`--extra-vars clave=valor`) con los mismos nombres. `ansible-navigator` toma la imagen y el entorno de `ansible-navigator.yml`; consulta [Comandos de ejecución](#ee-comandos).
 
 ```bash
 cd ansible-platform
-export ANSIBLE_SECRET_BACKEND=cyberark_ccp
-export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://cyberark.example.com
-export ANSIBLE_SECRET_CYBERARK_APP_ID=app-demo-ccp
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml
+export ANSIBLE_SECRET_BACKEND="<identificador-del-backend>"
+# Variables ANSIBLE_SECRET_* del backend elegido, inyectadas por el entorno.
+ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --extra-vars @vars/deploy-k8s/dev.yml
 ```
 
 Contenido de `vars/deploy-k8s/dev.yml`:
@@ -334,7 +664,7 @@ deploy_k8s_connectivity_timeout: 30
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 # Lock
 deploy_k8s_lock:
   dir: /tmp
@@ -346,11 +676,11 @@ deploy_k8s_record:
   log_dir: /tmp/records
 ```
 
-En AAP, el mismo conjunto completo va en las extra_vars del Job Template; se puede lanzar con `awx job_templates launch <id> --extra_vars @vars/deploy-k8s/dev.yml`. Cambia los valores editando `dev.yml` o pasando extra_vars desde afuera (`-e clave=valor`), con los mismos nombres.
+En AAP, el mismo conjunto completo va en las extra_vars del Job Template; se puede lanzar con `awx job_templates launch <id> --extra_vars @vars/deploy-k8s/dev.yml`. Cambia los valores editando `dev.yml` o pasando extra_vars desde afuera (`--extra-vars clave=valor`), con los mismos nombres.
 
-El archivo `vars/deploy-k8s/dev.yml`, pasado con `-e`, aporta los atributos del despliegue y las variables para clúster, credenciales inyectadas, lock, directorios, registro y renderizado. El inventario define `ansible_connection: local` para `control-node`; `localhost` es el host implícito de Ansible. El nodo de control ejecuta el playbook. En Ansible Core el entorno configura el lookup para resolver las credenciales en el borde.
+El archivo `vars/deploy-k8s/dev.yml`, pasado con `--extra-vars`, aporta los atributos del despliegue y las variables para clúster, credenciales inyectadas, lock, directorios, registro y renderizado. El inventario define `ansible_connection: local` para `control-node`; `localhost` es el host implícito de Ansible. El contenedor del Execution Environment ejecuta el playbook. En Ansible Core el entorno configura el lookup para resolver las credenciales en el borde.
 
-Configura el lookup `secret` para resolver el token mediante CyberArk CCP en Ansible Core, o inyecta el mapa nombrado con una credencial externa en AAP. El ciclo de vida se gestiona mediante una estrategia separada.
+Configura el lookup `secret` para resolver el token mediante el gestor de secretos en Ansible Core, o inyecta el mapa nombrado con una credencial externa en AAP. El ciclo de vida se gestiona mediante una estrategia separada.
 
 Para autenticar la descarga desde repositorio de artefactos, agrega las credenciales resueltas externamente al diccionario:
 
@@ -359,11 +689,11 @@ deploy_k8s_artifact_credential_ref: repositorio
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
   repositorio:
     type: basic
-    username: "{{ lookup('secret', 'Safe=ARTIFACTS;Object=repo-user') }}"
-    password: "{{ lookup('secret', 'Safe=ARTIFACTS;Object=repo-password') }}"
+    username: "{{ lookup('secret', 'artifacts/repo-user') }}"
+    password: "{{ lookup('secret', 'artifacts/repo-password') }}"
 ```
 
 El paso 4 usa `file_ops.download_auth` cuando se define `deploy_k8s_artifact_credential_ref`; sin esa referencia usa `file_ops.download`. Configura las rutas, las URL y el SHA-256 con los datos reales del entorno.
@@ -524,6 +854,7 @@ Estándar de Ansible
 * El contenido lo definimos nosotros: `version` (la versión activa), `estado_nodo` y `artifact_checksum`.
 * `finish` lo escribe; `start` lo lee en el siguiente despliegue.
 * La ruta se configura con `deploy_record_facts_dir`.
+* El archivo vive en el sistema de archivos donde corren las tareas. Con contenedores EE efímeros y conexión local desaparece al terminar el job, y `start` no encuentra la versión anterior, salvo que `deploy_record_facts_dir` (y `deploy_record_log_dir`) apunten a un volumen persistente montado en el contenedor.
 
 Nuestro (no es de Ansible)
 
@@ -623,7 +954,7 @@ Sin `deploy_k8s_artifact_credential_ref`, el rol usa `file_ops.download`; con un
 <a id="conectividad"></a>
 ## Conectividad desde el Execution Environment
 
-El playbook corre con conexión local dentro del contenedor del Execution Environment, ya sea en un nodo de ejecución de AAP o en un pod de un container group. Todo el tráfico saliente sale desde ese contenedor: la resolución externa de credenciales y la descarga hacia el repositorio de artefactos por HTTPS, y las operaciones hacia la API del clúster por el puerto configurado.
+El playbook corre con conexión local dentro del contenedor del Execution Environment, ya sea en un nodo de ejecución de AAP, en un pod de un container group o en el nodo de control con `ansible-navigator` (consulta [Plano de ejecución](#plano-ejecucion)). Todo el tráfico saliente sale desde ese contenedor: la resolución externa de credenciales y la descarga hacia el repositorio de artefactos por HTTPS, y las operaciones hacia la API del clúster por el puerto configurado.
 
 <a id="preflight-conectividad"></a>
 ### Preflight de conectividad
@@ -654,10 +985,10 @@ Completa este checklist antes de desplegar en redes segmentadas. Ejecuta cada pr
 
 | Prerrequisito | Prueba | Sí / No | Si falla, solicita |
 | --- | --- | --- | --- |
-| La bóveda CyberArk resuelve y acepta conexiones desde el Execution Environment en `host:443`. | `getent hosts <host_boveda>` y `curl -sv --connect-timeout 5 https://<host_boveda>:443/` | ☐ Sí ☐ No | Al equipo de redes, DNS y CyberArk, resolución y acceso al host de la bóveda. |
+| El gestor de secretos resuelve y acepta conexiones desde el Execution Environment en `host:443`. | `getent hosts <host_gestor_secretos>` y `curl -sv --connect-timeout 5 https://<host_gestor_secretos>:443/` | ☐ Sí ☐ No | Al equipo de redes, DNS y del gestor de secretos, resolución y acceso al host del gestor. |
 | El DNS resuelve el host del repositorio de artefactos (repositorio de artefactos) y el host de la API del clúster. | `getent hosts <host_repositorio>` y `getent hosts <host_api>` | ☐ Sí ☐ No | Al equipo de redes o DNS, la resolución de ambos hosts desde la red de los nodos de ejecución. |
 | El firewall, la NetworkPolicy de salida y el proxy corporativo permiten tráfico al puerto 443 del repositorio y al puerto 6443 de la API. Revisa `https_proxy` y `no_proxy` en el Job Template y en el Execution Environment. | `curl -sv --connect-timeout 5 https://<host_repositorio>:443/` y `curl -sv --connect-timeout 5 https://<host_api>:6443/version` | ☐ Sí ☐ No | Al equipo de redes, la apertura de salida hacia `<host_repositorio>:443` y `<host_api>:6443`, y la inclusión de ambos hosts en `no_proxy` si el proxy no debe interceptarlos. |
-| La CA del repositorio de artefactos y la CA de la API del clúster están instaladas en la imagen del Execution Environment. Nunca desactives `validate_certs`. | `curl -sS -o /dev/null -w '%{http_code}\n' https://<host_repositorio>:443/` y `openssl s_client -connect <host_api>:6443 -verify_hostname <host_api> </dev/null \| grep 'Verify return code'` | ☐ Sí ☐ No | Al equipo de plataforma, la instalación de ambas CA en la imagen del Execution Environment. |
+| La CA del repositorio de artefactos y la CA de la API del clúster están disponibles en el Execution Environment, instaladas en la imagen o montadas en solo lectura con `SSL_CERT_FILE`. Nunca desactives `validate_certs`. | `curl -sS -o /dev/null -w '%{http_code}\n' https://<host_repositorio>:443/` y `openssl s_client -connect <host_api>:6443 -verify_hostname <host_api> </dev/null \| grep 'Verify return code'` | ☐ Sí ☐ No | Al equipo de plataforma, la instalación o el montaje de ambas CA en el Execution Environment. |
 | La credencial de solo lectura del repositorio de artefactos está configurada en AAP, cuando se usa `download_auth`. | `curl -sS -o /dev/null -w '%{http_code}\n' -u <usuario>:<password> <deploy_k8s_artifact_url>` debe responder `200`. | ☐ Sí ☐ No | Al equipo de AAP, una credencial de solo lectura del repositorio asociada al Job Template. |
 | El token de la ServiceAccount con permisos mínimos está configurado en AAP. | `curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <token>" https://<host_api>:6443/apis` debe responder `200`. | ☐ Sí ☐ No | Al administrador del clúster, una ServiceAccount con permisos mínimos en el namespace de destino, y al equipo de AAP, su token como credencial del Job Template. |
 
@@ -782,7 +1113,7 @@ El directorio `ansible-platform/examples/deploy-k8s-render/` contiene once casos
 El chart no se duplica: el rol renderiza `playbook_dir/../charts/k8s-app`, es decir, `ansible-platform/charts/k8s-app`. Invocación de un caso, desde `ansible-platform`:
 
 ```sh
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @examples/deploy-k8s-render/vars/11-completo.yml
+ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --extra-vars @examples/deploy-k8s-render/vars/11-completo.yml
 ```
 
 El Secret de los casos `05-secret` y `11-completo` se genera desde `secret.data`, que viaja dentro del paquete. El archivo versionado solo lleva referencias `secretref://...`; `construir_paquetes.py --resolver <valores.json> --salida <directorio>` las sustituye por el valor resuelto en una copia temporal, construye el paquete definitivo en `--salida` y muestra su SHA-256. `valores.json` es un objeto JSON `{"secretref://...": "valor"}` que vive fuera del repositorio (también se acepta por `DEPLOY_K8S_RESOLVER` y `DEPLOY_K8S_SALIDA`); la herramienta falla si alguna referencia queda sin resolver o si las rutas caen dentro del repositorio, y no modifica `artefactos/` ni `vars/`. Nunca guardes el valor real en el repositorio.
@@ -874,27 +1205,17 @@ El rol comprueba que existan el chart y el archivo de valores, renderiza con `he
 El binario Helm v3 solo es obligatorio cuando `deploy_k8s_render_manifests: true`. Instálalo al construir la imagen del Execution Environment, con versión fija y verificación de checksum SHA-256; nunca lo descargues durante la ejecución del job.
 
 ```yaml
-# execution-environment.yml
-version: 3
-images:
-  base_image:
-    name: quay.io/ansible/ansible-builder-rhel8:latest
-dependencies:
-  galaxy:
-    collections:
-      - kubernetes.core
-  python:
-    - kubernetes
+# execution-environment.yml (fragmento)
 additional_build_steps:
   append_final:
     - RUN set -eux; curl -fsSL -o /tmp/helm.tar.gz https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz; echo "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd  /tmp/helm.tar.gz" | sha256sum -c -; tar -xzf /tmp/helm.tar.gz -C /tmp; install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm; rm -rf /tmp/helm.tar.gz /tmp/linux-amd64; helm version --short
 ```
 
-Usa el checksum publicado por Helm para la versión y la arquitectura elegidas. Verifica la imagen construida:
+Este paso forma parte del `execution-environment.yml` completo de [La imagen](#ee-imagen), con la imagen base por digest y las versiones fijas de colecciones y bibliotecas, sin `latest`. Verifica la imagen construida, por digest:
 
 ```bash
-podman run --rm <imagen_ee> helm version --short
-podman run --rm <imagen_ee> ansible-doc kubernetes.core.helm_template
+podman run --rm "${EE_REF}" helm version --short
+podman run --rm "${EE_REF}" ansible-doc kubernetes.core.helm_template
 ```
 
 `helm version --short` debe mostrar la versión v3 fijada, y `ansible-doc` debe mostrar la documentación del módulo `kubernetes.core.helm_template`.
@@ -918,24 +1239,30 @@ podman run --rm <imagen_ee> ansible-doc kubernetes.core.helm_template
 2. Borra el directorio temporal (`file_ops/delete`). Si la limpieza falla solo avisa.
 3. Cierra el registro (`deploy_record/finish`) y suelta el lock (`lock_ops/release`). Si el cierre falla, igual suelta el lock y falla.
 
-## Gestión de secretos con CyberArk
+## Gestión de secretos
 
+El Golden Path usa un mismo gestor de secretos en dos planos con permisos distintos:
+
+- **Plano de inyección (lectura en el borde):** el lookup `secret` en Ansible Core o la credencial externa del orquestador resuelven el valor y lo inyectan en el mapa `deploy_k8s_credentials`. Solo lectura.
+- **Plano de ciclo de vida (escritura y rotación):** una estrategia separada escribe, rota y audita vencimientos con `secrets_ops`. `deploy_k8s` nunca escribe en el gestor.
+
+Ambos planos corren dentro del Execution Environment: la imagen aporta las herramientas y el entorno aporta la configuración de red y CA; nunca llegan valores secretos en la imagen ni en Git.
 
 <a id="lectura-varias-credenciales"></a>
 ### Resolución de varias credenciales
 
-Declara en `deploy_k8s_credentials` las credenciales necesarias para el clúster y el repositorio. Resuelve cada valor con `lookup('secret', ...)` en Ansible Core o mediante un External Credential Plugin en AAP. Protege su salida con `no_log: true`.
+Declara en `deploy_k8s_credentials` las credenciales necesarias para el clúster y el repositorio. Resuelve cada valor con `lookup('secret', ...)` en Ansible Core o mediante una credencial externa del orquestador en AAP. Protege su salida con `no_log: true`.
 
 ```yaml
 deploy_k8s_artifact_credential_ref: repositorio
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
   repositorio:
     type: basic
-    username: "{{ lookup('secret', 'Safe=ARTIFACTS;Object=repo-user') }}"
-    password: "{{ lookup('secret', 'Safe=ARTIFACTS;Object=repo-password') }}"
+    username: "{{ lookup('secret', 'artifacts/repo-user') }}"
+    password: "{{ lookup('secret', 'artifacts/repo-password') }}"
 ```
 
 `file_ops.download_auth` consume las credenciales del repositorio y `k8s_ops.connect` consume la credencial del clúster.
@@ -949,120 +1276,121 @@ El rol valida el nombre, tipo, compatibilidad y campos requeridos de las credenc
 | --- | --- |
 | Credencial requerida ausente | Revisa el lookup o la inyección de AAP y el método de autenticación. |
 | Credencial rechazada | Verifica permisos y rotación en el proveedor externo. |
-| Token próximo a vencer | Gestiona la renovación y escritura en PVWA mediante una estrategia separada. |
+| Token próximo a vencer | Gestiona la renovación y la escritura en el gestor de secretos mediante una estrategia separada. |
 
-### CCP y PVWA / CPM: responsabilidades distintas
+### Lectura y escritura: responsabilidades distintas
 
-**CyberArk CCP** (Central Credential Provider) es de solo lectura en el borde: `plugins/lookup/secret.py` con `backend: cyberark_ccp` o `secrets_ops` con `tasks_from: read` consulta `GET /AIMWebService/api/Accounts` con `AppID`, `Query` y `Reason` opcional. Cuando se configura mTLS utiliza `client_cert` y `client_key`.
+**Lectura (plano de inyección)** es de solo lectura en el borde: `plugins/lookup/secret.py` o `secrets_ops` con `tasks_from: read` consultan el backend por HTTPS con la identidad de la aplicación y, cuando se configura mTLS, con `client_cert` y `client_key`. El backend es un proveedor central de credenciales, un gestor de secretos compatible con KV v2 o variables de entorno.
 
-**CyberArk PVWA / CPM** pertenece únicamente al plano separado de ciclo de vida. La API REST de bóveda realiza `Logon`, busca exactamente una cuenta, ejecuta la operación y realiza `Logoff` en `always`. Para rotación gestionada por CPM, `secrets_ops` con `tasks_from: rotate` invoca `POST /PasswordVault/API/Accounts/{id}/Change`, con `ChangeEntireGroup` opcional. Para actualizar una credencial renovada externamente, `secrets_ops` con `tasks_from: write` invoca `POST /PasswordVault/API/Accounts/{id}/Password/Update`.
+**Escritura y rotación (plano de ciclo de vida)** pertenece únicamente a la estrategia separada. La API de administración del gestor abre sesión, busca exactamente una entrada, ejecuta la operación y cierra la sesión en `always`. Para rotación gestionada por el gestor, `secrets_ops` con `tasks_from: rotate` solicita el cambio de la credencial, con cambio de grupo opcional. Para actualizar una credencial renovada externamente, `secrets_ops` con `tasks_from: write` actualiza el valor de la entrada.
 
-### 1 Idea en una frase
+### Idea en una frase
 
-Resuelve las credenciales mediante el lookup o AAP. Una estrategia de ciclo de vida separada puede escribir un token renovado en su cuenta de origen mediante PVWA.
+Resuelve las credenciales mediante el lookup o AAP. Una estrategia de ciclo de vida separada puede escribir un token renovado en su entrada de origen.
 
-**Lectura (CCP)**
+**Lectura**
 
-* Usa el lookup `secret` en Ansible Core o el External Credential Plugin en AAP.
-* Autenticación de la aplicación: **AppID**, más las restricciones que configure CyberArk (máquinas, usuario del SO y, recomendado, **certificado de cliente / mTLS**).
-* Consulta exacta: `Safe=…;Folder=…;Object=…`. El valor del secreto es el `Content` de la cuenta.
+* Usa el lookup `secret` en Ansible Core o la credencial externa del orquestador en AAP.
+* Autenticación de la aplicación: identidad de aplicación o token con permiso de solo lectura sobre las rutas necesarias, más las restricciones que configure el gestor y, recomendado, **certificado de cliente / mTLS**.
+* Consulta exacta: la ruta del secreto, por ejemplo `cluster/ocp-dev/sa-deploy-app-demo`. El valor del secreto es el campo de la entrada; indica `field` cuando la entrada guarda varios.
 
-**Escritura del token (PVWA)**
+**Escritura del token**
 
-1. Iniciar sesión con la API REST (`auth_type` = `cyberark`, `ldap` o `radius`).
-2. Buscar la cuenta con `ansible.builtin.uri` (exige **exactamente una** coincidencia).
-3. Actualizar la contraseña de la cuenta con la API REST.
+1. Iniciar sesión con la API de administración (`auth_type` con uno de los métodos que admita el gestor).
+2. Buscar la entrada con `ansible.builtin.uri` (exige **exactamente una** coincidencia).
+3. Actualizar el valor de la entrada con la API.
 4. **Cerrar sesión siempre** (logoff en `always`).
-5. **Nunca crea cuentas:** si la cuenta no existe, falla.
+5. **Nunca crea cuentas:** si la entrada no existe, falla.
 
-Se usa **una cuenta de CyberArk por cada clave**: una cuenta guarda un solo secreto. Así, escribir una clave nunca toca a sus vecinas.
+Se usa **una entrada del gestor por cada clave**: una entrada guarda un solo secreto. Así, escribir una clave nunca toca a sus vecinas.
 
-### 2 Opciones del backend (`secrets_ops_backend_options.cyberark`)
+### Opciones del backend de escritura (`secrets_ops_backend_options.<backend>`)
 
-**Tabla: Opciones del backend ( secrets_ops_backend_options.cyberark )**
+**Tabla: Opciones del backend de escritura**
 
 | Opción | Para | ¿Obligatoria? | Qué es | Regla |
 | --- | --- | --- | --- | --- |
 | `validate_certs` | Escritura | Sí | Verificar el certificado TLS | Booleano obligatorio. |
 | `timeout` | Escritura | Sí | Tiempo de espera en segundos | Entero de 1 a 300. |
-| `pvwa_url` | Escritura | Sí | URL de PVWA | Usa HTTPS. |
-| `username_env` | Escritura | Sí (escritura) | **Nombre** de la variable de entorno que trae el usuario de PVWA | Patrón `^[A-Z_][A-Z0-9_]*$`. Es el nombre de la variable, no el usuario. |
-| `password_env` | Escritura | Sí (escritura) | **Nombre** de la variable de entorno que trae la contraseña de PVWA | Igual. La contraseña llega por el entorno, nunca en el YAML. |
-| `auth_type` | Escritura | Sí | Método de login en PVWA | `cyberark`, `ldap` o `radius`. |
+| `api_url` | Escritura | Sí | URL de la API de administración del gestor | Usa HTTPS. |
+| `username_env` | Escritura | Sí (escritura) | **Nombre** de la variable de entorno que trae el usuario de administración | Patrón `^[A-Z_][A-Z0-9_]*$`. Es el nombre de la variable, no el usuario. |
+| `password_env` | Escritura | Sí (escritura) | **Nombre** de la variable de entorno que trae la contraseña de administración | Igual. La contraseña llega por el entorno, nunca en el YAML. |
+| `auth_type` | Escritura | Sí | Método de login en el gestor | Uno de los métodos que admita el gestor, por ejemplo usuario local, LDAP o RADIUS. |
 | `concurrent_session` | Escritura | Sí | Permite sesión concurrente | Booleano explícito. |
 
-* `write` exige `pvwa_url`, `username_env`, `password_env`, `auth_type`, `concurrent_session`, `validate_certs` y `timeout`.
-* Ninguna opción lleva valores secretos. La CA corporativa se instala en el almacén de confianza del control node o se usa `SSL_CERT_FILE` del entorno (los módulos no tienen `ca_path`).
-* Si PVWA no responde, la escritura falla.
+* `write` exige `api_url`, `username_env`, `password_env`, `auth_type`, `concurrent_session`, `validate_certs` y `timeout`.
+* Ninguna opción lleva valores secretos. La CA corporativa se instala en el almacén de confianza de la imagen del EE o se usa `SSL_CERT_FILE` del entorno (los módulos no tienen `ca_path`).
+* Si el gestor no responde, la escritura falla.
 
-### 3 Formato del mapa: `Safe=...;Folder=...;Object=...`
+### Formato de las rutas de secretos
 
-Cada entrada de `secrets_map` tiene `path` y, si hace falta, `backends.cyberark`. Usa la consulta CCP `Safe=...;Folder=...;Object=...`; `Folder` es opcional; CyberArk usa `Root` cuando se omite. Safe, Folder y Object deben ser valores no vacíos, sin espacios ni `;`, `+`, `&` o `%`.
+Cada entrada de `secrets_map` tiene `path` y, si hace falta, `backends.<backend>`. Usa rutas jerárquicas `<ámbito>/<entorno>/<nombre>`, en minúsculas y sin espacios ni `;`, `+`, `&` o `%`. Los segmentos deben ser valores no vacíos. En un gestor compatible con KV v2 la ruta es relativa al mount; si la ruta guarda varias claves, indica `field`.
 
 ```text
-Safe=OCP-DEV;Object=sa-deploy-app-demo
-Safe=ARTIFACTS;Folder=Root;Object=repo-ro-app-demo
+cluster/ocp-dev/sa-deploy-app-demo
+artifacts/repo-user
+artifacts/repo-password
 ```
 
-### 4 Qué pasa con los errores (resumen del diseño)
+### Qué pasa con los errores (resumen del diseño)
 
 **Tabla: Qué pasa con los errores (resumen del diseño)**
 
-| Situación | Lectura (CCP) | Escritura (PVWA) |
+| Situación | Lectura | Escritura |
 | --- | --- | --- |
-| Encontrado (200 con `Content`) | Se resuelve | Se actualiza |
-| No existe (404) | Falla con `ERR_SECRET_MISSING` | Falla: la cuenta no existe o falta *List Accounts*. No se crea. |
+| Encontrado | Se resuelve | Se actualiza |
+| No existe (404) | Falla con `ERR_SECRET_MISSING` | Falla: la entrada no existe o falta el permiso de listado. No se crea. |
 | Caído (sin conexión, timeout, 5xx) | Falla | Falla |
-| Credencial, AppID, certificado o permiso inválido (400, 401, 403) | Falla en el acto | Falla |
+| Credencial, identidad de aplicación, certificado o permiso inválido (400, 401, 403) | Falla en el acto | Falla |
 
-
-### 5 Variables de entorno que se necesitan
+### Variables de entorno que se necesitan
 
 **Tabla: Variables de entorno que se necesitan**
 
 | Variable de entorno | Contenido | Cuándo |
 | --- | --- | --- |
-| Configuración CCP y, si aplica, certificado de cliente | La lectura por CCP usa AppID y puede usar mTLS, sin usuario ni contraseña PVWA. | Lectura |
-| La que nombre `username_env`, p. ej. `CYBERARK_PVWA_USERNAME` | Usuario de PVWA (valor ficticio: `usuario-ficticio`) | Escritura del token |
-| La que nombre `password_env`, p. ej. `CYBERARK_PVWA_AUTH` | Contraseña de PVWA (valor ficticio: `<PASSWORD>`) | Escritura del token |
+| `ANSIBLE_SECRET_BACKEND` y las variables `ANSIBLE_SECRET_*` del backend elegido | Selección del backend, URL, identidad de la aplicación y, si aplica, rutas del certificado y la clave de cliente; sin usuario ni contraseña de administración. | Lectura |
+| La que nombre `username_env`, p. ej. `SECRETS_ADMIN_USERNAME` | Usuario de administración del gestor (valor ficticio: `usuario-ficticio`) | Escritura del token |
+| La que nombre `password_env`, p. ej. `SECRETS_ADMIN_PASSWORD` | Contraseña de administración del gestor (valor ficticio: `<PASSWORD>`) | Escritura del token |
 
-Llegan como **variables de entorno** inyectadas por la credencial del Job Template; nunca en el YAML ni en el JSON.
+Llegan como **variables de entorno** inyectadas por la credencial del Job Template o por `environment-variables.pass` de `ansible-navigator`; nunca en el YAML ni en el JSON.
 
-### 6 Checklist: qué pedirle al equipo de CyberArk
+### Checklist: qué pedirle al equipo del gestor de secretos
 
-* ☐ URL del **CCP** y URL de **PVWA** (HTTPS), y la **CA corporativa** para instalarla en el control node o EE.
-* ☐ **AppID** creado y autorizado en el Safe, con el permiso *Retrieve*; restricciones por máquina, usuario del SO y certificado de cliente.
+* ☐ URL del backend de lectura y de la API de administración (HTTPS), y la **CA corporativa** para instalarla en la imagen del EE.
+* ☐ **Identidad de aplicación** creada y autorizada sobre las rutas necesarias, con permiso de solo lectura; restricciones por máquina, usuario del sistema y certificado de cliente.
 * ☐ **Certificado de cliente** (y su clave) para mTLS, si se usa.
-* ☐ **Safe** y **nombres de los objetos** (uno por clave: token, CA…).
-* ☐ Solicita para el usuario PVWA de la estrategia separada permiso de actualización exclusivamente sobre la cuenta del token.
-* ☐ Configura la rotación mediante CPM o un Job Template separado de mantenimiento de credenciales.
-* ☐ Red: el control node o EE debe alcanzar el CCP y PVWA por HTTPS.
+* ☐ **Rutas y nombres de las entradas** (una por clave: token, CA…).
+* ☐ Solicita para el usuario de administración de la estrategia separada permiso de actualización exclusivamente sobre la entrada del token.
+* ☐ Configura la rotación en el gestor o en un Job Template separado de mantenimiento de credenciales.
+* ☐ Red: el Execution Environment debe alcanzar el backend de lectura y la API de administración por HTTPS.
 
-### 7 Rotación de credenciales
+### Rotación de credenciales
 
-Una estrategia separada puede renovar el token próximo a vencer y actualizar su cuenta de origen por PVWA. Configura la rotación en CyberArk CPM o en un Job Template separado.
+Una estrategia separada puede renovar el token próximo a vencer y actualizar su entrada de origen en el gestor. Configura la rotación en el propio gestor o en un Job Template separado.
 
-PVWA recorta espacios al inicio y al final del valor al actualizarlo, por lo que el adaptador rechaza valores con esos espacios. Todo lo que toca valores o credenciales lleva `no_log: true`.
+Un gestor puede recortar espacios al inicio y al final del valor al actualizarlo, por lo que el adaptador rechaza valores con esos espacios. Todo lo que toca valores o credenciales lleva `no_log: true`.
 
 ### Plano de ciclo de vida de secretos (`strategy_secrets_lifecycle`)
 
-El playbook delgado `playbooks/secrets-lifecycle.yml` ejecuta el rol estratégico `roles/strategy_secrets_lifecycle`: preflight, procesamiento en `block`, manejo de errores en `rescue` y limpieza y publicación del informe en `always`. El archivo `vars/secrets-lifecycle/example-multivault.yml` muestra la configuración de varias bóvedas y secretos.
+El playbook delgado `playbooks/secrets-lifecycle.yml` ejecuta el rol estratégico `roles/strategy_secrets_lifecycle`: preflight, procesamiento en `block`, manejo de errores en `rescue` y limpieza y publicación del informe en `always`. El archivo `vars/secrets-lifecycle/example-multivault.yml` muestra la configuración de varios gestores y secretos. Consulta [Comandos de ejecución](#ee-comandos).
 
-* `mode: audit` audita N secretos de N bóvedas (`cyberark`, `openbao`, `hashicorp_vault`, `env`) sin mutar secretos. Genera `strategy_secrets_lifecycle_report` con estado por secreto `valid`, `expiring`, `expired` o `expiry_unknown` y `days_remaining`, sin valores secretos. Puede fallar al finalizar si hay vencidos y `strategy_secrets_lifecycle_fail_on_expired` está activado.
-* `mode: rotate` procesa los secretos próximos a vencer o vencidos, o aquellos con `force_rotate: true`, siempre que su estrategia no sea `none`. `rotation_strategy: vault_managed` solicita a CyberArk PVWA / CPM la operación `Change`; `rotation_strategy: renew_and_write` toma la credencial renovada externamente de la variable indicada por `renew_env` y la escribe en OpenBao, HashiCorp Vault o CyberArk PVWA mediante `Password/Update`.
+* `mode: audit` audita N secretos de N gestores (proveedor central de credenciales, gestor compatible con KV v2 y variables de entorno) sin mutar secretos. Genera `strategy_secrets_lifecycle_report` con estado por secreto `valid`, `expiring`, `expired` o `expiry_unknown` y `days_remaining`, sin valores secretos. Puede fallar al finalizar si hay vencidos y `strategy_secrets_lifecycle_fail_on_expired` está activado.
+* `mode: rotate` procesa los secretos próximos a vencer o vencidos, o aquellos con `force_rotate: true`, siempre que su estrategia no sea `none`. `rotation_strategy: vault_managed` solicita al gestor la operación de cambio de la credencial; `rotation_strategy: renew_and_write` toma la credencial renovada externamente de la variable indicada por `renew_env` y la escribe en el gestor mediante la API de actualización de valor.
 
 <a id="adaptador-secretos"></a>
 ## Adaptador de secretos (lookup plugin secret)
 
-El lookup resuelve cada credencial cuando Ansible evalúa la variable que la necesita, sin acoplar `deploy_k8s` a una bóveda. Frente a un rol previo que carga todos los secretos al inicio y los guarda con `set_fact`, el lookup evalúa cada credencial de forma diferida (just-in-time), solo cuando la tarea que la usa la necesita, registra el valor para enmascararlo en la salida y no obliga a encadenar roles ni a pasar credenciales entre ellos. Permite evaluación diferida y registra cada valor para enmascararlo cuando `register_secret` está disponible. No elimina la necesidad de `no_log`: con ansible-core anterior a 2.19 el plugin continúa sin registrar el valor, por lo que las tareas que lo manipulan deben proteger su salida.
+El lookup resuelve cada credencial cuando Ansible evalúa la variable que la necesita, sin acoplar `deploy_k8s` a un gestor. Frente a un rol previo que carga todos los secretos al inicio y los guarda con `set_fact`, el lookup evalúa cada credencial de forma diferida (just-in-time), solo cuando la tarea que la usa la necesita, registra el valor para enmascararlo en la salida y no obliga a encadenar roles ni a pasar credenciales entre ellos. Permite evaluación diferida y registra cada valor para enmascararlo cuando `register_secret` está disponible. No elimina la necesidad de `no_log`: con ansible-core anterior a 2.19 el plugin continúa sin registrar el valor, por lo que las tareas que lo manipulan deben proteger su salida.
 
-La lectura es responsabilidad del lookup en Ansible Core o de un External Credential Plugin en AAP. Una estrategia separada usa `secrets_ops` para escritura por PVWA, rotación y comprobación de vencimiento con `secrets_ops_warn_before_days`; el lookup no escribe ni valida vencimientos.
+La lectura es responsabilidad del lookup en Ansible Core o de una credencial externa del orquestador en AAP. Una estrategia separada usa `secrets_ops` para escritura, rotación y comprobación de vencimiento con `secrets_ops_warn_before_days`; el lookup no escribe ni valida vencimientos.
 
 ### Archivos y flujo
 
 ```text
 ansible-platform/
 ├── ansible.cfg
+├── ansible-navigator.yml
 ├── plugins/lookup/secret.py
 ├── plugins/lookup/README.md
 ├── vars/deploy-k8s/dev.yml
@@ -1071,22 +1399,16 @@ ansible-platform/
     └── tasks/
 ```
 
-Desde `ansible-platform`, Ansible encuentra el adaptador por esta configuración existente:
+Dentro del contenedor del EE, con el directorio del proyecto como directorio de trabajo, Ansible encuentra el adaptador por esta configuración de `ansible.cfg`:
 
 ```ini
 [defaults]
 lookup_plugins = ./plugins/lookup
 ```
 
-`LookupModule.run` selecciona `backend=` o `ANSIBLE_SECRET_BACKEND` y despacha mediante el registro `ADAPTERS`. `register_adapter(name, handler)` registra los cuatro adaptadores incluidos: `cyberark_ccp`, `openbao`, `hashicorp_vault` y `env`. Cada handler resuelve el valor; el lookup lo registra si `register_secret` está disponible y devuelve la lista. El siguiente fragmento reproduce el código; la implementación completa está en `plugins/lookup/secret.py`:
+`LookupModule.run` selecciona `backend=` o `ANSIBLE_SECRET_BACKEND` y despacha mediante el registro `ADAPTERS`. Cada adaptador se registra con `register_adapter(name, handler)`; cada handler resuelve el valor, el lookup lo registra si `register_secret` está disponible y devuelve la lista. El siguiente fragmento reproduce el código; la implementación completa está en `plugins/lookup/secret.py`:
 
 ```python
-register_adapter("cyberark_ccp", cyberark_ccp)
-register_adapter("openbao", openbao)
-register_adapter("hashicorp_vault", hashicorp_vault)
-register_adapter("env", env)
-
-
 class LookupModule(LookupBase):
     """Resolve each term using the chosen backend."""
 
@@ -1107,43 +1429,38 @@ class LookupModule(LookupBase):
         return values
 ```
 
-Los argumentos explícitos prevalecen sobre las variables de entorno. Las variables `ANSIBLE_SECRET_*` seleccionan y configuran la bóveda; los secretos solicitados viajan desde ella por HTTPS, con mTLS cuando se configura, a la memoria del proceso. Los tokens `OPENBAO_TOKEN` y `VAULT_TOKEN` son credenciales de acceso a la bóveda y deben protegerse.
+Los argumentos explícitos prevalecen sobre las variables de entorno. Las variables `ANSIBLE_SECRET_*` seleccionan y configuran el gestor; los secretos solicitados viajan desde él por HTTPS, con mTLS cuando se configura, a la memoria del proceso. Los tokens de acceso al gestor son credenciales y deben protegerse.
 
 | Parámetro | Variable de entorno | Uso |
 | --- | --- | --- |
-| `backend` | `ANSIBLE_SECRET_BACKEND` | `cyberark_ccp`, `openbao`, `hashicorp_vault` o `env`. |
-| `field` | `ANSIBLE_SECRET_FIELD` | Campo de la respuesta; CCP usa `Content` por defecto. KV usa la única clave o `value`; si hay varias sin `value`, exige `field`. |
-| `ccp_url`, `app_id` | `ANSIBLE_SECRET_CYBERARK_CCP_URL`, `ANSIBLE_SECRET_CYBERARK_APP_ID` | URL y AppID de CCP. |
-| `client_cert`, `client_key` | `ANSIBLE_SECRET_CYBERARK_CLIENT_CERT`, `ANSIBLE_SECRET_CYBERARK_CLIENT_KEY` | Rutas del certificado y clave para mTLS. |
-| `ca_cert`, `verify_ssl`, `timeout` | `ANSIBLE_SECRET_CYBERARK_CA_CERT`, `ANSIBLE_SECRET_CYBERARK_VERIFY_SSL`, `ANSIBLE_SECRET_CYBERARK_TIMEOUT` | CA, verificación TLS y espera CCP. |
-| `addr`, `token`, `namespace` | `OPENBAO_ADDR`, `OPENBAO_TOKEN`, `OPENBAO_NAMESPACE` o `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_NAMESPACE` | Conexión y autenticación KV; OpenBao admite las variables `VAULT_*` como respaldo. |
+| `backend` | `ANSIBLE_SECRET_BACKEND` | Backend registrado: proveedor central de credenciales, gestor de secretos compatible con KV v2 o variables de entorno. |
+| `field` | `ANSIBLE_SECRET_FIELD` | Campo de la respuesta; el proveedor central devuelve su campo de contenido por defecto. KV usa la única clave o `value`; si hay varias sin `value`, exige `field`. |
+| Proveedor central de credenciales | Variables `ANSIBLE_SECRET_*` del backend | URL, identidad de la aplicación, motivo de acceso opcional, certificado y clave de cliente para mTLS, CA, verificación TLS y espera. |
+| `addr`, `token`, `namespace` | Variables de dirección, token y namespace del gestor KV | Conexión y autenticación KV. |
 | `mount`, `ca_cert`, `verify_ssl`, `timeout` | `ANSIBLE_SECRET_KV_MOUNT`, `ANSIBLE_SECRET_KV_CA_CERT`, `ANSIBLE_SECRET_KV_VERIFY_SSL`, `ANSIBLE_SECRET_KV_TIMEOUT` | Mount KV v2 (por defecto `secret`), CA, verificación TLS y espera. |
 
-La verificación TLS está activa por defecto y el timeout predeterminado es 30 segundos. La consulta CCP es `Safe=...;Object=...`; en KV la ruta es relativa al mount.
+La verificación TLS está activa por defecto y el timeout predeterminado es 30 segundos. El término del lookup es la ruta del secreto; en KV es relativa al mount.
 
-### Varias bóvedas y nuevos adaptadores
+### Varios gestores y nuevos adaptadores
 
-Para conectar CCP hoy, configura `ANSIBLE_SECRET_BACKEND=cyberark_ccp`, `ANSIBLE_SECRET_CYBERARK_CCP_URL` y `ANSIBLE_SECRET_CYBERARK_APP_ID`; añade `ANSIBLE_SECRET_CYBERARK_REASON` si corresponde y las rutas `ANSIBLE_SECRET_CYBERARK_CLIENT_CERT` y `ANSIBLE_SECRET_CYBERARK_CLIENT_KEY` cuando se use mTLS. `vars/deploy-k8s/example-cyberark-ccp.yml` contiene un ejemplo completo.
+Para conectar el proveedor central de credenciales, configura `ANSIBLE_SECRET_BACKEND` y las variables `ANSIBLE_SECRET_*` de URL e identidad de la aplicación; añade las de certificado y clave de cliente cuando se use mTLS. Todas llegan al contenedor por `environment-variables.pass` de [`ansible-navigator.yml`](#ee-configuracion).
 
-`vars/deploy-k8s/example-multivault.yml` combina en una sola ejecución el clúster desde `cyberark_ccp` (backend predeterminado) y las credenciales de artefactos desde `openbao` o `hashicorp_vault`, seleccionados por lookup con `backend=`. Así no hay que modificar `deploy_k8s`.
+`vars/deploy-k8s/example-multivault.yml` combina en una sola ejecución el clúster desde el backend predeterminado y las credenciales de artefactos desde otro backend, seleccionado por lookup con `backend=`. Así no hay que modificar `deploy_k8s`.
 
-Para añadir mañana una bóveda como AWS Secrets Manager, Azure Key Vault o Infisical:
+Para añadir mañana un gestor, por ejemplo un gestor de secretos de una nube pública:
 
 1. Implementa en `plugins/lookup/secret.py` un handler que reciba la ruta y las opciones, valide sus entradas y resuelva el valor.
 2. Regístralo con `register_adapter(name, handler)` y documenta y prueba sus opciones y errores.
 3. Si necesita ciclo de vida, añade las tareas del backend en `roles/secrets_ops/tasks/backends/<backend>.yml` y su contrato en `roles/secrets_ops/meta/argument_specs.yml`, con las pruebas correspondientes. Conserva las interfaces de `secrets_ops`: no es necesario tocar `deploy_k8s` ni `strategy_secrets_lifecycle`.
 
-### Ansible Core con CyberArk CCP
+### Ansible Core con un gestor de secretos
 
-En el control node, desde `ansible-platform`, configura el entorno y sustituye los ejemplos por los valores autorizados:
+El nodo de control o el pipeline define el entorno y `ansible-navigator` lo pasa al contenedor del EE. Sustituye los ejemplos por los valores autorizados:
 
 ```bash
-export ANSIBLE_SECRET_BACKEND=cyberark_ccp
-export ANSIBLE_SECRET_CYBERARK_CCP_URL=https://ccp.example.com
-export ANSIBLE_SECRET_CYBERARK_APP_ID=app-demo-ccp
-# Si CCP exige mTLS:
-export ANSIBLE_SECRET_CYBERARK_CLIENT_CERT=/run/secrets/ccp.crt
-export ANSIBLE_SECRET_CYBERARK_CLIENT_KEY=/run/secrets/ccp.key
+export ANSIBLE_SECRET_BACKEND="<identificador-del-backend>"
+# Variables ANSIBLE_SECRET_* del backend elegido: URL, identidad de la aplicación y certificados.
+# El token de acceso al gestor debe estar ya inyectado de forma segura, nunca en Git ni en la línea de comandos.
 ```
 
 En `vars/deploy-k8s/dev.yml`, conserva las demás entradas y usa:
@@ -1152,26 +1469,10 @@ En `vars/deploy-k8s/dev.yml`, conserva las demás entradas y usa:
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 ```
 
-```bash
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml
-```
-
-### Ansible Core con OpenBao o HashiCorp Vault
-
-Configura uno de estos entornos; entrega el token por un mecanismo protegido, sin incluirlo en Git ni en la línea de comandos:
-
-```bash
-export ANSIBLE_SECRET_BACKEND=openbao
-export OPENBAO_ADDR=https://openbao.example.com
-# OPENBAO_TOKEN debe estar ya inyectado de forma segura.
-export OPENBAO_NAMESPACE=equipo
-export ANSIBLE_SECRET_KV_MOUNT=secret
-```
-
-Para Vault, usa `ANSIBLE_SECRET_BACKEND=hashicorp_vault`, `VAULT_ADDR`, `VAULT_TOKEN` y, opcionalmente, `VAULT_NAMESPACE`. Omite el namespace cuando no corresponda. En el archivo de variables:
+Cuando la ruta guarda varias claves, selecciona una con `field`:
 
 ```yaml
 deploy_k8s_credentials:
@@ -1181,12 +1482,12 @@ deploy_k8s_credentials:
 ```
 
 ```bash
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml
+ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --extra-vars @vars/deploy-k8s/dev.yml
 ```
 
 ### AAP con credencial externa
 
-En AAP configura una credencial de tipo **CyberArk Central Credential Provider Lookup** y un campo de entrada de una credencial del Job Template vinculado a ella. Configura la plantilla para inyectar el mapa `deploy_k8s_credentials` con `cluster.type: bearer` y el token resuelto en `cluster.token`; la integración debe configurarla el administrador. Un survey puede recoger datos no sensibles como aplicación y namespace; no debe solicitar el token en texto. Las demás extra vars mantienen el contrato habitual, por ejemplo:
+En AAP configura una credencial del tipo de búsqueda externa que corresponda al gestor de secretos corporativo y vincula su resultado a un campo de entrada de una credencial del Job Template. Configura la plantilla para inyectar el mapa `deploy_k8s_credentials` con `cluster.type: bearer` y el token resuelto en `cluster.token`; la integración debe configurarla el administrador. Un survey puede recoger datos no sensibles como aplicación y namespace; no debe solicitar el token en texto. Las demás extra vars mantienen el contrato habitual, por ejemplo:
 
 ```yaml
 target: localhost
@@ -1234,27 +1535,33 @@ Contenido de `inventories/dev/host_vars/control-node.yml`:
 ansible_connection: local
 ```
 
-El Execution Environment: para resolver mediante el lookup en Ansible Core, el entorno inyecta `ANSIBLE_SECRET_CYBERARK_APP_ID` y, si CCP exige mTLS, el certificado y la clave en `/run/secrets/client.crt` y `/run/secrets/client.key`. Monta la CA corporativa y configura `SSL_CERT_FILE`, `https_proxy` y `no_proxy` según la red. La escritura por PVWA requiere credenciales adicionales solo en la estrategia separada de ciclo de vida. Para navigator local, configura los valores del entorno y los montajes antes de ejecutar, por ejemplo:
+El Execution Environment: la imagen y su configuración vienen del repositorio (consulta [En el repositorio: `ansible.cfg` y `ansible-navigator.yml`](#ee-configuracion)). Para resolver mediante el lookup, el entorno inyecta las variables `ANSIBLE_SECRET_*` del backend y, si el backend exige mTLS, el certificado y la clave en `/run/secrets/client.crt` y `/run/secrets/client.key`. Monta la CA corporativa y configura `SSL_CERT_FILE`, `https_proxy` y `no_proxy` según la red. La escritura en el gestor requiere credenciales adicionales solo en la estrategia separada de ciclo de vida. Fragmento de `ansible-navigator.yml` con los montajes de solo lectura y las variables que se pasan:
 
 ```yaml
-# ansible-navigator.yml
+# ansible-navigator.yml (fragmento)
 ansible-navigator:
   execution-environment:
     environment-variables:
-      pass: [ANSIBLE_SECRET_CYBERARK_APP_ID, ANSIBLE_SECRET_BACKEND, ANSIBLE_SECRET_CYBERARK_CCP_URL, SSL_CERT_FILE, https_proxy, no_proxy]
+      pass:
+        - ANSIBLE_SECRET_BACKEND
+        # Agrega aquí las variables ANSIBLE_SECRET_* propias del backend elegido.
+        - https_proxy
+        - no_proxy
+      set:
+        SSL_CERT_FILE: /etc/pki/ca-trust/corporate-ca.pem
     volume-mounts:
-      - src: <ruta-local-certificado-inyectado>
+      - src: /etc/pki/ca-trust/source/anchors/corporate-ca.pem
+        dest: /etc/pki/ca-trust/corporate-ca.pem
+        options: ro
+      - src: /run/secrets/golden-path/client.crt
         dest: /run/secrets/client.crt
         options: ro
-      - src: <ruta-local-clave-inyectada>
+      - src: /run/secrets/golden-path/client.key
         dest: /run/secrets/client.key
-        options: ro
-      - src: <ruta-local-ca-corporativa>
-        dest: /etc/pki/ca-trust/corporate-ca.pem
         options: ro
 ```
 
-Configura `SSL_CERT_FILE=/etc/pki/ca-trust/corporate-ca.pem` y proporciona los demás valores mediante el entorno o la credencial de AAP, sin valores reales en archivos versionados. La ejecución con `ansible-playbook` requiere el mismo entorno, dependencias y montajes que el EE. En AAP, selecciona este inventario, proyecto y EE en el Job Template.
+Proporciona los valores mediante el entorno o la credencial de AAP, sin valores reales en archivos versionados. En AAP, selecciona este inventario, proyecto y Execution Environment en el Job Template; el EE es el mismo digest de `ansible-navigator.yml`. Dentro del contenedor, la ejecución equivalente es `ansible-playbook`, con el mismo entorno, dependencias y montajes.
 
 ### Caso 1: con renderizado (Helm)
 
@@ -1400,12 +1707,13 @@ spec:
               memory: 128Mi
 ```
 
-Ejecuta una de estas llamadas:
+Ejecuta la llamada estándar; la imagen por digest y el modo `stdout` salen de `ansible-navigator.yml` (consulta [Comandos de ejecución](#ee-comandos)):
 
 ```text
-ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --eei <imagen-ee> --extra-vars @vars/deploy-k8s/dev.yml -m stdout
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml
+ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --extra-vars @vars/deploy-k8s/dev.yml
 ```
+
+Dentro del contenedor del EE (por ejemplo en AAP), el equivalente es `ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml`.
 
 
 En AAP, crea `aap-vars.yml` con el conjunto completo:
@@ -1429,7 +1737,7 @@ deploy_k8s_connectivity_timeout: 30
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
   dir: /tmp
   host: localhost
@@ -1476,7 +1784,7 @@ Cuerpo JSON de la API:
     "deploy_k8s_credentials": {
       "cluster": {
         "type": "bearer",
-        "token": "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
       }
     },
     "deploy_k8s_lock": {
@@ -1670,12 +1978,13 @@ spec:
     targetPort: 8080
 ```
 
-Ejecuta una de estas llamadas:
+Ejecuta la llamada estándar; la imagen por digest y el modo `stdout` salen de `ansible-navigator.yml` (consulta [Comandos de ejecución](#ee-comandos)):
 
 ```text
-ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --eei <imagen-ee> --extra-vars @vars/deploy-k8s/dev.yml -m stdout
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml
+ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --extra-vars @vars/deploy-k8s/dev.yml
 ```
+
+Dentro del contenedor del EE (por ejemplo en AAP), el equivalente es `ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml`.
 
 
 En AAP, crea `aap-vars.yml` con el conjunto completo:
@@ -1701,7 +2010,7 @@ deploy_k8s_connectivity_timeout: 30
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
   dir: /tmp
   host: localhost
@@ -1750,7 +2059,7 @@ Cuerpo JSON de la API:
     "deploy_k8s_credentials": {
       "cluster": {
         "type": "bearer",
-        "token": "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
       }
     },
     "deploy_k8s_lock": {
@@ -1987,12 +2296,13 @@ spec:
     targetPort: 8080
 ```
 
-Ejecuta una de estas llamadas:
+Ejecuta la llamada estándar; la imagen por digest y el modo `stdout` salen de `ansible-navigator.yml` (consulta [Comandos de ejecución](#ee-comandos)):
 
 ```text
-ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --eei <imagen-ee> --extra-vars @vars/deploy-k8s/dev.yml -m stdout
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml
+ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --extra-vars @vars/deploy-k8s/dev.yml
 ```
+
+Dentro del contenedor del EE (por ejemplo en AAP), el equivalente es `ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml`.
 
 
 En AAP, crea `aap-vars.yml` con el conjunto completo:
@@ -2020,7 +2330,7 @@ deploy_k8s_connectivity_timeout: 30
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
   dir: /tmp
   host: localhost
@@ -2071,7 +2381,7 @@ Cuerpo JSON de la API:
     "deploy_k8s_credentials": {
       "cluster": {
         "type": "bearer",
-        "token": "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
       }
     },
     "deploy_k8s_lock": {
@@ -2131,12 +2441,13 @@ deploy_k8s_render_manifests: false
 deploy_k8s_restart_after_config: false
 ```
 
-Sustituye el checksum de ejemplo por el SHA-256 real del paquete. Ejecuta una de estas llamadas:
+Sustituye el checksum de ejemplo por el SHA-256 real del paquete. Ejecuta la llamada estándar; la imagen por digest y el modo `stdout` salen de `ansible-navigator.yml` (consulta [Comandos de ejecución](#ee-comandos)):
 
 ```text
-ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --eei <imagen-ee> --extra-vars @vars/deploy-k8s/dev.yml -m stdout
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml
+ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --extra-vars @vars/deploy-k8s/dev.yml
 ```
+
+Dentro del contenedor del EE (por ejemplo en AAP), el equivalente es `ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @vars/deploy-k8s/dev.yml`.
 
 
 En AAP, crea `aap-vars.yml` con el conjunto completo:
@@ -2160,7 +2471,7 @@ deploy_k8s_connectivity_timeout: 30
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
   dir: /tmp
   host: localhost
@@ -2207,7 +2518,7 @@ Cuerpo JSON de la API:
     "deploy_k8s_credentials": {
       "cluster": {
         "type": "bearer",
-        "token": "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
       }
     },
     "deploy_k8s_lock": {
@@ -2238,11 +2549,11 @@ deploy_k8s_artifact_credential_ref: repositorio
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
   repositorio:
     type: basic
-    username: "{{ lookup('secret', 'Safe=ARTIFACTS;Object=repo-user') }}"
-    password: "{{ lookup('secret', 'Safe=ARTIFACTS;Object=repo-password') }}"
+    username: "{{ lookup('secret', 'artifacts/repo-user') }}"
+    password: "{{ lookup('secret', 'artifacts/repo-password') }}"
 ```
 
 Salida esperada resumida:
@@ -2269,7 +2580,7 @@ Salida esperada resumida:
 | --- | --- |
 | Credencial ausente | Revisa el proveedor externo y el método de autenticación. |
 | Credencial vencida | Gestiona su rotación en el proveedor externo. |
-| Token próximo a vencer | Configura la renovación y la escritura en PVWA en una estrategia separada. |
+| Token próximo a vencer | Configura la renovación y la escritura en el gestor de secretos en una estrategia separada. |
 | `ERR_AUTH_REJECTED` | El repositorio rechaza la credencial en el único intento de descarga autenticada. |
 
 El preflight informa el parámetro obligatorio o el host y puerto que fallaron. Ante un fallo posterior al inicio, `rescue` revierte cuando corresponde y `always` limpia y cierra el registro con `failed`.
