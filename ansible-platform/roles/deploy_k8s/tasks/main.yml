@@ -142,6 +142,8 @@
           - "{{ __deploy_k8s_dir }}"
           - "{{ __deploy_k8s_dir }}/extraido"
         file_ops_mode: '0700'
+    - name: Deploy_k8s | Renovar el lock antes de descargar
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Descargar artefacto
       ansible.builtin.include_role:
         name: file_ops
@@ -189,6 +191,8 @@
               if (('status_code' in ansible_failed_result and ansible_failed_result.status_code | int in [401, 403]) or
               ('msg' in ansible_failed_result and ansible_failed_result.msg is search('HTTP Error (401|403)')))
               else 'Error de descarga autenticada; revise conectividad e integridad del artefacto.' }}
+    - name: Deploy_k8s | Renovar el lock después de descargar y antes de extraer
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Extraer artefacto
       ansible.builtin.include_role:
         name: archive_ops
@@ -207,6 +211,8 @@
         file_ops_paths: ["{{ __deploy_k8s_dir }}/renderizado"]
         file_ops_mode: '0700'
       when: deploy_k8s_render_manifests | bool
+    - name: Deploy_k8s | Renovar el lock antes de renderizar
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Renderizar manifiestos
       ansible.builtin.include_role:
         name: k8s_ops
@@ -218,6 +224,8 @@
         k8s_ops_release_namespace: "{{ deploy_k8s_namespace }}"
         k8s_ops_render_dir: "{{ __deploy_k8s_dir }}/renderizado"
       when: deploy_k8s_render_manifests | bool
+    - name: Deploy_k8s | Renovar el lock después de renderizar
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Clasificar manifiestos
       ansible.builtin.include_role:
         name: k8s_ops
@@ -255,6 +263,8 @@
         tasks_from: dry_run
       vars:
         k8s_ops_connection: "{{ k8s_ops_session }}"
+    - name: Deploy_k8s | Renovar el lock después del dry-run
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Procesar namespaces en orden
       ansible.builtin.include_tasks: namespace.yml
       loop: "{{ k8s_ops_classified | dict2items | sort(attribute='key') }}"

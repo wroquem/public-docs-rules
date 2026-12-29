@@ -13,3 +13,6 @@
     k8s_ops_name: "{{ __workload.name }}"
     k8s_ops_namespace: "{{ __workload.namespace }}"
     k8s_ops_wait_timeout: "{{ deploy_k8s_wait_timeout }}"
+
+- name: Deploy_k8s | Renovar el lock después de la operación
+  ansible.builtin.include_tasks: renew_lock.yml

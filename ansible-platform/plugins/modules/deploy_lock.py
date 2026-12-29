@@ -139,7 +139,6 @@ problems:
 
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 MAX_ATTEMPTS = 5
-KEEP_GENERATIONS = 3
 MIN_DURATION_SECONDS = 30
 LEASE_API_VERSION = "coordination.k8s.io/v1"
 HOLDER_PATTERN = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
@@ -594,17 +593,7 @@ class FileBackend:
                 os.unlink(temp)
             except OSError:
                 pass
-        self.cleanup(generation)
         return replace(record, version=str(generation))
-
-    def cleanup(self, latest: int) -> None:
-        """Keep the last generations; older files are not needed (best effort)."""
-        for generation in self.generations():
-            if generation <= latest - KEEP_GENERATIONS:
-                try:
-                    os.unlink(self.path(generation))
-                except OSError:
-                    pass
 
     def create(self, record: LockRecord) -> LockRecord:
         return self.publish(1, record)

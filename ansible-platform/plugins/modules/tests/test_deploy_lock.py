@@ -575,7 +575,7 @@ def test_file_publish_is_exclusive_per_generation(tmp_path: Path) -> None:
     assert backend.read().holder == "a"
 
 
-def test_file_keeps_only_the_last_generations(tmp_path: Path) -> None:
+def test_file_keeps_all_generations(tmp_path: Path) -> None:
     backend = file_backend(tmp_path)
     clock = Clock()
     take(backend, "job-0", clock, duration=60)
@@ -583,7 +583,7 @@ def test_file_keeps_only_the_last_generations(tmp_path: Path) -> None:
         clock.advance(1)
         lock.renew(backend, "n", "job-0", clock)
     names = sorted(p.name for p in tmp_path.iterdir())
-    assert names == [f"app-demo-deploy.lock.{n:010d}" for n in (5, 6, 7)]
+    assert names == [f"app-demo-deploy.lock.{n:010d}" for n in range(1, 8)]
 
 
 def test_file_concurrent_acquirers_only_one_wins(tmp_path: Path) -> None:

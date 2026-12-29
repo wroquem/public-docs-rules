@@ -173,9 +173,8 @@
                             'artifact_checksum': deploy_record_artifact_checksum if deploy_record_result == 'ok'
                                                  else deploy_record_previous_checksum})
                  | to_nice_json }}
-            __deploy_record_cm_log_new: >-
-              {{ ((__deploy_record_cm_log.splitlines() + [__deploy_record_entry | to_json])[-(__deploy_record_max_entries | int):])
-                 | join('\n') }}
+            __deploy_record_cm_log_new: "{{ ((__deploy_record_cm_log.splitlines() + [__deploy_record_entry | to_json])
+              [-(__deploy_record_max_entries | int):]) | join('\n') }}"
 
         - name: Deploy_record | Escribir el fact y el log en el ConfigMap
           kubernetes.core.k8s:

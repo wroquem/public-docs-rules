@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -158,15 +159,29 @@ def test_shared_volume_lock_flow(tmp_path: Path) -> None:
     )
     assert "FALLO: Se perdió el lock del despliegue" in out
     assert "b-released=False" in out and "a-released=True" in out
-    holders = sorted(
-        json.loads(p.read_text())["holderIdentity"]
-        for p in tmp_path.glob("app-demo-deploy.lock.*")
-    )
-    assert (
-        "job-1-aaaaaaaa" not in holders[-1:]
-    )  # the newest generation is the released (ownerless) one
     newest = max(tmp_path.glob("app-demo-deploy.lock.*"))
     assert json.loads(newest.read_text())["holderIdentity"] == ""
+
+
+def test_shared_volume_rejects_delayed_writer_after_many_generations(
+    tmp_path: Path,
+) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "deploy_lock", ROOT / "plugins/modules/deploy_lock.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["deploy_lock"] = module
+    spec.loader.exec_module(module)
+    backend = module.FileBackend(str(tmp_path), "app")
+    record = module.LockRecord("job-a", 60, None, None, 0)
+    current = backend.create(record)
+    stale_version = current.version
+    for _ in range(5):
+        current = backend.replace(record, current.version)
+    with pytest.raises(module.Conflict):
+        backend.replace(record, stale_version)
+    assert backend.read().version == current.version
 
 
 def test_shared_volume_expired_lock_is_taken_over(tmp_path: Path) -> None:
@@ -292,7 +307,16 @@ def real_persistent_mount() -> str | None:
             or not Path(mount_point).is_dir()
         ):
             continue
-        return mount_point
+        try:
+            with tempfile.TemporaryDirectory(
+                prefix=".mount-probe-", dir=mount_point
+            ) as probe:
+                source = Path(probe) / "source"
+                source.write_text("probe")
+                os.link(source, Path(probe) / "link")
+        except OSError:
+            continue
+        return str(mount_point)
     return None
 
 

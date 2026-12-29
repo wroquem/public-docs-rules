@@ -14,6 +14,8 @@ Comprobaciones previas al despliegue: disco, puertos, runtime, repositorio y art
 
 ## Entry points
 
+- `lock` (`tasks_from: lock`): Comprueba permisos del Lease o un volumen persistente con enlaces duros y valida la duración.
+- `record` (`tasks_from: record`): Comprueba permisos del ConfigMap o los directorios del volumen persistente.
 - `disk` (`tasks_from: disk`): Exige un mínimo de espacio libre en el sistema de archivos de una ruta.
 - `ports` (`tasks_from: ports`): Exige que los puertos estén libres o los ocupe el servicio esperado.
 - `runtime` (`tasks_from: runtime`): Ejecuta el comando de versión del runtime y comprueba su salida.
