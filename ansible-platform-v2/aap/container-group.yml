@@ -1,0 +1,43 @@
+---
+# Ejemplo declarativo para awx.awx.instance_group; adaptar antes de aplicar.
+container_group:
+  name: golden-path-containers
+  is_container_group: true
+  credential: kubernetes-api-credential
+  # Ejemplos de límites por grupo; 0 significa sin límite.
+  max_concurrent_jobs: 8
+  max_forks: 40
+  pod_spec_override: |
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      namespace: automation-jobs
+    spec:
+      serviceAccountName: automation-job
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: worker
+        # Digest de ejemplo: reemplazar por el digest verificado del EE antes de aplicar.
+        image: registry.example.com/platform/ee@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+instance_group:
+  name: golden-path-vms
+  is_container_group: false
+  # Ejemplos; ajustar a la capacidad de los nodos asignados.
+  max_concurrent_jobs: 4
+  max_forks: 20

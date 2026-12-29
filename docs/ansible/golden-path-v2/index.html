@@ -12,7 +12,7 @@
 <blockquote class="note">
 <p><strong>Estado: implementación v2</strong>: consulta el <a href="../v1/index.html">archivo de versiones</a>, la <a href="../v1/golden-path-deploy-k8s/index.html">guía v1</a>, la <a href="../golden-path-deploy-k8s/index.html">guía vigente de despliegue</a> y la <a href="../estrategia-credenciales-secretos/index.html">estrategia vigente de credenciales y secretos</a>.</p>
 </blockquote>
-<p><a href="../../../index.html">Inicio</a> · <a href="contrato-deployment.html">Contrato de despliegue</a> · <a href="ejemplos/index.html">Ejemplos completos</a> · <a href="adaptadores/index.html">Catálogo de adaptadores</a> · <a href="index.html">Versión HTML</a></p>
+<p><a href="../../../index.html">Inicio</a> · <a href="contrato-deployment.html">Contrato de despliegue</a> · <a href="ejemplos/index.html">Ejemplos completos</a> · <a href="adaptadores/index.html">Catálogo de adaptadores</a> · <a href="concurrencia.html">Concurrencia</a> · <a href="index.html">Versión HTML</a></p>
 <h2 id="contexto-y-problema">Contexto y problema</h2>
 <p>Una plataforma de desarrolladores (IDP) solo se comunica con Ansible Automation Platform (AAP) por API. Usa un contrato JSON para cuatro familias: Kubernetes, Linux, API y base de datos. Cada proyecto conserva su configuración en <code>.deploy/</code>. Un solo playbook de interfaz recibe la solicitud y delega la ejecución.</p>
 <h2 id="decisiones">Decisiones</h2>
@@ -156,7 +156,8 @@ job_template:
   ask_credential_on_launch: false
   ask_limit_on_launch: false
   ask_execution_environment_on_launch: false
-  job_slicing: 0
+  allow_simultaneous: true
+  job_slice_count: 1
   survey_enabled: true
 survey_spec:
   name: Solicitud Golden Path
@@ -950,8 +951,7 @@ execution:
 <p>Un job template puede recibir el inventario por ambiente desde la IDP mediante <code>ask_inventory_on_launch</code>; cada inventario permite RBAC y credenciales separadas. La guardia compara su ambiente declarado con <code>gp_environment</code> antes de conectar. Un inventario construido también es posible, pero reúne ambientes bajo un mismo control y depende más del filtrado.</p>
 <p>La v2 usa un job template y un entorno de ejecución de plataforma para las cuatro familias.</p>
 <h2 id="concurrencia-y-locks">Concurrencia y locks</h2>
-<p>Permitir concurrencia entre proyectos distintos y adquirir un lock distribuido por ambiente, proyecto y familia; en BD, por base destino. Usar lease con expiración, liberar solo el lock propio y rechazar un <code>gp_request_id</code> repetido. Una cancelación forzada puede impedir <code>always</code>: un proceso de reconciliación expira locks y marca registros abiertos como interrumpidos.</p>
-<p>El backend del lock debe ofrecer adquisición atómica y lease renovable durante ejecuciones largas. La clave y el dueño se verifican al liberar; un lease vencido no autoriza a un job antiguo a liberar el lock de otro. Las solicitudes repetidas requieren una política idempotente persistente, incluso después de terminar el job.</p>
+<p>El JT permite concurrencia. El lock actual usa archivos locales; database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado falla, el lease no se renueva y el registro de solicitudes es local. La coordinación entre nodos requiere un backend compartido aún no implementado. Consulta <a href="concurrencia.html">concurrencia</a> para límites, capacidad y slicing.</p>
 <h2 id="auditoria-y-registro-de-despliegue">Auditoría y registro de despliegue</h2>
 <p>Registrar inicio y fin con ID de solicitud, actor autenticado por la IDP, proyecto, familia, adaptador, ambiente, commit resuelto, digest de artefacto y EE, ID del job AAP, tiempos, resultado y rollback. Publicar resultados mediante <code>set_stats</code> para consulta de la IDP y enviarlos a almacenamiento append-only, sin secretos. El registro y la limpieza deben contemplar fallos y cancelaciones.</p>
 <p>Los datos se seleccionan mediante una lista permitida, sin serializar variables completas, referencias sensibles ni mensajes de módulos que puedan contener credenciales. Registrar fases fallidas y resultado de recuperación sin copiar el error bruto. El actor debe proceder de identidad autenticada y no de texto elegido por quien solicita. La reconciliación identifica jobs interrumpidos y conserva su trazabilidad.</p>
