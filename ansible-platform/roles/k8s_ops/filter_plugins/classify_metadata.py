@@ -1,4 +1,6 @@
 """Extrae referencias de manifiestos sin conservar sus contenidos."""
+import base64
+import binascii
 import re
 
 import yaml
@@ -22,11 +24,11 @@ def classify_metadata(text, namespace):
     return {'valid': True, 'documents': result}
 
 
-def jinja_marker(text):
+def jinja_marker(text, reject_jinja=True):
     markers = [("{{", "apertura de expresión"),
                ("{%", "apertura de bloque"),
                ("{#", "apertura de comentario")]
-    found = next((label for marker, label in markers if marker in text), "")
+    found = next((label for marker, label in markers if reject_jinja and marker in text), "")
     if found:
         return found
     if re.search(r"\$\{[^}]+\}", text):
@@ -36,14 +38,27 @@ def jinja_marker(text):
     return ""
 
 
-def jinja_marker_file(path):
+def _decode(content_b64):
+    """Texto UTF-8 de un contenido slurp (base64); None si no es UTF-8 válido."""
     try:
-        with open(path, encoding='utf-8') as source:
-            return jinja_marker(source.read())
-    except UnicodeDecodeError:
-        return 'UTF-8 inválido'
+        return base64.b64decode(content_b64, validate=True).decode('utf-8')
+    except (UnicodeDecodeError, binascii.Error):
+        return None
+
+
+def jinja_marker_b64(content_b64, reject_jinja=True):
+    text = _decode(content_b64)
+    return 'UTF-8 inválido' if text is None else jinja_marker(text, reject_jinja)
+
+
+def classify_metadata_b64(content_b64, namespace):
+    text = _decode(content_b64)
+    if text is None:
+        return {'valid': False, 'documents': []}
+    return classify_metadata(text, namespace)
 
 
 class FilterModule:
     def filters(self):
-        return {'k8s_classify_metadata': classify_metadata, 'k8s_jinja_marker': jinja_marker, 'k8s_jinja_marker_file': jinja_marker_file}
+        return {'k8s_classify_metadata': classify_metadata, 'k8s_classify_metadata_b64': classify_metadata_b64,
+                'k8s_jinja_marker': jinja_marker, 'k8s_jinja_marker_b64': jinja_marker_b64}

@@ -1,0 +1,94 @@
+---
+# Caso 11-completo: Todos los recursos del chart, en prod con varias réplicas.
+# Valores de render del chart k8s-app; van en la raíz del paquete .tar.gz como values-prod.yaml.
+# Datos simulados: no contienen valores reales de secretos.
+# secret.data lleva referencias secretref://... al backend de secretos: el pipeline de construcción del paquete las sustituye
+# por el valor resuelto en un paso privado antes de empaquetar; este archivo nunca guarda el valor real.
+replicaCount: 4
+automountServiceAccountToken: false
+image:
+  repository: registry.example.com/plataforma/pagos-api
+  tag: "1.8.3"
+  pullPolicy: IfNotPresent
+serviceAccount:
+  enabled: true
+config:
+  enabled: true
+  LOG_LEVEL: warn
+  PROCESADOR_URL: https://procesador.example.com/v2
+  TIMEOUT_SEGUNDOS: 20
+  HABILITAR_METRICAS: true
+secret:
+  enabled: true
+  data:
+    DB_PASSWORD: secretref://gestor-secretos/pagos/prod/pagos-api#db_password
+    API_KEY_PROCESADOR: secretref://gestor-secretos/pagos/prod/pagos-api#api_key_procesador
+service:
+  enabled: true
+  port: 8080
+route:
+  enabled: true
+  host: pagos-api.apps.example.com
+autoscaling:
+  enabled: true
+  minReplicas: 4
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 65
+pdb:
+  enabled: true
+  minAvailable: 3
+networkPolicy:
+  enabled: true
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress
+      ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-monitoring
+      ports:
+        - protocol: TCP
+          port: 8080
+pvc:
+  enabled: true
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+securityContext:
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+probes:
+  liveness:
+    httpGet:
+      path: /health/live
+      port: http
+    initialDelaySeconds: 20
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    httpGet:
+      path: /health/ready
+      port: http
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+resources:
+  requests:
+    cpu: 250m
+    memory: 384Mi
+  limits:
+    cpu: '1'
+    memory: 768Mi

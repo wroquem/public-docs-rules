@@ -21,10 +21,13 @@
   vars:
     __k8s_ops_groups:
       {Secret: '', ConfigMap: '', Service: '', Deployment: apps, StatefulSet: apps,
-       HorizontalPodAutoscaler: autoscaling, Route: route.openshift.io, Pod: ''}
+       HorizontalPodAutoscaler: autoscaling, Route: route.openshift.io, ServiceAccount: '',
+       PersistentVolumeClaim: '', PodDisruptionBudget: policy, NetworkPolicy: networking.k8s.io, Pod: ''}
     __k8s_ops_resources:
       {Secret: secrets, ConfigMap: configmaps, Service: services, Deployment: deployments,
-       StatefulSet: statefulsets, HorizontalPodAutoscaler: horizontalpodautoscalers, Route: routes, Pod: pods}
+       StatefulSet: statefulsets, HorizontalPodAutoscaler: horizontalpodautoscalers, Route: routes,
+       ServiceAccount: serviceaccounts, PersistentVolumeClaim: persistentvolumeclaims,
+       PodDisruptionBudget: poddisruptionbudgets, NetworkPolicy: networkpolicies, Pod: pods}
   register: __k8s_ops_access
   no_log: true
   ignore_errors: true

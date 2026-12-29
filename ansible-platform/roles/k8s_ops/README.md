@@ -255,11 +255,11 @@ Reinicia un Deployment o StatefulSet mediante una anotación.
 
 ### `classify`
 
-Clasifica manifiestos locales por namespace y tipo.
+Clasifica manifiestos del host de la ejecución por namespace y tipo.
 
 **Cuándo usarla:** Antes de consultar permisos y aplicar manifiestos.
 
-**Salida:** Mapa k8s_ops_classified por namespace con listas config, service, workload, hpa y route.
+**Salida:** Mapa k8s_ops_classified por namespace con listas base, config, service, workload, hpa y route.
 
 ```yaml
 - name: Pagos | Clasificar los manifiestos del paquete
@@ -296,7 +296,7 @@ Comprueba permisos para los recursos clasificados.
 
 ## Clasificación, permisos y reinicio
 
-`classify` lee todos los documentos YAML locales y agrupa cada objeto por namespace en `config`, `service`, `workload`, `hpa` y `route`. `k8s_ops_kinds` declara los tipos que deben aparecer; no filtra objetos. Los tipos adicionales permitidos se aplican y generan un aviso. Si falta un tipo declarado o cualquier tipo está fuera del catálogo, falla antes de aplicar. El catálogo incluye Secret, ConfigMap, Service, Deployment, StatefulSet, HorizontalPodAutoscaler y Route; `k8s_ops_allowed_kinds` puede restringirlo. La opción booleana `k8s_ops_reject_jinja`, por defecto false, rechaza las aperturas Jinja `{{`, `{%` y `{#` en todos los archivos .yml y .yaml recursivamente antes de clasificarlos; informa el archivo relativo y el tipo de marcador sin mostrar el contenido. Los archivos deben ser YAML válido y `kind`, `apiVersion` y `metadata` deben ser literales. Los facts solo contienen referencias a documentos, nunca sus contenidos.
+`classify` busca y lee todos los documentos YAML en el host donde corre la tarea (el host del play, que puede ser el nodo de control o un target remoto; no delega en localhost) y agrupa cada objeto por namespace en `base`, `config`, `service`, `workload`, `hpa` y `route`. `base` reúne ServiceAccount, PersistentVolumeClaim, PodDisruptionBudget y NetworkPolicy: se aplica antes que el resto, pasa por la revisión de permisos y el dry-run, pero no es una carga (no se espera su rollout ni dispara reinicios). `k8s_ops_kinds` declara los tipos que deben aparecer; no filtra objetos. Un tipo del catálogo que aparezca en el paquete sin estar declarado también se rechaza: la declaración y el contenido deben coincidir exactamente. Si falta un tipo declarado o cualquier tipo está fuera del catálogo, falla antes de aplicar. El catálogo incluye Secret, ConfigMap, Service, Deployment, StatefulSet, HorizontalPodAutoscaler, Route, ServiceAccount, PersistentVolumeClaim, PodDisruptionBudget y NetworkPolicy (cubre todo lo que renderiza el chart k8s-app); `k8s_ops_allowed_kinds` puede restringirlo. La opción booleana `k8s_ops_reject_jinja`, por defecto false, rechaza las aperturas Jinja `{{`, `{%` y `{#` en todos los archivos .yml y .yaml recursivamente antes de clasificarlos; informa el archivo relativo y el tipo de marcador sin mostrar el contenido. Con la opción en false esa revisión no rechaza esas aperturas; un archivo que no sea UTF-8 válido se rechaza siempre. Los archivos deben ser YAML válido y `kind`, `apiVersion` y `metadata` deben ser literales. Los facts solo contienen referencias a documentos, nunca sus contenidos.
 
 `check_access` consulta SelfSubjectAccessReview para get, create, patch, update y delete de cada tipo y namespace clasificado, y list de pods donde hay workloads; falla si falta un permiso. `rollout_restart` parchea la anotación de la plantilla de un Deployment o StatefulSet y admite check mode. Sin `k8s_ops_restart_token` cada ejecución reinicia; una marca estable igual a la existente evita otro cambio. `rollout_status` y `rollback` admiten ambos tipos. Para StatefulSet, `rollout_status` exige réplicas actualizadas y revisiones coincidentes; rechaza la estrategia `OnDelete`, que requiere actualización manual.
 

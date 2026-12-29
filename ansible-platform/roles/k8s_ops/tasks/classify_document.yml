@@ -30,6 +30,10 @@
     __ns: "{{ __k8s_ops_document.namespace }}"
     __group: >-
       {{ 'config' if __k8s_ops_document.kind in ['Secret', 'ConfigMap'] else
-         ('service' if __k8s_ops_document.kind == 'Service' else
-          ('route' if __k8s_ops_document.kind == 'Route' else ('hpa' if __k8s_ops_document.kind == 'HorizontalPodAutoscaler' else 'workload'))) }}
-    __groups: "{{ k8s_ops_classified[__ns] if __ns in k8s_ops_classified else {'config': [], 'service': [], 'workload': [], 'hpa': [], 'route': []} }}"
+         ('base' if __k8s_ops_document.kind in __k8s_ops_base_kinds else
+          ('service' if __k8s_ops_document.kind == 'Service' else
+           ('route' if __k8s_ops_document.kind == 'Route' else
+            ('hpa' if __k8s_ops_document.kind == 'HorizontalPodAutoscaler' else 'workload')))) }}
+    __groups: >-
+      {{ k8s_ops_classified[__ns] if __ns in k8s_ops_classified else
+         {'base': [], 'config': [], 'service': [], 'workload': [], 'hpa': [], 'route': []} }}

@@ -406,14 +406,14 @@ argument_specs:
         required: false
         description: 'Marca estable para evitar reinicios repetidos; sin ella cada ejecución reinicia. Patrón: ^[A-Za-z0-9._:-]{1,63}$.'
   classify:
-    short_description: Clasifica manifiestos locales por namespace y tipo.
+    short_description: Clasifica manifiestos del host de la ejecución por namespace y tipo.
     author:
       - Equipo de plataforma
     options:
       k8s_ops_directory:
         type: path
         required: true
-        description: 'Directorio absoluto del paquete en el control. Patrón: ^/.'
+        description: 'Directorio absoluto del paquete en el host donde corre la tarea. Patrón: ^/.'
       k8s_ops_namespace:
         type: str
         required: true

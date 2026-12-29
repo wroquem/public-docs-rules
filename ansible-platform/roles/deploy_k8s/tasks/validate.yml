@@ -19,6 +19,7 @@
       - deploy_k8s_lock.host == inventory_hostname or deploy_k8s_lock.host == 'localhost'
       - deploy_k8s_app_name is match('^[a-z0-9]+(-[a-z0-9]+)*$')
       - deploy_k8s_namespace is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+      - deploy_k8s_environment is match('^[a-z0-9]+(-[a-z0-9]+)*$')
       - deploy_k8s_artifact_url is match('^https?://')
       - deploy_k8s_artifact_sha256 is match('^[0-9a-f]{64}$')
       - deploy_k8s_work_dir is match('^/')

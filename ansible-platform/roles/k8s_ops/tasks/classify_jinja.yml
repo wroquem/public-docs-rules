@@ -1,7 +1,13 @@
 ---
+- name: K8s_ops | Leer el archivo en el host de la clasificación
+  ansible.builtin.slurp:
+    src: "{{ __k8s_ops_file }}"
+  register: __k8s_ops_slurp
+  no_log: true
+
 - name: K8s_ops | Detectar marcador sin revelar contenido
   ansible.builtin.set_fact:
-    __k8s_ops_jinja_marker: "{{ __k8s_ops_file | k8s_jinja_marker_file }}"
+    __k8s_ops_jinja_marker: "{{ __k8s_ops_slurp.content | k8s_jinja_marker_b64(k8s_ops_reject_jinja | default(false) | bool) }}"
   no_log: true
 
 - name: K8s_ops | Rechazar marcador sin resolver

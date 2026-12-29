@@ -7,3 +7,13 @@ __k8s_ops_api_versions:
   StatefulSet: apps/v1
   HorizontalPodAutoscaler: autoscaling/v2
   Route: route.openshift.io/v1
+  ServiceAccount: v1
+  PersistentVolumeClaim: v1
+  PodDisruptionBudget: policy/v1
+  NetworkPolicy: networking.k8s.io/v1
+# Tipos que se aplican antes que las cargas y no se esperan como rollout (grupo base).
+__k8s_ops_base_kinds:
+  - ServiceAccount
+  - PersistentVolumeClaim
+  - PodDisruptionBudget
+  - NetworkPolicy
