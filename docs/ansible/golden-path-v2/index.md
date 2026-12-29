@@ -97,7 +97,7 @@ La IDP autoriza proyecto y ambiente, resuelve `gp_project` mediante un catálogo
 }
 ```
 
-`gp_ref` es un SHA completo o un tag, no una rama. Se recomienda exigir SHA en producción porque un tag puede moverse; se registra siempre el commit resuelto. El survey contiene solo estas seis variables, con opciones cerradas para familia y ambiente; los campos de texto tienen formato y longitud validados, sin variables libres. Se desactiva `ask_variables_on_launch` y se habilita `ask_inventory_on_launch`; credencial, límite y EE no se pueden elegir al lanzar. El rol valida de nuevo el contrato y la autorización mediante un JSON Schema cerrado. Las variables adicionales tienen precedencia máxima: no se acepta Jinja ni variables internas, de conexión o credenciales.
+En producción, `gp_ref` debe ser un SHA completo de 40 caracteres hexadecimales. En dev y staging se acepta ese SHA o `refs/tags/<tag>`; no se aceptan ramas. Se registra siempre el commit resuelto. El survey contiene solo estas seis variables, con opciones cerradas para familia y ambiente; los campos de texto tienen formato y longitud validados, sin variables libres. Se desactiva `ask_variables_on_launch` y se habilita `ask_inventory_on_launch`; credencial, límite y EE no se pueden elegir al lanzar. El rol valida de nuevo el contrato y la autorización mediante un JSON Schema cerrado. Las variables adicionales tienen precedencia máxima: no se acepta Jinja ni variables internas, de conexión o credenciales.
 
 ```yaml
 # Fragmento propuesto de meta/argument_specs.yml

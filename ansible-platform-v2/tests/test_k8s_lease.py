@@ -158,3 +158,75 @@ def test_renewer_stops_when_parent_dies(backend: Any, monkeypatch: Any) -> None:
         backend, "renew", lambda: pytest.fail("renewed after parent died")
     )
     module.renew_loop(backend, 123, "1")
+
+
+def test_create_race_rejects_loser_before_lease(backend: Any, monkeypatch: Any) -> None:
+    loser = module.LeaseBackend(backend.p, backend.coordination, backend.core)
+    create = backend.core.create_namespaced_config_map
+
+    def competing_create(namespace: str, body: Any) -> None:
+        create(namespace, body)
+        with pytest.raises(RuntimeError, match="duplicate_running"):
+            loser.acquire()
+        assert loser.release("failed") == "unchanged"
+        assert backend.lease() is None
+
+    monkeypatch.setattr(backend.core, "create_namespaced_config_map", competing_create)
+    assert backend.acquire() == "changed"
+    assert loser.release("failed") == "unchanged"
+    assert backend.request().data["status"] == "running"
+    assert backend.lease().metadata.annotations["gp-attempt"] == backend.token
+
+
+def test_abandoned_claim_recovery_is_conditional(backend: Any) -> None:
+    backend.write_request("running")
+    record = backend.core.objects[backend.request_name]
+    record.data["updated_at"] = (module.now() - timedelta(seconds=31)).isoformat()
+    replacement = module.LeaseBackend(backend.p, backend.coordination, backend.core)
+    assert replacement.acquire() == "changed"
+    assert backend.release("failed") == "unchanged"
+    assert not backend.renew()
+    assert replacement.request().data["token"] == replacement.token
+
+
+def test_failed_retry_conflict_fails_closed(backend: Any, monkeypatch: Any) -> None:
+    backend.write_request("failed")
+
+    def conflict(*args: Any) -> None:
+        raise ApiException(status=409)
+
+    monkeypatch.setattr(backend.core, "replace_namespaced_config_map", conflict)
+    with pytest.raises(RuntimeError, match="duplicate_running"):
+        backend.acquire()
+    assert backend.lease() is None
+
+
+def test_create_api_error_fails_closed(backend: Any, monkeypatch: Any) -> None:
+    def unavailable(*args: Any) -> None:
+        raise ApiException(status=500)
+
+    monkeypatch.setattr(backend.core, "create_namespaced_config_map", unavailable)
+    with pytest.raises(ApiException):
+        backend.acquire()
+    assert backend.lease() is None
+
+
+def test_duplicate_after_lease_create_cannot_close_winner(
+    backend: Any, monkeypatch: Any
+) -> None:
+    loser = module.LeaseBackend(backend.p, backend.coordination, backend.core)
+    create = backend.coordination.create_namespaced_lease
+
+    def competing_create(namespace: str, body: Any) -> None:
+        create(namespace, body)
+        with pytest.raises(RuntimeError, match="duplicate_running"):
+            loser.acquire()
+        assert loser.release("failed") == "unchanged"
+        assert backend.request().data["status"] == "running"
+        assert backend.lease().metadata.annotations["gp-attempt"] == backend.token
+
+    monkeypatch.setattr(
+        backend.coordination, "create_namespaced_lease", competing_create
+    )
+    assert backend.acquire() == "changed"
+    assert backend.release("succeeded") == "changed"
