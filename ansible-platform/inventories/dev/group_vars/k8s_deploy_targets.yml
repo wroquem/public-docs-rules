@@ -6,6 +6,7 @@ deploy_k8s_cluster:
   flavor: openshift
   api_url: https://api.example.com:6443
   auth: token
+  # ca_path: /etc/pki/cluster-ca.pem  # Si se usa una CA privada montada en el EE.
   credential_ref: cluster
 deploy_k8s_credentials:
   cluster:

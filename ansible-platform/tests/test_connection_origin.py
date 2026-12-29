@@ -189,3 +189,76 @@ def test_origin_check_precedes_task_selection(options: list[str]) -> None:
     assert result.returncode != 0
     assert "no se permiten en extra-vars" in result.stdout + result.stderr
     assert "Comprobar conectividad" not in result.stdout
+
+
+def test_application_files_do_not_define_connection() -> None:
+    import yaml
+
+    files = list((ROOT / "vars/deploy-k8s").glob("*.yml"))
+    files += list((ROOT / "examples").glob("**/vars/*.yml"))
+    assert files
+    forbidden = {"deploy_k8s_cluster", "deploy_k8s_namespace", "deploy_k8s_credentials"}
+    for path in files:
+        data = yaml.safe_load(path.read_text()) or {}
+        assert forbidden.isdisjoint(data), str(path)
+
+
+@pytest.mark.skipif(not ANSIBLE, reason="ansible-playbook no disponible")
+def test_role_in_another_playbook_uses_configured_strategy(tmp_path: Path) -> None:
+    playbook = tmp_path / "deploy.yml"
+    playbook.write_text(
+        "---\n- hosts: k8s_deploy_targets\n  gather_facts: false\n"
+        "  roles:\n    - deploy_k8s\n"
+    )
+    result = subprocess.run(
+        [
+            str(ANSIBLE),
+            "-i",
+            "inventories/dev/hosts.yml",
+            str(playbook),
+            "--skip-tags",
+            "always",
+            "-e",
+            "deploy_k8s_namespace=demo",
+        ],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
+            "ANSIBLE_NOCOLOR": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "no se permiten en extra-vars" in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(not ANSIBLE, reason="ansible-playbook no disponible")
+def test_python_interpreter_extra_var_is_allowed(tmp_path: Path) -> None:
+    playbook = tmp_path / "check.yml"
+    playbook.write_text(
+        "---\n- hosts: localhost\n  gather_facts: false\n  tasks:\n"
+        "    - ansible.builtin.debug:\n        msg: ok\n"
+    )
+    result = subprocess.run(
+        [
+            str(ANSIBLE),
+            "-i",
+            "localhost,",
+            str(playbook),
+            "-e",
+            "ansible_python_interpreter=/usr/bin/python3",
+        ],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
+            "ANSIBLE_NOCOLOR": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

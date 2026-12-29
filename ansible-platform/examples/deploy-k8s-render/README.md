@@ -140,4 +140,10 @@ El caso `11-completo` es de prod: en un despliegue real use el inventario y las 
    ```
 
    `kubeconform` no trae el esquema de la Route de OpenShift: se omite con `-skip Route`.
-2. Para probar la descarga y el render sin un clúster, usa un inventario de prueba separado con una API local y credenciales ficticias. La conexión se configura en sus `group_vars`; las extra-vars solo proporcionan los datos de aplicación. La ejecución fallará al conectar con una API inexistente.
+2. Para comprobar la sintaxis sin contactar un clúster, desde `ansible-platform`:
+
+   ```sh
+   ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml --syntax-check -e @examples/deploy-k8s-render/vars/01-deployment.yml
+   ```
+
+   La ejecución normal conecta con el clúster antes de descargar; para probar el flujo completo se necesita un clúster de pruebas y un inventario propio.

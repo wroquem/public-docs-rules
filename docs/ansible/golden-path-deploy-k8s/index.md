@@ -226,7 +226,8 @@ library = ./plugins/modules
 callbacks_enabled = ansible.posix.profile_tasks
 gathering = explicit
 forks = 10
-strategy = linear
+strategy_plugins = ./plugins/strategy
+strategy = guarded_linear
 timeout = 20
 host_key_checking = True
 interpreter_python = auto_silent
@@ -622,7 +623,13 @@ El primer play usa `hosts: localhost` para comprobar que el grupo existe y conti
   hosts: localhost
   connection: local
   gather_facts: false
+  strategy: guarded_linear
   tasks:
+    - name: Verificar el origen de la conexión
+      ansible.builtin.assert:
+        that: lookup('connection_origin', 'check') | bool
+        quiet: true
+      tags: always
     - name: Exigir exactamente un host en k8s_deploy_targets
       ansible.builtin.assert:
         that: groups.get('k8s_deploy_targets', []) | length == 1
@@ -634,6 +641,7 @@ El primer play usa `hosts: localhost` para comprobar que el grupo existe y conti
 - name: Verificar los hosts seleccionados
   hosts: all
   gather_facts: false
+  strategy: guarded_linear
   tasks:
     - name: Exigir que el límite incluya el host de despliegue
       ansible.builtin.assert:
@@ -647,7 +655,13 @@ El primer play usa `hosts: localhost` para comprobar que el grupo existe y conti
 - name: Desplegar manifiestos Kubernetes
   hosts: k8s_deploy_targets
   gather_facts: false
+  strategy: guarded_linear
   pre_tasks:
+    - name: Verificar el origen de la conexión
+      ansible.builtin.assert:
+        that: lookup('connection_origin', 'check') | bool
+        quiet: true
+      tags: always
     - name: Exigir exactamente un host en el inventario
       ansible.builtin.assert:
         that: groups.get('k8s_deploy_targets', []) | length == 1
@@ -714,7 +728,6 @@ deploy_k8s_lock:
 # Registro
 deploy_k8s_record:
   backend: configmap
-  namespace: demo
 ```
 
 En AAP, el mismo conjunto completo va en las extra_vars del Job Template; se puede lanzar con `awx job_templates launch <id> --extra_vars @vars/deploy-k8s/dev.yml`. Cambia los valores editando `dev.yml` o pasando extra_vars desde afuera (`--extra-vars clave=valor`), con los mismos nombres.
@@ -803,6 +816,8 @@ En AAP, configura el Job Template con el playbook, inventario, credenciales y va
 
 Los módulos `kubernetes.core` corren en el Execution Environment y llaman a la API por HTTPS sin SSH. El host lógico usa conexión local. El localhost implícito no pertenece al grupo `k8s_deploy_targets`, así que no recibe sus group_vars. Un parámetro libre `hosts:` con una variable pasada por `-e` puede seleccionar por error otro host o el grupo `all`.
 
+La estrategia guarded_linear comprueba el origen antes de seleccionar tareas, incluso con --skip-tags always, --step o --start-at-task. Los playbooks que usan deploy_k8s deben conservar esta estrategia y la configuración del repositorio.
+
 El inventario del ambiente es la fuente de verdad de deploy_k8s_namespace, deploy_k8s_cluster y deploy_k8s_credentials. El preflight rechaza esas claves en extra-vars y archivos de estrategia, incluso con valores idénticos. Ansible da mayor precedencia a extra-vars que a group_vars; la comprobación evita que una estrategia redirija la conexión. La verificación TLS siempre está activa; ca_path selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa deploy_k8s_namespace.
 
 Contenido de `inventories/dev/hosts.yml`:
@@ -822,7 +837,6 @@ all:
 Contenido de `inventories/dev/group_vars/k8s_deploy_targets.yml`:
 
 ```yaml
----
 ---
 k8s_inventory_environment: dev
 deploy_k8s_namespace: demo
@@ -1621,7 +1635,7 @@ ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --ex
 
 ### AAP con credencial externa
 
-Configura el lookup de secretos en el inventario y proporciona al entorno sus credenciales de acceso. Las extra-vars del Job Template solo contienen datos de aplicación.
+En AAP/AWX crea un tipo de credencial personalizado con un campo secreto `token` e inyéctalo como variable de entorno `CLUSTER_TOKEN` usando `{{ token }}`. Asocia esa credencial al Job Template. En el inventario define `deploy_k8s_credentials.cluster.token: "{{ lookup('secret', 'CLUSTER_TOKEN', backend='env') }}"`; conserva `type: bearer`. El token queda fuera de extra-vars y del repositorio. Para el repositorio de artefactos configura otra credencial o lookup de forma equivalente. Usa `vars/deploy-k8s/example-aap.yml` solo para la aplicación.
 
 ```yaml
 deploy_k8s_connectivity_timeout: 30
@@ -1661,7 +1675,6 @@ all:
 Contenido de `inventories/dev/group_vars/k8s_deploy_targets.yml`:
 
 ```yaml
----
 ---
 k8s_inventory_environment: dev
 deploy_k8s_namespace: demo
@@ -1915,37 +1928,21 @@ Cuerpo JSON de la API:
 {
   "extra_vars": {
     "deploy_k8s_app_name": "app-demo",
-    "deploy_k8s_namespace": "demo",
     "deploy_k8s_artifact_url": "https://artifacts.example.com/app-demo/1.4.2/values.tar.gz",
     "deploy_k8s_artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
     "deploy_k8s_manifest_kinds": [
       "Deployment"
     ],
     "deploy_k8s_restart_after_config": false,
-    "deploy_k8s_cluster": {
-      "name": "demo",
-      "flavor": "openshift",
-      "api_url": "https://api.example.com:6443",
-      "auth": "token",
-      "credential_ref": "cluster"
-    },
     "deploy_k8s_connectivity_timeout": 30,
-    "deploy_k8s_credentials": {
-      "cluster": {
-        "type": "bearer",
-        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-      }
-    },
     "deploy_k8s_lock": {
       "backend": "lease",
       "name": "app-demo-deploy",
-      "namespace": "demo",
       "lease_duration_seconds": 900,
       "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "backend": "configmap",
-      "namespace": "demo"
+      "backend": "configmap"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2175,7 +2172,6 @@ Cuerpo JSON de la API:
 {
   "extra_vars": {
     "deploy_k8s_app_name": "app-demo",
-    "deploy_k8s_namespace": "demo",
     "deploy_k8s_artifact_url": "https://artifacts.example.com/app-demo/1.4.2/values.tar.gz",
     "deploy_k8s_artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
     "deploy_k8s_manifest_kinds": [
@@ -2184,30 +2180,15 @@ Cuerpo JSON de la API:
       "Route"
     ],
     "deploy_k8s_restart_after_config": true,
-    "deploy_k8s_cluster": {
-      "name": "demo",
-      "flavor": "openshift",
-      "api_url": "https://api.example.com:6443",
-      "auth": "token",
-      "credential_ref": "cluster"
-    },
     "deploy_k8s_connectivity_timeout": 30,
-    "deploy_k8s_credentials": {
-      "cluster": {
-        "type": "bearer",
-        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-      }
-    },
     "deploy_k8s_lock": {
       "backend": "lease",
       "name": "app-demo-deploy",
-      "namespace": "demo",
       "lease_duration_seconds": 900,
       "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "backend": "configmap",
-      "namespace": "demo"
+      "backend": "configmap"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2482,7 +2463,6 @@ Cuerpo JSON de la API:
 {
   "extra_vars": {
     "deploy_k8s_app_name": "app-demo",
-    "deploy_k8s_namespace": "demo",
     "deploy_k8s_artifact_url": "https://artifacts.example.com/app-demo/1.4.2/values.tar.gz",
     "deploy_k8s_artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
     "deploy_k8s_manifest_kinds": [
@@ -2493,30 +2473,15 @@ Cuerpo JSON de la API:
       "HorizontalPodAutoscaler"
     ],
     "deploy_k8s_restart_after_config": false,
-    "deploy_k8s_cluster": {
-      "name": "demo",
-      "flavor": "openshift",
-      "api_url": "https://api.example.com:6443",
-      "auth": "token",
-      "credential_ref": "cluster"
-    },
     "deploy_k8s_connectivity_timeout": 30,
-    "deploy_k8s_credentials": {
-      "cluster": {
-        "type": "bearer",
-        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-      }
-    },
     "deploy_k8s_lock": {
       "backend": "lease",
       "name": "app-demo-deploy",
-      "namespace": "demo",
       "lease_duration_seconds": 900,
       "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "backend": "configmap",
-      "namespace": "demo"
+      "backend": "configmap"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2610,37 +2575,21 @@ Cuerpo JSON de la API:
 {
   "extra_vars": {
     "deploy_k8s_app_name": "app-demo",
-    "deploy_k8s_namespace": "demo",
     "deploy_k8s_artifact_url": "https://artifacts.example.com/app-demo/1.4.2/manifests.tar.gz",
     "deploy_k8s_artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
     "deploy_k8s_manifest_kinds": [
       "Deployment"
     ],
     "deploy_k8s_restart_after_config": false,
-    "deploy_k8s_cluster": {
-      "name": "demo",
-      "flavor": "openshift",
-      "api_url": "https://api.example.com:6443",
-      "auth": "token",
-      "credential_ref": "cluster"
-    },
     "deploy_k8s_connectivity_timeout": 30,
-    "deploy_k8s_credentials": {
-      "cluster": {
-        "type": "bearer",
-        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-      }
-    },
     "deploy_k8s_lock": {
       "backend": "lease",
       "name": "app-demo-deploy",
-      "namespace": "demo",
       "lease_duration_seconds": 900,
       "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "backend": "configmap",
-      "namespace": "demo"
+      "backend": "configmap"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",

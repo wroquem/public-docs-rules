@@ -6,8 +6,13 @@ deploy_k8s_cluster:
   flavor: openshift
   api_url: https://api.ocp-qa.example.com:6443
   auth: token
+  # ca_path: /etc/pki/cluster-ca.pem  # Si se usa una CA privada montada en el EE.
   credential_ref: cluster
 deploy_k8s_credentials:
   cluster:
     type: bearer
     token: "{{ lookup('secret', 'cluster/ocp-qa/sa-deploy-app-demo') }}"
+  artifacts:
+    type: basic
+    username: "{{ lookup('secret', 'artifacts/repository', field='username') }}"
+    password: "{{ lookup('secret', 'artifacts/repository', field='password') }}"
