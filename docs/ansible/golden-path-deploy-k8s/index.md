@@ -362,7 +362,7 @@ ansible-navigator run playbooks/deploy-k8s.yml \
 
 # Con render Helm: el paquete trae los valores del entorno.
 ansible-navigator run playbooks/deploy-k8s.yml \
-  -i inventories/dev/hosts.yml \
+  -i inventories/prod/hosts.yml \
   --extra-vars @examples/deploy-k8s-render/vars/11-completo.yml
 
 # Simulación con check mode y diff (no aplica con el render activado).
@@ -1230,7 +1230,7 @@ El directorio `ansible-platform/examples/deploy-k8s-render/` contiene once casos
 El chart no se duplica: el rol renderiza `playbook_dir/../charts/k8s-app`, es decir, `ansible-platform/charts/k8s-app`. Invocación de un caso, desde `ansible-platform`:
 
 ```sh
-ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --extra-vars @examples/deploy-k8s-render/vars/11-completo.yml
+ansible-navigator run playbooks/deploy-k8s.yml -i inventories/prod/hosts.yml --extra-vars @examples/deploy-k8s-render/vars/11-completo.yml
 ```
 
 El Secret de los casos `05-secret` y `11-completo` se genera desde `secret.data`, que viaja dentro del paquete. El archivo versionado solo lleva referencias `secretref://...`; `construir_paquetes.py --resolver <valores.json> --salida <directorio>` las sustituye por el valor resuelto en una copia temporal, construye el paquete definitivo en `--salida` y muestra su SHA-256. `valores.json` es un objeto JSON `{"secretref://...": "valor"}` que vive fuera del repositorio (también se acepta por `DEPLOY_K8S_RESOLVER` y `DEPLOY_K8S_SALIDA`); la herramienta falla si alguna referencia queda sin resolver o si las rutas caen dentro del repositorio, y no modifica `artefactos/` ni `vars/`. Nunca guardes el valor real en el repositorio.

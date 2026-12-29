@@ -123,7 +123,7 @@ ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @examp
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @examples/deploy-k8s-render/vars/08-serviceaccount.yml
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @examples/deploy-k8s-render/vars/09-networkpolicy.yml
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @examples/deploy-k8s-render/vars/10-pvc.yml
-ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @examples/deploy-k8s-render/vars/11-completo.yml
+ansible-playbook -i inventories/prod/hosts.yml playbooks/deploy-k8s.yml -e @examples/deploy-k8s-render/vars/11-completo.yml
 ```
 
 El caso `11-completo` es de prod: en un despliegue real use el inventario y las credenciales de prod. El host lógico usa conexión local y `helm` debe estar en el PATH del Execution Environment.
