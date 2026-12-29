@@ -1,3 +1,5 @@
+[Versiones anteriores: v1](../v1/golden-path-deploy-k8s/index.md)
+
 # Golden path de despliegue con Ansible
 
 Tres capas de código dentro de un plano de ejecución: cómo se arman las capas, cómo corren en el Execution Environment, cómo viaja cada variable desde el JSON y cómo `strategy_deploy_k8s` aplica manifiestos de Kubernetes con una sola estrategia.
