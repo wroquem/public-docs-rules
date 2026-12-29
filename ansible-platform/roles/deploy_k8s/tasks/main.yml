@@ -94,7 +94,9 @@
     preflight_lock_renew_interval_seconds: "{{ __deploy_k8s_lock_renew_interval }}"
     preflight_lock_steps: >-
       {{ [{'name': 'la descarga (deploy_k8s_download_timeout)', 'seconds': __deploy_k8s_download_timeout | int}] +
-         ([{'name': 'un intento de salud (deploy_k8s_health.timeout más delay)', 'seconds': __deploy_k8s_health_attempt_seconds | int}]
+         ([{'name': 'un tramo de salud', 'seconds': (__deploy_k8s_health_attempt_seconds | int) *
+           ([((deploy_k8s_health.retries | int) + 1),
+             ([1, (__deploy_k8s_lock_renew_interval | int) // (__deploy_k8s_health_attempt_seconds | int)] | max)] | min)}]
           if deploy_k8s_health.url is defined else []) }}
     preflight_lock_connection: "{{ k8s_ops_session }}"
     preflight_ephemeral_paths: "{{ [deploy_k8s_work_dir, playbook_dir] }}"
@@ -419,8 +421,22 @@
             msg: "AVISO: falló la limpieza: {{ __cleanup_error }}"
     - name: Deploy_k8s | Proteger el cierre
       block:
+        - name: Deploy_k8s | Verificar la propiedad antes de cerrar el registro
+          when:
+            - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | default(false) | bool
+            - not (hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool)
+          block:
+            - name: Deploy_k8s | Renovar el lock antes de cerrar el registro
+              ansible.builtin.include_tasks: renew_lock.yml
+          rescue:
+            - name: Deploy_k8s | Propagar el error de renovación si no se perdió el lock
+              ansible.builtin.fail:
+                msg: "{{ ansible_failed_result.msg | default('No se pudo renovar el lock.') }}"
+              when: not (hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool)
         - name: Deploy_k8s | Cerrar el registro del despliegue
-          when: not (hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool)
+          when:
+            - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | default(false) | bool
+            - not (hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool)
           ansible.builtin.include_role:
             name: deploy_record
             tasks_from: finish

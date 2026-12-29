@@ -1333,8 +1333,8 @@ def test_health_retries_are_split_and_the_lock_is_renewed_between_steps(
     assert result.returncode == 0, result.stdout
     assert "FALLO: http://127.0.0.1:1/health no devolvió lo esperado" in result.stdout
     renewals = [r for r in api.requests if r[0] == "PUT" and "leases" in r[1]]
-    assert len(renewals) == 1, (
-        "dos intentos por tramo: dos tramos y una renovación entre ellos"
+    assert len(renewals) == 2, (
+        "cinco peticiones: tres tramos y dos renovaciones entre ellos"
     )
 
 
@@ -1402,3 +1402,140 @@ def test_health_that_answers_in_the_first_step_skips_the_rest(
     assert result.returncode == 0, result.stdout
     assert result.stdout.count("TASK [flow_ops : Flow_ops | Consultar la URL]") == 1
     assert "Renovar el lock al terminar el tramo de salud" not in result.stdout
+
+
+@needs_kubernetes
+@pytest.mark.parametrize(
+    ("retries", "timeout", "interval", "expected_renewals"),
+    [(0, 1, 10, 0), (1, 19, 10, 1), (4, 1, 2, 2)],
+)
+def test_health_counts_actual_requests(
+    tmp_path: Path,
+    api: FakeKubeApi,
+    retries: int,
+    timeout: int,
+    interval: int,
+    expected_renewals: int,
+) -> None:
+    put_lease(api, "job-1-aaaaaaaa", 60)
+    health = {
+        "ansible.builtin.set_fact": {
+            "deploy_k8s_health": {
+                "url": f"{api.url}/missing-health",
+                "retries": retries,
+                "delay": 0,
+            },
+            "__deploy_k8s_health_timeout": timeout,
+            "__deploy_k8s_health_attempt_seconds": timeout,
+        }
+    }
+    result = run_tasks(
+        tmp_path,
+        [
+            deploy_facts(api, "job-1-aaaaaaaa", interval),
+            health,
+            *attempt(role("deploy_k8s", "health")),
+        ],
+    )
+    assert result.returncode == 0 and "FALLO:" in result.stdout, result.stdout
+    assert (
+        sum(
+            method == "GET" and path == "/missing-health"
+            for method, path in api.requests
+        )
+        == retries + 1
+    )
+    assert (
+        sum(method == "PUT" and "leases" in path for method, path in api.requests)
+        == expected_renewals
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["owned", "lost", "lost_on_renew", "unacquired", "error"]
+)
+def test_close_checks_lock_before_record(tmp_path: Path, case: str) -> None:
+    main = yaml.safe_load((ROOT / "roles/deploy_k8s/tasks/main.yml").read_text())
+    protected = next(
+        task
+        for group in main
+        for task in group.get("always", [])
+        if task.get("name") == "Deploy_k8s | Proteger el cierre"
+    )
+    close = protected["block"][-1]
+    close.pop("ansible.builtin.include_role")
+    close.pop("vars")
+    close["ansible.builtin.debug"] = {"msg": "RECORD_WRITTEN"}
+    role_dir = tmp_path / "roles" / "close_test" / "tasks"
+    role_dir.mkdir(parents=True)
+    for name in ("renew_lock.yml", "release_lock.yml"):
+        shutil.copy(ROOT / "roles/deploy_k8s/tasks" / name, role_dir / name)
+    (role_dir / "main.yml").write_text(
+        yaml.safe_dump(
+            [protected, {"ansible.builtin.include_tasks": "release_lock.yml"}]
+        )
+    )
+    lock_dir = tmp_path / "locks"
+    lock_dir.mkdir()
+    lock = {
+        "lock_ops_backend": "shared_volume",
+        "lock_ops_name": "app-demo-deploy",
+        "lock_ops_dir": str(lock_dir),
+        "lock_ops_holder": "job-1-aaaaaaaa",
+        "lock_ops_lease_duration_seconds": 60,
+    }
+    setup = [] if case == "unacquired" else [role("lock_ops", "acquire", **lock)]
+    facts = {
+        "__deploy_k8s_lock_first": "localhost",
+        "__deploy_k8s_lock_backend": "invalid" if case == "error" else "shared_volume",
+        "__deploy_k8s_lock_dir": str(lock_dir),
+        "__deploy_k8s_lock_namespace": "demo",
+        "__deploy_k8s_lock_holder": (
+            "job-2-bbbbbbbb" if case == "lost_on_renew" else lock["lock_ops_holder"]
+        ),
+        "__deploy_k8s_result": "fallido",
+        "deploy_k8s_lock": {
+            "name": lock["lock_ops_name"],
+            "lease_duration_seconds": 60,
+        },
+        "k8s_ops_session": {},
+    }
+    if case == "lost":
+        facts["lock_ops_lost"] = True
+    tasks = setup + [{"ansible.builtin.set_fact": facts}]
+    tasks += attempt(role(str(role_dir.parent), "main"))
+    result = run_tasks(tmp_path, tasks)
+    assert result.returncode == 0, result.stdout
+    assert ("RECORD_WRITTEN" in result.stdout) == (case == "owned"), result.stdout
+    assert ("FALLO:" in result.stdout) == (case == "error"), result.stdout
+
+
+@needs_kubernetes
+@pytest.mark.parametrize(("timeout", "accepted"), [(19, True), (20, False)])
+def test_health_preflight_checks_full_step(
+    tmp_path: Path, api: FakeKubeApi, timeout: int, accepted: bool
+) -> None:
+    main = yaml.safe_load((ROOT / "roles/deploy_k8s/tasks/main.yml").read_text())
+    task = next(
+        item
+        for item in main
+        if item.get("name") == "Deploy_k8s | Exigir un lock compartido y persistente"
+    )
+    facts = {
+        "__deploy_k8s_lock_first": "localhost",
+        "__deploy_k8s_lock_backend": "lease",
+        "__deploy_k8s_lock_namespace": "demo",
+        "__deploy_k8s_lock_dir": "",
+        "__deploy_k8s_lock_renew_interval": 10,
+        "__deploy_k8s_download_timeout": 1,
+        "__deploy_k8s_health_attempt_seconds": timeout,
+        "deploy_k8s_lock": {"name": "app-demo-deploy", "lease_duration_seconds": 30},
+        "deploy_k8s_health": {"url": "http://example.test/health", "retries": 1},
+        "deploy_k8s_wait_timeout": 10,
+        "deploy_k8s_work_dir": str(tmp_path),
+        "k8s_ops_session": conn(api),
+    }
+    result = run_tasks(tmp_path, [{"ansible.builtin.set_fact": facts}, task])
+    assert (result.returncode == 0) == accepted, result.stdout
+    if not accepted:
+        assert "un tramo de salud dura hasta 20 s" in result.stdout

@@ -26,7 +26,7 @@
         postflight_url: "{{ deploy_k8s_health.url }}"
         postflight_status_code: [200]
         postflight_content: ''
-        postflight_retries: "{{ __deploy_k8s_health_per_step }}"
+        postflight_retries: "{{ (__deploy_k8s_health_per_step | int) - 1 }}"
         postflight_delay: "{{ deploy_k8s_health.delay }}"
         postflight_timeout: "{{ __deploy_k8s_health_timeout }}"
     - name: Deploy_k8s | Anotar que la salud respondió

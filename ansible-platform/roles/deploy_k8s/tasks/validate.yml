@@ -49,10 +49,10 @@
     that:
       - deploy_k8s_wait_timeout | int > 0
       - deploy_k8s_download_timeout is not defined or deploy_k8s_download_timeout | int > 0
-      - deploy_k8s_health.url is not defined or (deploy_k8s_health.retries | int > 0 and deploy_k8s_health.delay | int >= 0)
+      - deploy_k8s_health.url is not defined or (deploy_k8s_health.retries | int >= 0 and deploy_k8s_health.delay | int >= 0)
       - deploy_k8s_health.timeout is not defined or deploy_k8s_health.timeout | int > 0
     fail_msg: >-
-      deploy_k8s_wait_timeout y deploy_k8s_download_timeout deben ser positivos; deploy_k8s_health.retries debe ser positivo,
+      deploy_k8s_wait_timeout y deploy_k8s_download_timeout deben ser positivos; deploy_k8s_health.retries debe ser no negativo,
       delay no negativo y timeout positivo.
     quiet: true
 
