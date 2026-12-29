@@ -1,0 +1,47 @@
+---
+job_template:
+  name: golden-path-windows
+  playbook: playbooks/golden-path.yml
+  execution_environment: ee-golden-path-windows
+  ask_variables_on_launch: false
+  ask_inventory_on_launch: true
+  ask_credential_on_launch: false
+  ask_limit_on_launch: false
+  ask_execution_environment_on_launch: false
+  job_slicing: 0
+  survey_enabled: true
+survey_spec:
+  name: Solicitud Golden Path
+  spec:
+  - variable: gp_family
+    question_name: Familia
+    type: multiplechoice
+    required: true
+    choices: windows
+  - variable: gp_project
+    question_name: Proyecto
+    type: text
+    required: true
+    min: 1
+    max: 100
+  - variable: gp_ref
+    question_name: Commit o tag
+    type: text
+    required: true
+    min: 1
+    max: 128
+  - variable: gp_environment
+    question_name: Ambiente
+    type: multiplechoice
+    required: true
+    choices: 'dev
+
+      staging
+
+      prod'
+  - variable: gp_request_id
+    question_name: ID de solicitud
+    type: text
+    required: true
+    min: 36
+    max: 36

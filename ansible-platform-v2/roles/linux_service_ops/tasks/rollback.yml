@@ -1,0 +1,44 @@
+---
+- name: Rollback | Validar snapshot
+  ansible.builtin.assert:
+    that:
+    - linux_service_ops_name is match('^[A-Za-z0-9_-]+$')
+    - linux_service_ops_snapshot.exists | bool
+    - linux_service_ops_snapshot.app == linux_service_ops_name
+    - linux_service_ops_snapshot.target == linux_service_ops_target.deploy_path
+    - linux_service_ops_snapshot.path == linux_service_ops_target.deploy_path ~ '.gp-snapshot'
+    - linux_service_ops_target.deploy_path is match('^/[^\n]+$')
+    - linux_service_ops_target.deploy_path not in ['/', '/tmp']
+    quiet: true
+- name: Rollback | Comprobar copia
+  ansible.builtin.stat:
+    path: "{{ linux_service_ops_snapshot.path }}"
+  register: __gp_rollback_stat
+- name: Rollback | Exigir copia existente
+  ansible.builtin.assert:
+    that: [__gp_rollback_stat.stat.exists]
+    quiet: true
+- name: Rollback | Eliminar despliegue fallido
+  ansible.builtin.file:
+    path: "{{ linux_service_ops_target.deploy_path }}"
+    state: absent
+  no_log: true
+- name: Rollback | Restaurar copia
+  ansible.builtin.command:
+    argv: [cp, '-a', '--', "{{ linux_service_ops_snapshot.path }}", "{{ linux_service_ops_target.deploy_path }}"]
+  changed_when: true
+  no_log: true
+- name: Rollback | Reiniciar systemd
+  ansible.builtin.systemd_service:
+    name: "{{ linux_service_ops_name }}"
+    state: restarted
+    daemon_reload: true
+  when: linux_service_ops_config.artifact.type == 'wheel' or linux_service_ops_config.runtime.process_manager == 'systemd'
+  no_log: true
+- name: Rollback | Reiniciar PM2
+  ansible.builtin.command:
+    argv: [pm2, restart, "{{ linux_service_ops_name }}", '--update-env']
+  environment: "{{ linux_service_ops_config.env | default({}) }}"
+  when: linux_service_ops_config.artifact.type == 'tgz' and linux_service_ops_config.runtime.process_manager == 'pm2'
+  changed_when: true
+  no_log: true

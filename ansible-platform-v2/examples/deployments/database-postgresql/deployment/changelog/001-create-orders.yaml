@@ -1,0 +1,19 @@
+---
+databaseChangeLog:
+- changeSet:
+    id: 001-create-orders
+    author: team
+    context: prod
+    changes:
+    - createTable:
+        tableName: orders
+        columns:
+        - column:
+            name: id
+            type: BIGINT
+            constraints:
+              primaryKey: true
+              nullable: false
+    rollback:
+    - dropTable:
+        tableName: orders

@@ -1,0 +1,41 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+- name: WebLogic | Validar artefacto y destino
+  ansible.builtin.assert:
+    that:
+      - linux_config.artifact.type in ['ear', 'war']
+      - linux_target.server_type == 'weblogic'
+    quiet: true
+
+- name: WebLogic | Aplicar despliegue
+  block:
+    - name: WebLogic | Descargar y verificar firma y digest
+      ansible.builtin.include_role:
+        name: artifact_ops
+        tasks_from: fetch
+      vars:
+        artifact_ops_artifact: "{{ linux_config.artifact }}"
+        artifact_ops_request_id: "{{ gp_context.request_id }}"
+
+    - name: WebLogic | Desplegar aplicación
+      ansible.builtin.include_role:
+        name: weblogic_ops
+        tasks_from: deploy
+      vars:
+        weblogic_ops_command: "{{ linux_target.command }}"
+        weblogic_ops_name: "{{ gp_context.project }}"
+        weblogic_ops_artifact_path: "{{ __gp_artifact.path }}"
+        weblogic_ops_artifact_type: "{{ linux_config.artifact.type }}"
+        weblogic_ops_cluster: "{{ linux_target.cluster }}"
+        weblogic_ops_admin_url: "{{ linux_target.admin_url }}"
+        weblogic_ops_username: "{{ gp_credentials.weblogic_username }}"
+        weblogic_ops_password: "{{ gp_credentials.weblogic_password }}"
+      no_log: true
+  rescue:
+    - name: WebLogic | Registrar fase fallida
+      ansible.builtin.set_fact:
+        __gp_failed_adapter: linux_adapter_weblogic
+
+    - name: WebLogic | Devolver el fallo a strategy_gp_linux
+      ansible.builtin.fail:
+        msg: "Falló linux_adapter_weblogic"

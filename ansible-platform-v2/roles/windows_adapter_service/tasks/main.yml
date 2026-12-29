@@ -1,0 +1,28 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+- name: Validar ZIP y destino
+  ansible.builtin.assert:
+    that:
+      - windows_config.artifact.type == 'zip'
+      - windows_config.service is defined
+      - windows_config.service.name | length > 0
+      - windows_config.service.executable | length > 0
+    quiet: true
+
+- name: Descargar y verificar artefacto
+  ansible.builtin.include_role:
+    name: artifact_ops
+    tasks_from: fetch
+  vars:
+    artifact_ops_artifact: "{{ windows_config.artifact }}"
+    artifact_ops_request_id: "{{ gp_context.request_id }}"
+
+- name: Desplegar
+  ansible.builtin.include_role:
+    name: windows_service_ops
+    tasks_from: deploy
+  vars:
+    windows_service_ops_separator: '\'
+    windows_service_ops_name: "{{ windows_config.service.name }}"
+    windows_service_ops_path: "{{ __gp_artifact.path ~ windows_service_ops_separator ~ windows_config.service.executable }}"
+  no_log: true

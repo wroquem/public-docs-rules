@@ -1,0 +1,8 @@
+---
+argument_specs:
+  main:
+    short_description: Comprueba la salud HTTP de un destino
+    options:
+      healthcheck_ops_url: {type: str, required: true}
+      healthcheck_ops_status_codes: {type: list, elements: int, required: true}
+      healthcheck_ops_timeout: {type: int, required: true}

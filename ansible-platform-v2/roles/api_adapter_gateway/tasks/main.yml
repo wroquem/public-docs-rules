@@ -1,0 +1,13 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+- name: Gateway | Publicar API
+  ansible.builtin.include_role:
+    name: api_gateway_ops
+    tasks_from: deploy
+  vars:
+    api_gateway_ops_base_url: "{{ api_target.base_url }}"
+    api_gateway_ops_token: "{{ gp_credentials[api_target.credential_ref] }}"
+    api_gateway_ops_openapi: "{{ api_config.openapi }}"
+    api_gateway_ops_route: "{{ api_config.route }}"
+    api_gateway_ops_policy: "{{ api_config.policy }}"
+  no_log: true

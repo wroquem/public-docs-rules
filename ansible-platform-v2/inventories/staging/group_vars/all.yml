@@ -1,0 +1,119 @@
+---
+gp_environment: staging
+gp_platform:
+  inventory_environment: staging
+  projects:
+    orders:
+      repository: https://git.example.com/projects/orders.git
+      git_secret_ref: orders/git
+  lock_backend:
+    # Decisión abierta: backend distribuido de locks
+    type: file_lease
+    path: /tmp/golden-path-locks/staging
+  allowed_secret_refs:
+  - orders/git
+  - orders/database
+  - orders/k8s
+  - orders/linux
+  - orders/windows
+  - orders/api
+  targets:
+    k8s:
+      helm:
+        orders-k8s:
+          namespace: orders-staging
+          credential_ref: orders/k8s
+          authorized_refs: [orders/k8s]
+    linux:
+      nodejs:
+        orders-nodejs:
+          server_type: nodejs
+          command: /usr/local/bin/nodejs-deploy
+          cluster: orders
+          admin_url: https://nodejs-staging.example.com
+          deploy_path: /opt/orders/nodejs
+          credential_ref: orders/linux
+          healthcheck_url: https://nodejs-staging.example.com/health
+          hosts:
+          - linux-01
+      python:
+        orders-python:
+          server_type: python
+          command: /usr/local/bin/python-deploy
+          cluster: orders
+          admin_url: https://python-staging.example.com
+          deploy_path: /opt/orders/python
+          credential_ref: orders/linux
+          healthcheck_url: https://python-staging.example.com/health
+          hosts:
+          - linux-01
+      websphere:
+        orders-websphere:
+          server_type: websphere
+          command: /usr/local/bin/websphere-deploy
+          cluster: orders
+          admin_url: https://websphere-staging.example.com
+          deploy_path: /opt/orders/websphere
+          credential_ref: orders/linux
+          healthcheck_url: https://websphere-staging.example.com/health
+          hosts:
+          - linux-01
+      weblogic:
+        orders-cluster:
+          server_type: weblogic
+          command: /usr/local/bin/weblogic-deploy
+          cluster: orders
+          admin_url: https://weblogic-staging.example.com
+          deploy_path: /opt/orders/weblogic
+          credential_ref: orders/linux
+          healthcheck_url: https://weblogic-staging.example.com/health
+          hosts:
+          - linux-01
+    windows:
+      iis:
+        orders-iis:
+          credential_ref: orders/windows
+          healthcheck_url: https://windows-staging.example.com/health
+          hosts:
+          - windows-01
+      service:
+        orders-service:
+          credential_ref: orders/windows
+          healthcheck_url: https://windows-staging.example.com/health
+          hosts:
+          - windows-01
+    api:
+      gateway:
+        gateway-prod:
+          base_url: https://gateway-staging.example.com
+          credential_ref: orders/api
+          healthcheck_url: https://gateway-staging.example.com/health
+    database:
+      oracle:
+        orders-oracle:
+          command: /usr/local/bin/db-migrate
+          history: orders_migration_history
+          credential_ref: orders/database
+          database_lock_key: staging/orders-oracle
+          endpoint: orders-oracle-staging.example.com
+      postgresql:
+        orders-primary:
+          command: /usr/local/bin/db-migrate
+          history: orders_migration_history
+          credential_ref: orders/database
+          database_lock_key: staging/orders-primary
+          endpoint: orders-primary-staging.example.com
+      teradata:
+        orders-warehouse:
+          command: /usr/local/bin/db-migrate
+          history: orders_migration_history
+          credential_ref: orders/database
+          database_lock_key: staging/orders-warehouse
+          endpoint: orders-warehouse-staging.example.com
+      mongodb:
+        orders-document:
+          command: /usr/local/bin/db-migrate
+          history: orders_migration_history
+          credential_ref: orders/database
+          database_lock_key: staging/orders-document
+          endpoint: orders-document-staging.example.com

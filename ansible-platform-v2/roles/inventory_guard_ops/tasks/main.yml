@@ -1,0 +1,19 @@
+---
+- name: Validar que el inventario contiene destinos
+  ansible.builtin.assert:
+    that:
+    - groups['all'] | difference(['localhost']) | length > 0
+    - ansible_play_hosts_all | length > 0
+    - gp_platform.inventory_environment == gp_environment
+    quiet: true
+  run_once: true
+
+- name: Validar el ambiente de cada host seleccionado
+  ansible.builtin.assert:
+    that:
+    - hostvars[item].gp_platform.inventory_environment is defined
+    - hostvars[item].gp_platform.inventory_environment == gp_environment
+    - hostvars[item].gp_environment == gp_environment
+    quiet: true
+  loop: "{{ ansible_play_hosts_all }}"
+  run_once: true

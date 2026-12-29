@@ -15,3 +15,5 @@ La portada es `index.html`, los documentos están en `docs/` y la plantilla de i
 Responsable: equipo de plataforma. Última revisión: 2026-12-17. Licencia: [CC BY 4.0](LICENSE).
 
 [Versiones anteriores: v1](docs/ansible/v1/README.md)
+
+`ansible-platform/` contiene la implementación v1, respaldada por el tag `golden-path-v1.0.0` y su Release. `ansible-platform-v2/` es el destino de la implementación v2, actualmente en construcción.

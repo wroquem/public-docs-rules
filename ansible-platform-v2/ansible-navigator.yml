@@ -1,0 +1,17 @@
+---
+ansible-navigator:
+  mode: stdout
+  ansible:
+    config:
+      path: ./ansible.cfg
+  execution-environment:
+    enabled: true
+    image: registry.example.com/ee/golden-path-platform:1.0.0
+    pull:
+      policy: missing
+    environment-variables:
+      pass:
+      - ANSIBLE_SECRET_GIT_TOKEN
+      - ANSIBLE_SECRET_DEPLOYMENT
+  playbook-artifact:
+    enable: false

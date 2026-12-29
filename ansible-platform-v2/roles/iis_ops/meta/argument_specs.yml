@@ -1,0 +1,17 @@
+---
+argument_specs:
+  deploy:
+    short_description: Aplicar configuración de deploy
+    options: &id001
+      iis_ops_name:
+        type: str
+        required: true
+      iis_ops_path:
+        type: path
+        required: true
+      iis_ops_port:
+        type: int
+        required: true
+  rollback:
+    short_description: Aplicar configuración de rollback
+    options: *id001

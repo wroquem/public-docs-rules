@@ -1,0 +1,6 @@
+---
+- name: Golden Path
+  hosts: localhost,all
+  gather_facts: false
+  roles:
+    - strategy_golden_path

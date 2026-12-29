@@ -1,0 +1,79 @@
+---
+- name: Linux | Validar adaptador y host
+  ansible.builtin.assert:
+    that:
+      - gp_adapter in strategy_gp_linux_dispatch
+      - gp_context.family == 'linux'
+      - inventory_hostname in gp_targets.hosts
+    quiet: true
+
+- name: Linux | Preparar parámetros internos
+  ansible.builtin.set_fact:
+    __gp_context: "{{ gp_context }}"
+    __gp_credentials: "{{ gp_credentials }}"
+  no_log: true
+
+- name: Linux | Desplegar en el host destino
+  block:
+    - name: Linux | Verificar existencia del adaptador
+      ansible.builtin.include_role:
+        name: deploy_config_ops
+        tasks_from: check_role
+      vars:
+        deploy_config_ops_role: "{{ strategy_gp_linux_dispatch[gp_adapter] }}"
+
+    - name: Linux | Verificar conectividad y prerrequisitos
+      ansible.builtin.include_role:
+        name: artifact_ops
+        tasks_from: preflight
+      vars:
+        artifact_ops_artifact: "{{ gp_config.artifact }}"
+
+    - name: Linux | Guardar versión actual
+      ansible.builtin.include_role:
+        name: artifact_ops
+        tasks_from: snapshot
+      vars:
+        artifact_ops_target: "{{ gp_targets.linux_adapter_targets[gp_adapter] }}"
+        artifact_ops_app: "{{ gp_context.project }}"
+
+    - name: Linux | Ejecutar adaptador
+      ansible.builtin.include_role:
+        name: "{{ strategy_gp_linux_dispatch[gp_adapter] }}"
+        rolespec_validate: true
+      vars:
+        gp_context: "{{ __gp_context }}"
+        linux_config: "{{ gp_config }}"
+        linux_target: "{{ gp_targets.linux_adapter_targets[gp_adapter] }}"
+        gp_credentials: "{{ __gp_credentials }}"
+      no_log: true
+
+    - name: Linux | Comprobar salud
+      ansible.builtin.include_role:
+        name: healthcheck_ops
+      vars:
+        healthcheck_ops_url: "{{ gp_targets.healthcheck_url }}"
+  rescue:
+    - name: Linux | Restaurar versión anterior mediante el mismo adaptador
+      ansible.builtin.include_role:
+        name: "{{ strategy_gp_linux_dispatch[gp_adapter] }}"
+        tasks_from: rollback
+        rolespec_validate: true
+      when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
+      vars:
+        gp_context: "{{ __gp_context }}"
+        linux_config: "{{ gp_config }}"
+        linux_target: "{{ gp_targets.linux_adapter_targets[gp_adapter] }}"
+        gp_credentials: "{{ __gp_credentials }}"
+      no_log: true
+
+    - name: Linux | Terminar con error
+      ansible.builtin.fail:
+        msg: "Falló el despliegue Linux de {{ gp_context.project }}"
+  always:
+    - name: Linux | Limpiar archivos temporales del host
+      ansible.builtin.include_role:
+        name: artifact_ops
+        tasks_from: cleanup
+      vars:
+        artifact_ops_request_id: "{{ gp_context.request_id }}"

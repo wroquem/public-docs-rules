@@ -1,0 +1,15 @@
+---
+- name: Ejecutar deploy mediante el adaptador del servidor
+  ansible.builtin.command:
+    argv:
+      - "{{ websphere_ops_command }}"
+      - deploy
+      - "{{ websphere_ops_name }}"
+      - "{{ websphere_ops_admin_url }}"
+      - "{{ websphere_ops_artifact_path }}"
+      - "{{ websphere_ops_artifact_type }}"
+      - "{{ websphere_ops_cluster }}"
+    stdin: "{{ {'username': websphere_ops_username, 'password': websphere_ops_password} | to_json }}"
+    stdin_add_newline: true
+  changed_when: true
+  no_log: true

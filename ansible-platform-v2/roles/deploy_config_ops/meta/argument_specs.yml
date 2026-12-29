@@ -1,0 +1,38 @@
+---
+argument_specs:
+  request:
+    short_description: request
+    options:
+      deploy_config_ops_request:
+        type: dict
+        required: true
+      deploy_config_ops_platform:
+        type: dict
+        required: true
+  load:
+    short_description: load
+    options:
+      deploy_config_ops_directory:
+        type: str
+        required: true
+      deploy_config_ops_family:
+        type: str
+        required: true
+      deploy_config_ops_project:
+        type: str
+        required: true
+      deploy_config_ops_environment:
+        type: str
+        required: true
+      deploy_config_ops_platform:
+        type: dict
+        required: true
+      deploy_config_ops_dispatch:
+        type: dict
+        required: true
+  check_role:
+    short_description: check_role
+    options:
+      deploy_config_ops_role:
+        type: str
+        required: true

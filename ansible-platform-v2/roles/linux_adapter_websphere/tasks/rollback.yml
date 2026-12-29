@@ -1,0 +1,14 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+- name: WebSphere | Restaurar snapshot
+  ansible.builtin.include_role:
+    name: websphere_ops
+    tasks_from: rollback
+  vars:
+    websphere_ops_command: "{{ linux_target.command }}"
+    websphere_ops_name: "{{ gp_context.project }}"
+    websphere_ops_snapshot: "{{ __gp_snapshot }}"
+    websphere_ops_admin_url: "{{ linux_target.admin_url }}"
+    websphere_ops_username: "{{ gp_credentials.websphere_username }}"
+    websphere_ops_password: "{{ gp_credentials.websphere_password }}"
+  no_log: true

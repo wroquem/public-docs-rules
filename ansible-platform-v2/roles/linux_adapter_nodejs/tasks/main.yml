@@ -1,0 +1,37 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+- name: Node.js | Validar artefacto y destino
+  ansible.builtin.assert:
+    that:
+      - linux_config.artifact.type == 'tgz'
+      - linux_config.runtime.process_manager in ['pm2', 'systemd']
+    quiet: true
+
+- name: Node.js | Aplicar despliegue
+  block:
+    - name: Node.js | Descargar y verificar firma y digest
+      ansible.builtin.include_role:
+        name: artifact_ops
+        tasks_from: fetch
+      vars:
+        artifact_ops_artifact: "{{ linux_config.artifact }}"
+        artifact_ops_request_id: "{{ gp_context.request_id }}"
+
+    - name: Node.js | Desplegar aplicación
+      ansible.builtin.include_role:
+        name: linux_service_ops
+        tasks_from: deploy
+      vars:
+        linux_service_ops_name: "{{ gp_context.project }}"
+        linux_service_ops_artifact_path: "{{ __gp_artifact.path }}"
+        linux_service_ops_config: "{{ linux_config }}"
+        linux_service_ops_target: "{{ linux_target }}"
+      no_log: true
+  rescue:
+    - name: Node.js | Registrar fase fallida
+      ansible.builtin.set_fact:
+        __gp_failed_adapter: linux_adapter_nodejs
+
+    - name: Node.js | Devolver el fallo a strategy_gp_linux
+      ansible.builtin.fail:
+        msg: "Falló linux_adapter_nodejs"

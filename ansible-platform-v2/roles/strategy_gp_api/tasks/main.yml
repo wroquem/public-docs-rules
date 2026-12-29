@@ -1,0 +1,62 @@
+---
+- name: API | Validar familia y adaptador
+  ansible.builtin.assert:
+    that:
+      - gp_context.family == 'api'
+      - gp_adapter in strategy_gp_api_dispatch
+    quiet: true
+
+- name: API | Preparar parámetros internos
+  ansible.builtin.set_fact:
+    __gp_context: "{{ gp_context }}"
+    __gp_credentials: "{{ gp_credentials }}"
+  no_log: true
+
+- name: API | Ejecutar despliegue
+  block:
+    - name: API | Verificar adaptador
+      ansible.builtin.include_role:
+        name: deploy_config_ops
+        tasks_from: check_role
+      vars:
+        deploy_config_ops_role: "{{ strategy_gp_api_dispatch[gp_adapter] }}"
+    - name: API | Comprobar salud del backend antes de publicar
+      ansible.builtin.include_role:
+        name: healthcheck_ops
+      vars:
+        healthcheck_ops_url: "{{ gp_targets.healthcheck_url }}"
+        healthcheck_ops_status_codes: "{{ gp_targets.healthcheck_status_codes }}"
+        healthcheck_ops_timeout: "{{ gp_targets.healthcheck_timeout }}"
+    - name: API | Ejecutar adaptador
+      ansible.builtin.include_role:
+        name: "{{ strategy_gp_api_dispatch[gp_adapter] }}"
+        rolespec_validate: true
+      vars:
+        gp_context: "{{ __gp_context }}"
+        api_config: "{{ gp_config }}"
+        api_target: "{{ gp_targets.api_target }}"
+        gp_credentials: "{{ __gp_credentials }}"
+      no_log: true
+  rescue:
+    - name: API | Restaurar mediante el adaptador
+      ansible.builtin.include_role:
+        name: "{{ strategy_gp_api_dispatch[gp_adapter] }}"
+        tasks_from: rollback
+        rolespec_validate: true
+      when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
+      vars:
+        gp_context: "{{ __gp_context }}"
+        api_config: "{{ gp_config }}"
+        api_target: "{{ gp_targets.api_target }}"
+        gp_credentials: "{{ __gp_credentials }}"
+      no_log: true
+    - name: API | Terminar con error
+      ansible.builtin.fail:
+        msg: Falló el despliegue de API
+  always:
+    - name: API | Limpiar temporales
+      ansible.builtin.include_role:
+        name: artifact_ops
+        tasks_from: cleanup
+      vars:
+        artifact_ops_request_id: "{{ gp_context.request_id }}"

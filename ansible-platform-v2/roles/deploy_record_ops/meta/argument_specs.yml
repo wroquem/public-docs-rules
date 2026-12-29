@@ -1,0 +1,12 @@
+---
+argument_specs:
+  start:
+    short_description: Registra el inicio de la ejecución
+    options:
+      deploy_record_ops_request_id: {type: str, required: true}
+      deploy_record_ops_commit: {type: str, required: true}
+  finish:
+    short_description: Publica el resultado de la ejecución
+    options:
+      deploy_record_ops_request_id: {type: str, required: true}
+      deploy_record_ops_status: {type: str, required: true, choices: [succeeded, failed]}

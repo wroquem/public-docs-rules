@@ -1,0 +1,30 @@
+---
+argument_specs:
+  migrate:
+    short_description: Ejecuta migraciones por herramienta
+    options:
+      db_migration_ops_migration:
+        type: dict
+        required: true
+        options:
+          tool:
+            type: str
+            required: true
+            choices:
+            - liquibase
+            - bteq
+            - native
+          scripts:
+            type: list
+            elements: path
+            required: true
+      db_migration_ops_command:
+        type: path
+        required: true
+      db_migration_ops_connection:
+        type: dict
+        required: true
+        no_log: true
+      db_migration_ops_history:
+        type: str
+        required: true

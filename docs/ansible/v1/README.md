@@ -6,3 +6,5 @@ Versión congelada de las guías y su plantilla.
 - [Estrategia de credenciales y secretos](estrategia-credenciales-secretos/index.md) ([HTML](estrategia-credenciales-secretos/index.html))
 
 [Índice HTML](index.html)
+
+`ansible-platform/` contiene la implementación v1, respaldada por el tag `golden-path-v1.0.0` y su Release. `ansible-platform-v2/` es el destino de la implementación v2, actualmente en construcción.

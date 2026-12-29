@@ -1,0 +1,10 @@
+---
+- name: Publicar resultado del despliegue
+  ansible.builtin.set_stats:
+    data:
+      golden_path:
+        request_id: "{{ deploy_record_ops_request_id }}"
+        commit: "{{ (__gp_record | default({})).commit | default('') }}"
+        status: "{{ deploy_record_ops_status }}"
+    aggregate: false
+    per_host: false

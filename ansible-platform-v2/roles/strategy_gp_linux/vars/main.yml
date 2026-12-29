@@ -1,0 +1,6 @@
+---
+strategy_gp_linux_dispatch:
+  nodejs: linux_adapter_nodejs
+  python: linux_adapter_python
+  websphere: linux_adapter_websphere
+  weblogic: linux_adapter_weblogic

@@ -1,0 +1,10 @@
+---
+- name: Configuración | Validar solicitud y resolver proyecto
+  ansible.builtin.command:
+    argv: [python3, "{{ role_path }}/files/request.py", "{{ playbook_dir }}/../schemas/request.schema.json"]
+    stdin: "{{ {'request': deploy_config_ops_request, 'platform': deploy_config_ops_platform} | to_json }}"
+  register: __gp_request_result
+  changed_when: false
+- name: Configuración | Publicar solicitud
+  ansible.builtin.set_fact:
+    __gp_request: "{{ __gp_request_result.stdout | from_json }}"

@@ -1,0 +1,12 @@
+---
+# Decisión abierta: herramienta de migración por motor
+- name: Ejecutar migraciones con el adaptador seleccionado
+  ansible.builtin.command:
+    argv:
+      - "{{ db_migration_ops_command }}"
+      - "{{ db_migration_ops_migration.tool }}"
+      - "{{ db_migration_ops_history }}"
+    stdin: "{{ {'connection': db_migration_ops_connection, 'scripts': db_migration_ops_migration.scripts} | to_json }}"
+    stdin_add_newline: true
+  changed_when: true
+  no_log: true

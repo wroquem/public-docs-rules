@@ -1,0 +1,37 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+argument_specs:
+  main:
+    short_description: Despliega un EAR o WAR en WebLogic
+    options:
+      gp_context:
+        type: dict
+        required: true
+      linux_config:
+        type: dict
+        required: true
+        options:
+          artifact:
+            type: dict
+            required: true
+            options:
+              type: {type: str, required: true, choices: [ear, war]}
+              ref: {type: str, required: true}
+              digest: {type: str, required: true}
+      gp_credentials: {type: dict, required: true, no_log: true}
+      linux_target:
+        type: dict
+        required: true
+        options:
+          server_type: {type: str, required: true, choices: [weblogic]}
+          admin_url: {type: str, required: true}
+          cluster: {type: str, required: true}
+          credential_ref: {type: str, required: true}
+          command: {type: path, required: true}
+  rollback:
+    short_description: Restaura la versión anterior de la aplicación
+    options:
+      gp_context: {type: dict, required: true}
+      linux_config: {type: dict, required: true}
+      linux_target: {type: dict, required: true}
+      gp_credentials: {type: dict, required: true, no_log: true}

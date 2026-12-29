@@ -1,0 +1,12 @@
+---
+- name: Validar referencias autorizadas y valores resueltos
+  ansible.builtin.assert:
+    that:
+    - item in credentials_ops_authorized_refs
+    - item in gp_credentials
+    - gp_credentials[item] is not none
+    - gp_credentials[item] | string | length > 0
+    quiet: true
+    fail_msg: Falta una credencial autorizada y resuelta.
+  loop: "{{ credentials_ops_required_refs }}"
+  no_log: true

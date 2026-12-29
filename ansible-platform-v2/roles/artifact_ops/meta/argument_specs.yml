@@ -1,0 +1,27 @@
+---
+argument_specs:
+  preflight:
+    short_description: Validar referencia y digest OCI
+    options: &artifact
+      artifact_ops_artifact:
+        type: dict
+        required: true
+        options:
+          ref: {type: str, required: true}
+          digest: {type: str, required: true}
+          type: {type: str, required: true}
+  fetch:
+    short_description: Verificar y descargar artefacto OCI
+    options:
+      <<: *artifact
+      artifact_ops_request_id: {type: str, required: true}
+      artifact_ops_signing_key: {type: path, required: true}
+  snapshot:
+    short_description: Capturar despliegue actual
+    options:
+      artifact_ops_target: {type: dict, required: true}
+      artifact_ops_app: {type: str, required: true}
+  cleanup:
+    short_description: Limpiar solicitud
+    options:
+      artifact_ops_request_id: {type: str, required: true}

@@ -1,0 +1,23 @@
+---
+argument_specs:
+  fetch:
+    short_description: fetch
+    options:
+      deploy_source_ops_repository:
+        type: str
+        required: true
+      deploy_source_ops_ref:
+        type: str
+        required: true
+      deploy_source_ops_path:
+        type: str
+        required: true
+      deploy_source_ops_family:
+        type: str
+        required: true
+      deploy_source_ops_token:
+        type: str
+        required: true
+  cleanup:
+    short_description: cleanup
+    options: {}

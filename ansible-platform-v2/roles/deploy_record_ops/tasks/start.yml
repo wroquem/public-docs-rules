@@ -1,0 +1,7 @@
+---
+- name: Registrar inicio del despliegue
+  ansible.builtin.set_fact:
+    __gp_record:
+      request_id: "{{ deploy_record_ops_request_id }}"
+      commit: "{{ deploy_record_ops_commit }}"
+      status: started

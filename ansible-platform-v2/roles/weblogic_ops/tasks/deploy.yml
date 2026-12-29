@@ -1,0 +1,15 @@
+---
+- name: Ejecutar deploy mediante el adaptador del servidor
+  ansible.builtin.command:
+    argv:
+      - "{{ weblogic_ops_command }}"
+      - deploy
+      - "{{ weblogic_ops_name }}"
+      - "{{ weblogic_ops_admin_url }}"
+      - "{{ weblogic_ops_artifact_path }}"
+      - "{{ weblogic_ops_artifact_type }}"
+      - "{{ weblogic_ops_cluster }}"
+    stdin: "{{ {'username': weblogic_ops_username, 'password': weblogic_ops_password} | to_json }}"
+    stdin_add_newline: true
+  changed_when: true
+  no_log: true

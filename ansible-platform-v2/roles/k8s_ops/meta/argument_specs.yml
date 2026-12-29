@@ -1,0 +1,17 @@
+---
+argument_specs:
+  deploy:
+    short_description: Despliega un chart Helm
+    options:
+      k8s_ops_release: {type: str, required: true}
+      k8s_ops_chart: {type: str, required: true}
+      k8s_ops_namespace: {type: str, required: true}
+      k8s_ops_values_file: {type: path, required: true}
+      k8s_ops_kubeconfig: {type: path, required: true, no_log: true}
+  rollback:
+    short_description: Restaura una revisión Helm
+    options:
+      k8s_ops_release: {type: str, required: true}
+      k8s_ops_namespace: {type: str, required: true}
+      k8s_ops_revision: {type: int, required: true}
+      k8s_ops_kubeconfig: {type: path, required: true, no_log: true}

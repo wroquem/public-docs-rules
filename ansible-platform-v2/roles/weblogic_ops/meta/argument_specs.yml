@@ -1,0 +1,45 @@
+---
+argument_specs:
+  deploy:
+    short_description: Despliega EAR o WAR
+    options:
+      weblogic_ops_command: &id001
+        type: path
+        required: true
+      weblogic_ops_name: &id002
+        type: str
+        required: true
+      weblogic_ops_admin_url: &id003
+        type: str
+        required: true
+      weblogic_ops_username: &id004
+        type: str
+        required: true
+        no_log: true
+      weblogic_ops_password: &id005
+        type: str
+        required: true
+        no_log: true
+      weblogic_ops_artifact_path:
+        type: path
+        required: true
+      weblogic_ops_artifact_type:
+        type: str
+        required: true
+        choices:
+        - ear
+        - war
+      weblogic_ops_cluster:
+        type: str
+        required: true
+  rollback:
+    short_description: Restaura el snapshot
+    options:
+      weblogic_ops_command: *id001
+      weblogic_ops_name: *id002
+      weblogic_ops_admin_url: *id003
+      weblogic_ops_username: *id004
+      weblogic_ops_password: *id005
+      weblogic_ops_snapshot:
+        type: path
+        required: true

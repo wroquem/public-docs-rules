@@ -1,0 +1,4 @@
+---
+strategy_gp_windows_dispatch:
+  iis: windows_adapter_iis
+  service: windows_adapter_service

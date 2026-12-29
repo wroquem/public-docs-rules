@@ -1,0 +1,9 @@
+---
+- name: Comprobar salud del destino
+  ansible.builtin.uri:
+    url: "{{ healthcheck_ops_url }}"
+    method: GET
+    status_code: "{{ healthcheck_ops_status_codes }}"
+    validate_certs: true
+    timeout: "{{ healthcheck_ops_timeout }}"
+  delegate_to: localhost

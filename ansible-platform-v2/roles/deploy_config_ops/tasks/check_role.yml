@@ -1,0 +1,12 @@
+---
+- name: Configuración | Validar nombre de rol
+  ansible.builtin.assert:
+    that: deploy_config_ops_role is match('^[a-z][a-z0-9_]*$')
+- name: Configuración | Comprobar rol
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/../roles/{{ deploy_config_ops_role }}/tasks/main.yml"
+    follow: false
+  register: __gp_role_stat
+- name: Configuración | Exigir rol existente
+  ansible.builtin.assert:
+    that: __gp_role_stat.stat.isreg | default(false)

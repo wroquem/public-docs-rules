@@ -1,0 +1,22 @@
+---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+- name: Helm | Validar credencial autorizada
+  ansible.builtin.include_role:
+    name: credentials_ops
+    tasks_from: validate
+  vars:
+    credentials_ops_authorized_refs: "{{ k8s_target.authorized_refs }}"
+    credentials_ops_required_refs: "{{ [k8s_target.credential_ref] }}"
+  no_log: true
+
+- name: Helm | Desplegar chart
+  ansible.builtin.include_role:
+    name: k8s_ops
+    tasks_from: deploy
+  vars:
+    k8s_ops_release: "{{ gp_context.project }}"
+    k8s_ops_chart: "{{ k8s_config.chart }}"
+    k8s_ops_namespace: "{{ k8s_target.namespace }}"
+    k8s_ops_values_file: "{{ k8s_config.values_file }}"
+    k8s_ops_kubeconfig: "{{ gp_credentials[k8s_target.credential_ref] }}"
+  no_log: true

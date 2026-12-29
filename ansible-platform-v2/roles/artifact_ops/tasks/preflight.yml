@@ -1,0 +1,9 @@
+---
+# Decisión abierta: política de firmas OCI
+- name: Artefacto | Validar referencia inmutable y digest
+  ansible.builtin.assert:
+    that:
+    - artifact_ops_artifact.ref is match('^oci://[A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64}$')
+    - artifact_ops_artifact.digest is match('^sha256:[0-9a-f]{64}$')
+    - artifact_ops_artifact.ref.endswith('@' ~ artifact_ops_artifact.digest)
+    quiet: true
