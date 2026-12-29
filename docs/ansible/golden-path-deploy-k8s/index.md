@@ -831,7 +831,7 @@ En AAP, configura el Job Template con el playbook, inventario, credenciales y va
 
 Los módulos `kubernetes.core` corren en el Execution Environment y llaman a la API por HTTPS sin SSH. El host lógico usa conexión local. El localhost implícito no pertenece al grupo `k8s_deploy_targets`, así que no recibe sus group_vars. Un parámetro libre `hosts:` con una variable pasada por `-e` puede seleccionar por error otro host o el grupo `all`.
 
-Elige el ambiente solo con `-i inventories/<ambiente>/hosts.yml` o el inventario del Job Template. El playbook fija el grupo `k8s_deploy_targets`: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan `k8s_inventory_environment` con `deploy_k8s_environment` antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. El inventario contiene referencias de credenciales, nunca valores.
+Elige el ambiente solo con `-i inventories/<ambiente>/hosts.yml` o el inventario del Job Template. El playbook fija el grupo `k8s_deploy_targets`: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan `k8s_inventory_environment` con `deploy_k8s_environment` antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. La URL de la API, el namespace y la referencia de credencial del inventario son datos de referencia del ambiente para su revisión y auditoría; el despliegue usa las variables deploy_k8s_*. La referencia de credencial nunca lleva valores.
 
 Contenido de `inventories/dev/hosts.yml`:
 
@@ -1659,7 +1659,7 @@ vars/deploy-k8s/dev.yml
 playbooks/deploy-k8s.yml
 ```
 
-Elige el ambiente solo con `-i inventories/<ambiente>/hosts.yml` o el inventario del Job Template. El playbook fija el grupo `k8s_deploy_targets`: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan `k8s_inventory_environment` con `deploy_k8s_environment` antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. El inventario contiene referencias de credenciales, nunca valores.
+Elige el ambiente solo con `-i inventories/<ambiente>/hosts.yml` o el inventario del Job Template. El playbook fija el grupo `k8s_deploy_targets`: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan `k8s_inventory_environment` con `deploy_k8s_environment` antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. La URL de la API, el namespace y la referencia de credencial del inventario son datos de referencia del ambiente para su revisión y auditoría; el despliegue usa las variables deploy_k8s_*. La referencia de credencial nunca lleva valores.
 
 Contenido de `inventories/dev/hosts.yml`:
 

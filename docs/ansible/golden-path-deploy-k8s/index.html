@@ -1146,7 +1146,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 </tbody>
 </table></div>
 <h3>El playbook que recibe esas variables</h3>
-<p>El inventario selecciona el ambiente y el playbook fija el grupo. Las extra_vars llegan directamente al rol y tienen prioridad sobre group_vars y host_vars.</p>
+<p>El inventario selecciona el ambiente y el playbook fija el grupo. Las variables llegan al rol directamente desde las extra_vars. Las extra_vars son globales y pisan group_vars, host_vars y los valores del rol.</p>
 <h3>deploy-k8s.yml</h3>
 <p>El primer play usa <code>hosts: localhost</code> para comprobar que el grupo existe y contiene exactamente un host. Sin esta guarda, un grupo vacío haría que Ansible omitiera el play de despliegue y terminara con éxito.</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
@@ -1323,7 +1323,7 @@ resources:
 </code></pre>
 <p>En AAP, configura el Job Template con el playbook, inventario, credenciales y variables. El plano de inyección resuelve la autenticación y la entrega al rol; el adaptador recibe la URL y la credencial ya resuelta y devuelve una conexión para consultar, aplicar y verificar los objetos. El resultado de la estrategia se publica en <code>deploy_k8s_result</code>.</p>
 <h3>Inventario por ambiente</h3><p>Los módulos <code>kubernetes.core</code> corren en el Execution Environment y llaman a la API por HTTPS sin SSH. El host lógico usa conexión local. El localhost implícito no pertenece al grupo <code>k8s_deploy_targets</code>, así que no recibe sus group_vars. Un parámetro libre <code>hosts:</code> con una variable pasada por <code>-e</code> puede seleccionar por error otro host o el grupo <code>all</code>.</p>
-<p>Elige el ambiente solo con <code>-i inventories/&lt;ambiente&gt;/hosts.yml</code> o el inventario del Job Template. El playbook fija el grupo <code>k8s_deploy_targets</code>: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan <code>k8s_inventory_environment</code> con <code>deploy_k8s_environment</code> antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. El inventario contiene referencias de credenciales, nunca valores.</p>
+<p>Elige el ambiente solo con <code>-i inventories/&lt;ambiente&gt;/hosts.yml</code> o el inventario del Job Template. El playbook fija el grupo <code>k8s_deploy_targets</code>: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan <code>k8s_inventory_environment</code> con <code>deploy_k8s_environment</code> antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. La URL de la API, el namespace y la referencia de credencial del inventario son datos de referencia del ambiente para su revisión y auditoría; el despliegue usa las variables deploy_k8s_*. La referencia de credencial nunca lleva valores.</p>
 <p>Contenido de <code>inventories/dev/hosts.yml</code>:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
 # Inventario del ambiente dev: un host lógico por clúster, con conexión local desde el Execution Environment.
@@ -1988,7 +1988,7 @@ rules:
 </tr>
 <tr>
 <td>La CA del repositorio de artefactos y la CA de la API del clúster están disponibles en el Execution Environment, instaladas en la imagen o montadas en solo lectura con <code>SSL_CERT_FILE</code>. Nunca desactives <code>validate_certs</code>.</td>
-<td><code>curl -sS -o /dev/null -w '%{http_code}\n' https://&lt;host_repositorio&gt;:443/</code> y <code>openssl s_client -connect &lt;host_api&gt;:6443 -verify_hostname &lt;host_api&gt; &lt;/dev/null \| grep 'Verify return code'</code></td>
+<td><code>curl -sS -o /dev/null -w '%{http_code}\n' https://&lt;host_repositorio&gt;:443/</code> y <code>openssl s_client -connect &lt;host_api&gt;:6443 -verify_hostname &lt;host_api&gt; &lt;/dev/null | grep 'Verify return code'</code></td>
 <td>☐ Sí ☐ No</td>
 <td>Al equipo de plataforma, la instalación o el montaje de ambas CA en el Execution Environment.</td>
 </tr>
@@ -2285,7 +2285,8 @@ rules:
 </tbody>
 </table></div>
 <p>El chart no se duplica: el rol renderiza <code>playbook_dir/../charts/k8s-app</code>, es decir, <code>ansible-platform/charts/k8s-app</code>. Invocación de un caso, desde <code>ansible-platform</code>:</p>
-<pre class="code" tabindex="0"><code class="language-sh">ansible-navigator run playbooks/deploy-k8s.yml -i inventories/prod/hosts.yml --extra-vars @examples/deploy-k8s-render/vars/11-completo.yml</code></pre>
+<pre class="code" tabindex="0"><code class="language-sh">ansible-navigator run playbooks/deploy-k8s.yml -i inventories/prod/hosts.yml --extra-vars @examples/deploy-k8s-render/vars/11-completo.yml
+</code></pre>
 <p>El Secret de los casos <code>05-secret</code> y <code>11-completo</code> se genera desde <code>secret.data</code>, que viaja dentro del paquete. El archivo versionado solo lleva referencias <code>secretref://...</code>; <code>construir_paquetes.py --resolver &lt;valores.json&gt; --salida &lt;directorio&gt;</code> las sustituye por el valor resuelto en una copia temporal, construye el paquete definitivo en <code>--salida</code> y muestra su SHA-256. <code>valores.json</code> es un objeto JSON <code>{"secretref://...": "valor"}</code> que vive fuera del repositorio (también se acepta por <code>DEPLOY_K8S_RESOLVER</code> y <code>DEPLOY_K8S_SALIDA</code>); la herramienta falla si alguna referencia queda sin resolver o si las rutas caen dentro del repositorio, y no modifica <code>artefactos/</code> ni <code>vars/</code>. Nunca guardes el valor real en el repositorio.</p>
 <h3 id="render-limitaciones">Limitaciones del render</h3>
 <ul>
@@ -2727,7 +2728,7 @@ inventories/dev/group_vars/k8s_deploy_targets.yml
 vars/deploy-k8s/dev.yml
 playbooks/deploy-k8s.yml
 </code></pre>
-<p>Elige el ambiente solo con <code>-i inventories/&lt;ambiente&gt;/hosts.yml</code> o el inventario del Job Template. El playbook fija el grupo <code>k8s_deploy_targets</code>: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan <code>k8s_inventory_environment</code> con <code>deploy_k8s_environment</code> antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. El inventario contiene referencias de credenciales, nunca valores.</p>
+<p>Elige el ambiente solo con <code>-i inventories/&lt;ambiente&gt;/hosts.yml</code> o el inventario del Job Template. El playbook fija el grupo <code>k8s_deploy_targets</code>: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan <code>k8s_inventory_environment</code> con <code>deploy_k8s_environment</code> antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. La URL de la API, el namespace y la referencia de credencial del inventario son datos de referencia del ambiente para su revisión y auditoría; el despliegue usa las variables deploy_k8s_*. La referencia de credencial nunca lleva valores.</p>
 <p>Contenido de <code>inventories/dev/hosts.yml</code>:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
 # Inventario del ambiente dev: un host lógico por clúster, con conexión local desde el Execution Environment.
