@@ -34,7 +34,6 @@ class LookupModule(LookupBase):
         if forbidden.intersection(extra) or any(
             key.startswith(
                 (
-                    "ansible_",
                     "__",
                     "k8s_inventory_",
                     "k8s_ops_",
@@ -45,7 +44,20 @@ class LookupModule(LookupBase):
                     "deploy_record_",
                 )
             )
-            or key in {"groups", "hostvars", "inventory_hostname", "playbook_dir"}
+            or key
+            in {
+                "groups",
+                "hostvars",
+                "inventory_hostname",
+                "playbook_dir",
+                "ansible_connection",
+                "ansible_host",
+                "ansible_user",
+                "ansible_port",
+                "ansible_become",
+                "ansible_become_user",
+                "ansible_strategy",
+            }
             for key in extra
             if isinstance(key, str)
         ):

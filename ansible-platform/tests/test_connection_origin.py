@@ -153,3 +153,39 @@ def test_limit_does_not_skip_origin_check() -> None:
     assert result.returncode != 0
     assert "no se permiten en extra-vars" in result.stdout + result.stderr
     assert "Comprobar conectividad" not in result.stdout
+
+
+@pytest.mark.skipif(not ANSIBLE, reason="ansible-playbook no disponible")
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--skip-tags", "always"],
+        ["--start-at-task", "Deploy_k8s | Conectar al clúster"],
+        ["--step"],
+    ],
+)
+def test_origin_check_precedes_task_selection(options: list[str]) -> None:
+    result = subprocess.run(
+        [
+            str(ANSIBLE),
+            "-i",
+            "inventories/dev/hosts.yml",
+            "playbooks/deploy-k8s.yml",
+            *options,
+            "-e",
+            "deploy_k8s_namespace=demo",
+        ],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
+            "ANSIBLE_NOCOLOR": "1",
+        },
+        input="y\n" * 100,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "no se permiten en extra-vars" in result.stdout + result.stderr
+    assert "Comprobar conectividad" not in result.stdout

@@ -62,7 +62,7 @@
   vars:
     k8s_ops_cluster: "{{ deploy_k8s_cluster.name }}"
     k8s_ops_flavor: "{{ deploy_k8s_cluster.flavor }}"
-    k8s_ops_api_url: "{{ deploy_k8s_cluster.api_url }}"
+    k8s_ops_api_url: "{{ deploy_k8s_cluster.api_url if lookup('connection_origin', 'check') else omit }}"
     k8s_ops_auth: "{{ deploy_k8s_cluster.auth }}"
   no_log: true
 
