@@ -1,4 +1,10 @@
 ---
+- name: Deploy_k8s | Exigir un solo host
+  ansible.builtin.assert:
+    that: ansible_play_hosts_all | length == 1
+    fail_msg: El despliegue requiere exactamente un host.
+    quiet: true
+
 - name: Deploy_k8s | Validar patrones
   ansible.builtin.import_tasks: validate.yml
 
@@ -70,6 +76,7 @@
     preflight_lock_name: "{{ deploy_k8s_lock.name }}"
     preflight_lock_namespace: "{{ __deploy_k8s_lock_namespace }}"
     preflight_lock_dir: "{{ __deploy_k8s_lock_dir }}"
+    preflight_lock_shared_confirmed: "{{ deploy_k8s_lock.shared_confirmed | default(false) }}"
     preflight_lock_duration_seconds: "{{ deploy_k8s_lock.lease_duration_seconds }}"
     preflight_lock_min_duration_seconds: "{{ deploy_k8s_wait_timeout }}"
     preflight_lock_connection: "{{ k8s_ops_session }}"
@@ -82,6 +89,7 @@
     tasks_from: record
   vars:
     preflight_record_backend: "{{ __deploy_k8s_record_backend }}"
+    preflight_record_shared_confirmed: "{{ deploy_k8s_record.shared_confirmed | default(false) }}"
     preflight_record_namespace: "{{ __deploy_k8s_record_namespace }}"
     preflight_record_connection: "{{ k8s_ops_session }}"
     preflight_record_dirs: "{{ [deploy_k8s_record.facts_dir | default(''), deploy_k8s_record.log_dir | default('')] | select | list }}"
@@ -400,6 +408,7 @@
     - name: Deploy_k8s | Proteger el cierre
       block:
         - name: Deploy_k8s | Cerrar el registro del despliegue
+          when: not (hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool)
           ansible.builtin.include_role:
             name: deploy_record
             tasks_from: finish

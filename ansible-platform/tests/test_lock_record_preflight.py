@@ -326,7 +326,9 @@ def test_preflight_lock_accepts_a_real_persistent_mount(tmp_path: Path) -> None:
         pytest.skip(
             "esta máquina no tiene un montaje persistente escribible fuera de /"
         )
-    result = run_tasks(tmp_path, [preflight_lock_volume(mount)])
+    task = preflight_lock_volume(mount)
+    task["vars"]["preflight_lock_shared_confirmed"] = True
+    result = run_tasks(tmp_path, [task])
     assert result.returncode == 0, result.stdout
     assert not list(Path(mount).glob(".app-demo-deploy.*")), (
         "el preflight no debe dejar archivos de prueba"
@@ -391,6 +393,7 @@ def test_preflight_record_accepts_a_real_persistent_mount(tmp_path: Path) -> Non
         "record",
         preflight_record_backend="volume",
         preflight_record_dirs=[mount, mount],
+        preflight_record_shared_confirmed=True,
     )
     result = run_tasks(tmp_path, [task])
     assert result.returncode == 0, result.stdout
@@ -992,3 +995,28 @@ def test_examples_do_not_use_tmp_for_lock_or_record() -> None:
             ), (path, item)
         assert lock["lease_duration_seconds"] > values["deploy_k8s_wait_timeout"], path
         assert "host" not in lock and "stale_seconds" not in lock, path
+
+
+@pytest.mark.parametrize("fstype", ["ext4", "xfs"])
+def test_volume_requires_explicit_shared_confirmation(fstype: str) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "storage_volume_test", ROOT / "roles/preflight/filter_plugins/storage_volume.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    mounts = f"1 0 0:1 / /data rw - {fstype} device rw\n"
+    assert module.volume_problems("/data/locks", mounts, [])
+    assert not module.volume_problems("/data/locks", mounts, [], True)
+
+
+def test_volume_accepts_nfs() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "storage_volume_nfs_test",
+        ROOT / "roles/preflight/filter_plugins/storage_volume.py",
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    mounts = "1 0 0:1 / /data rw - nfs server:/data rw\n"
+    assert not module.volume_problems("/data/locks", mounts, [])

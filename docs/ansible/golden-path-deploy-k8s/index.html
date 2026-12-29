@@ -1609,7 +1609,7 @@ ansible_connection: local
 </tbody>
 </table></div>
 <h3 id="lock-despliegue">Lock del despliegue</h3>
-<p>El lock impide que dos corridas desplieguen la misma aplicación a la vez. Cada job corre en un contenedor de Execution Environment efímero: un directorio o un archivo local, aunque esté en <code>/tmp</code>, desaparece con el contenedor y no lo ve ningún otro job, así que no excluye nada. La práctica estándar para excluir entre ejecutores efímeros es un lease: una concesión con <strong>dueño</strong> (<code>holder</code>, el id del job), <strong>tiempo de vida</strong> (<code>lease_duration_seconds</code>) que el dueño renueva mientras el job corre y <strong>adquisición atómica</strong> en un almacén compartido y persistente. <code>deploy_k8s_lock.backend</code> elige el almacén:</p>
+<p>El rol exige exactamente un host. Si detecta la pérdida del lock, no cierra el registro para evitar sobrescribir el fact de otra corrida. El lock impide que dos corridas desplieguen la misma aplicación a la vez. Cada job corre en un contenedor de Execution Environment efímero: un directorio o un archivo local, aunque esté en <code>/tmp</code>, desaparece con el contenedor y no lo ve ningún otro job, así que no excluye nada. La práctica estándar para excluir entre ejecutores efímeros es un lease: una concesión con <strong>dueño</strong> (<code>holder</code>, el id del job), <strong>tiempo de vida</strong> (<code>lease_duration_seconds</code>) que el dueño renueva mientras el job corre y <strong>adquisición atómica</strong> en un almacén compartido y persistente. <code>deploy_k8s_lock.backend</code> elige el almacén:</p>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -1900,7 +1900,7 @@ rules:
 <li>La ruta es un punto de montaje, o está dentro de uno, distinto de <code>/</code> (la raíz del contenedor) y cuyo sistema de archivos no es <code>tmpfs</code>, <code>ramfs</code> ni <code>overlay</code>. Se lee de <code>/proc/self/mountinfo</code>.</li>
 <li>Se puede escribir: el preflight crea y borra un archivo temporal y, para el lock, comprueba además que el volumen admite enlaces duros.</li>
 </ol>
-<p>El preflight no puede distinguir un volumen compartido de uno local ni de un <code>emptyDir</code>; si el sistema de archivos es local (<code>ext4</code>, <code>xfs</code>), avisa. Quien monta el volumen debe garantizar que es de acceso múltiple de lectura y escritura y que es persistente.</p>
+<p>El preflight acepta sistemas de archivos compartibles reconocidos como NFS y CephFS. Para tipos locales o desconocidos, como <code>ext4</code> y <code>xfs</code>, falla salvo que el operador confirme explícitamente que el volumen es compartido y persistente con <code>deploy_k8s_lock.shared_confirmed: true</code> o, para el registro, <code>deploy_k8s_record.shared_confirmed: true</code>. Esta declaración exige verificar el montaje: un <code>emptyDir</code>, <code>hostPath</code> o PVC no compartido no cumple el requisito.</p>
 <h3 id="checklist-conectividad">Checklist de conectividad para redes segmentadas</h3>
 <p>Completa este checklist antes de desplegar en redes segmentadas. Ejecuta cada prueba desde un contenedor con la imagen del Execution Environment, en el mismo nodo de ejecución o container group que usa el Job Template.</p>
 <div class="tw"><table>

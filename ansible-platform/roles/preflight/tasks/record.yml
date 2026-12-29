@@ -87,6 +87,7 @@
   vars:
     __preflight_volume_path: "{{ item }}"
     __preflight_volume_label: registro
+    __preflight_volume_shared_confirmed: "{{ preflight_record_shared_confirmed | default(false) }}"
   loop: "{{ preflight_record_dirs | unique }}"
   when: preflight_record_backend == 'volume'
 

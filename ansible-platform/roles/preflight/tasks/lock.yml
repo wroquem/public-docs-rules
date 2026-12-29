@@ -84,6 +84,7 @@
   vars:
     __preflight_volume_path: "{{ preflight_lock_dir }}"
     __preflight_volume_label: lock
+    __preflight_volume_shared_confirmed: "{{ preflight_lock_shared_confirmed | default(false) }}"
   when: preflight_lock_backend == 'shared_volume'
 
 - name: Preflight | Comprobar que el volumen del lock admite escribir y enlaces duros

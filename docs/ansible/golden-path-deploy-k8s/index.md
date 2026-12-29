@@ -864,7 +864,7 @@ flowchart TD
 <a id="lock-despliegue"></a>
 ### Lock del despliegue
 
-El lock impide que dos corridas desplieguen la misma aplicación a la vez. Cada job corre en un contenedor de Execution Environment efímero: un directorio o un archivo local, aunque esté en `/tmp`, desaparece con el contenedor y no lo ve ningún otro job, así que no excluye nada. La práctica estándar para excluir entre ejecutores efímeros es un lease: una concesión con **dueño** (`holder`, el id del job), **tiempo de vida** (`lease_duration_seconds`) que el dueño renueva mientras el job corre y **adquisición atómica** en un almacén compartido y persistente. `deploy_k8s_lock.backend` elige el almacén:
+El rol exige exactamente un host. Si detecta la pérdida del lock, no cierra el registro para evitar sobrescribir el fact de otra corrida. El lock impide que dos corridas desplieguen la misma aplicación a la vez. Cada job corre en un contenedor de Execution Environment efímero: un directorio o un archivo local, aunque esté en `/tmp`, desaparece con el contenedor y no lo ve ningún otro job, así que no excluye nada. La práctica estándar para excluir entre ejecutores efímeros es un lease: una concesión con **dueño** (`holder`, el id del job), **tiempo de vida** (`lease_duration_seconds`) que el dueño renueva mientras el job corre y **adquisición atómica** en un almacén compartido y persistente. `deploy_k8s_lock.backend` elige el almacén:
 
 | Backend | Dónde vive el lease | Cuándo usarlo |
 | --- | --- | --- |
@@ -1074,7 +1074,7 @@ Reglas de ruta:
 4. La ruta es un punto de montaje, o está dentro de uno, distinto de `/` (la raíz del contenedor) y cuyo sistema de archivos no es `tmpfs`, `ramfs` ni `overlay`. Se lee de `/proc/self/mountinfo`.
 5. Se puede escribir: el preflight crea y borra un archivo temporal y, para el lock, comprueba además que el volumen admite enlaces duros.
 
-El preflight no puede distinguir un volumen compartido de uno local ni de un `emptyDir`; si el sistema de archivos es local (`ext4`, `xfs`), avisa. Quien monta el volumen debe garantizar que es de acceso múltiple de lectura y escritura y que es persistente.
+El preflight acepta sistemas de archivos compartibles reconocidos como NFS y CephFS. Para tipos locales o desconocidos, como `ext4` y `xfs`, falla salvo que el operador confirme explícitamente que el volumen es compartido y persistente con `deploy_k8s_lock.shared_confirmed: true` o, para el registro, `deploy_k8s_record.shared_confirmed: true`. Esta declaración exige verificar el montaje: un `emptyDir`, `hostPath` o PVC no compartido no cumple el requisito.
 
 <a id="checklist-conectividad"></a>
 ### Checklist de conectividad para redes segmentadas

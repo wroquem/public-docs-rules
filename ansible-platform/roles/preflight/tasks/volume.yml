@@ -40,7 +40,9 @@
   ansible.builtin.set_fact:
     __preflight_volume_problems: >-
       {{ __preflight_volume_real.stdout | trim
-         | volume_problems(__preflight_volume_mounts.content | b64decode, __preflight_ephemeral_paths + (preflight_ephemeral_paths | default([]))) }}
+         | volume_problems(__preflight_volume_mounts.content | b64decode,
+                           __preflight_ephemeral_paths + (preflight_ephemeral_paths | default([])),
+                           __preflight_volume_shared_confirmed | default(false) | bool) }}
     __preflight_volume_warnings: >-
       {{ __preflight_volume_real.stdout | trim
          | volume_warnings(__preflight_volume_mounts.content | b64decode, __preflight_ephemeral_paths + (preflight_ephemeral_paths | default([]))) }}

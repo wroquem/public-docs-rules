@@ -155,6 +155,11 @@ argument_specs:
               Identificador del job o de la corrida, por ejemplo el id del job de AAP o del pipeline. Patrón:
               ^[A-Za-z0-9_.:-]{1,64}$. La corrida le añade un sufijo aleatorio de 8 caracteres: el dueño que se escribe en el
               lease es único por corrida.
+          shared_confirmed:
+            type: bool
+            required: false
+            default: false
+            description: Confirma que el volumen es compartido y persistente cuando el tipo no lo acredita.
           dir:
             type: path
             required: false
@@ -185,6 +190,11 @@ argument_specs:
             description: >-
               Namespace del ConfigMap (backend configmap). Si se omite rige deploy_k8s_namespace. Patrón:
               ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$.
+          shared_confirmed:
+            type: bool
+            required: false
+            default: false
+            description: Confirma que los volúmenes son compartidos y persistentes cuando su tipo no lo acredita.
           facts_dir:
             type: path
             required: false

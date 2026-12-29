@@ -15,6 +15,24 @@ LOCAL_FILESYSTEMS = frozenset(
     {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "vfat", "f2fs"}
 )
 
+SHARED_FILESYSTEMS = frozenset(
+    {
+        "nfs",
+        "nfs4",
+        "ceph",
+        "cephfs",
+        "glusterfs",
+        "fuse.glusterfs",
+        "lustre",
+        "smb3",
+        "cifs",
+        "ocfs2",
+        "gfs2",
+        "beegfs",
+        "gpfs",
+    }
+)
+
 _OCTAL = re.compile(r"\\([0-7]{3})")
 
 
@@ -59,7 +77,10 @@ def is_under(path: str, base: str) -> bool:
 
 
 def volume_check(
-    path: str, mountinfo: str, ephemeral_paths: list[str]
+    path: str,
+    mountinfo: str,
+    ephemeral_paths: list[str],
+    shared_confirmed: bool = False,
 ) -> dict[str, Any]:
     """Check one resolved path against the rules for persistent, shared directories.
 
@@ -89,10 +110,10 @@ def volume_check(
         problems.append(
             f"{clean} está en un montaje efímero ({fstype} en {mount_point})."
         )
-    elif fstype in LOCAL_FILESYSTEMS:
-        warnings.append(
-            f"{clean} está en un sistema de archivos local ({fstype} en {mount_point}): "
-            "confirme que el volumen es persistente y de acceso compartido (RWX) entre los contenedores EE."
+    elif fstype not in SHARED_FILESYSTEMS and not shared_confirmed:
+        problems.append(
+            f"{clean} está en un sistema de archivos no reconocido como compartido ({fstype} en {mount_point}): "
+            "confirme explícitamente que el volumen es compartido y persistente."
         )
     return {
         "problems": problems,
@@ -102,9 +123,16 @@ def volume_check(
     }
 
 
-def volume_problems(path: str, mountinfo: str, ephemeral_paths: list[str]) -> list[str]:
+def volume_problems(
+    path: str,
+    mountinfo: str,
+    ephemeral_paths: list[str],
+    shared_confirmed: bool = False,
+) -> list[str]:
     """Return only the problems of volume_check."""
-    return list(volume_check(path, mountinfo, ephemeral_paths)["problems"])
+    return list(
+        volume_check(path, mountinfo, ephemeral_paths, shared_confirmed)["problems"]
+    )
 
 
 def volume_warnings(path: str, mountinfo: str, ephemeral_paths: list[str]) -> list[str]:
