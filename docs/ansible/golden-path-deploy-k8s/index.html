@@ -2709,8 +2709,24 @@ lookup_plugins = ./plugins/lookup
 </code></pre>
 <pre class="code" tabindex="0"><code class="language-bash">ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --extra-vars @vars/deploy-k8s/dev.yml
 </code></pre>
-<h3>AAP con credencial externa</h3>
-<p>En AAP/AWX crea un tipo de credencial personalizado con un campo secreto `token` e inyéctalo como variable de entorno `CLUSTER_TOKEN` usando `{{ token }}`. Asocia esa credencial al Job Template. En el inventario define `deploy_k8s_credentials.cluster.token: "{{ lookup('secret', 'CLUSTER_TOKEN', backend='env') }}"`; conserva `type: bearer`. El token queda fuera de extra-vars y del repositorio. Para el repositorio de artefactos configura otra credencial o lookup de forma equivalente. Usa `vars/deploy-k8s/example-aap.yml` solo para la aplicación.</p>
+<h3 id="aap-con-credencial-externa">AAP con credencial externa</h3>
+<p>En AAP/AWX crea un tipo de credencial personalizado con estas definiciones:</p>
+<pre class="code" tabindex="0"><code class="language-yaml"># inputs
+fields:
+  - id: token
+    label: Token del clúster
+    type: string
+    secret: true
+required:
+  - token
+</code></pre>
+<pre class="code" tabindex="0"><code class="language-yaml"># injectors
+env:
+  CLUSTER_TOKEN: &quot;{{ token }}&quot;
+</code></pre>
+<p>Crea una credencial de ese tipo y asígnala al Job Template. En el inventario define <code>deploy_k8s_credentials.cluster.token: "{{ lookup('secret', 'CLUSTER_TOKEN', backend='env') }}"</code> y conserva <code>type: bearer</code>. El token queda fuera de extra-vars y del repositorio. Para el repositorio de artefactos configura otra credencial o lookup de forma equivalente. Usa <code>vars/deploy-k8s/example-aap.yml</code> solo para la aplicación.</p>
+<p>El proyecto de AAP debe descubrir <code>ansible-platform/ansible.cfg</code> y los directorios <code>ansible-platform/plugins/strategy</code> y <code>ansible-platform/plugins/lookup</code> dentro del Execution Environment. Si la raíz del proyecto es el repositorio, configura <code>ANSIBLE_CONFIG</code> con la ruta absoluta de ese archivo dentro del job (por ejemplo, <code>/runner/project/ansible-platform/ansible.cfg</code> si el proyecto se monta en <code>/runner/project</code>). Comprueba la ruta efectiva y la carga de ambos plugins en un job de prueba antes de desplegar; si no se descubren, el despliegue falla cerrado. Este flujo no se ha validado en una instalación de AAP.</p>
+<p>La estrategia externa está deprecada por Ansible. El entorno y las pruebas fijan <code>ansible-core</code> 2.22.1: es la única versión validada, tanto mínima como máxima para esta configuración. Antes de cambiarla, verifica la compatibilidad y la protección frente a selección de tareas; si desaparece el soporte de estrategias externas, el despliegue falla cerrado.</p>
 <pre class="code" tabindex="0"><code class="language-yaml">deploy_k8s_connectivity_timeout: 30
 </code></pre>
 <p>El rol resuelve la credencial definida en el inventario.</p>

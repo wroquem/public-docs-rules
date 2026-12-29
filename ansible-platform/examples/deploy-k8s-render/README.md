@@ -6,7 +6,7 @@ Once casos completos del Golden Path `deploy_k8s` con `deploy_k8s_render_manifes
 
 El rol renderiza `{{ playbook_dir }}/../charts/k8s-app`. Con el playbook en `ansible-platform/playbooks/deploy-k8s.yml`, el chart es `ansible-platform/charts/k8s-app`: los ejemplos lo referencian y no lo duplican. El `values-<env>.yaml` va dentro del paquete, en su raíz, y el rol lo lee de `<directorio de trabajo>/extraido/values-<env>.yaml`. `<env>` es `deploy_k8s_environment`.
 
-Flujo con el render activado: descargar, verificar el SHA-256, extraer, `helm template` (release = `deploy_k8s_app_name`, namespace = `deploy_k8s_namespace`) hacia `renderizado/`, clasificar lo renderizado contra `deploy_k8s_manifest_kinds`, conectar, comprobar permisos, validar en el servidor, aplicar por grupos y esperar el rollout de las cargas.
+Flujo con el render activado: comprobar conectividad y conectar, descargar, verificar el SHA-256, extraer, `helm template` (release = `deploy_k8s_app_name`, namespace = `deploy_k8s_namespace`) hacia `renderizado/`, clasificar lo renderizado contra `deploy_k8s_manifest_kinds`, comprobar permisos, validar en el servidor, aplicar por grupos y esperar el rollout de las cargas.
 
 ## Qué soporta el chart y qué admite classify
 
@@ -147,3 +147,22 @@ El caso `11-completo` es de prod: en un despliegue real use el inventario y las 
    ```
 
    La ejecución normal conecta con el clúster antes de descargar; para probar el flujo completo se necesita un clúster de pruebas y un inventario propio.
+3. Para probar la descarga, integridad, extracción y render por separado sin clúster, sirva los paquetes en otra terminal:
+
+   ```sh
+   python3 -m http.server 8099 --bind 127.0.0.1 --directory examples/deploy-k8s-render/artefactos
+   ```
+
+   Desde `ansible-platform`, descargue el caso 02 en un directorio temporal y compare su suma con la del archivo de aplicación antes de extraerlo:
+
+   ```sh
+   tmpdir=$(mktemp -d)
+   python3 -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+     http://127.0.0.1:8099/02-deployment-service.tar.gz "$tmpdir/paquete.tar.gz"
+   sha256sum "$tmpdir/paquete.tar.gz"
+   # Compare el SHA-256 mostrado con deploy_k8s_artifact_sha256 en vars/02-deployment-service.yml.
+   tar -xzf "$tmpdir/paquete.tar.gz" -C "$tmpdir"
+   helm template clientes-web charts/k8s-app -n demo -f "$tmpdir/values-dev.yaml"
+   ```
+
+   Detenga la prueba si las sumas no coinciden. Elimine el directorio temporal al terminar. Esta prueba independiente no ejecuta el rol ni simula la API.

@@ -1635,7 +1635,30 @@ ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --ex
 
 ### AAP con credencial externa
 
-En AAP/AWX crea un tipo de credencial personalizado con un campo secreto `token` e inyéctalo como variable de entorno `CLUSTER_TOKEN` usando `{{ token }}`. Asocia esa credencial al Job Template. En el inventario define `deploy_k8s_credentials.cluster.token: "{{ lookup('secret', 'CLUSTER_TOKEN', backend='env') }}"`; conserva `type: bearer`. El token queda fuera de extra-vars y del repositorio. Para el repositorio de artefactos configura otra credencial o lookup de forma equivalente. Usa `vars/deploy-k8s/example-aap.yml` solo para la aplicación.
+En AAP/AWX crea un tipo de credencial personalizado con estas definiciones:
+
+```yaml
+# inputs
+fields:
+  - id: token
+    label: Token del clúster
+    type: string
+    secret: true
+required:
+  - token
+```
+
+```yaml
+# injectors
+env:
+  CLUSTER_TOKEN: "{{ token }}"
+```
+
+Crea una credencial de ese tipo y asígnala al Job Template. En el inventario define `deploy_k8s_credentials.cluster.token: "{{ lookup('secret', 'CLUSTER_TOKEN', backend='env') }}"` y conserva `type: bearer`. El token queda fuera de extra-vars y del repositorio. Para el repositorio de artefactos configura otra credencial o lookup de forma equivalente. Usa `vars/deploy-k8s/example-aap.yml` solo para la aplicación.
+
+El proyecto de AAP debe descubrir `ansible-platform/ansible.cfg` y los directorios `ansible-platform/plugins/strategy` y `ansible-platform/plugins/lookup` dentro del Execution Environment. Si la raíz del proyecto es el repositorio, configura `ANSIBLE_CONFIG` con la ruta absoluta de ese archivo dentro del job (por ejemplo, `/runner/project/ansible-platform/ansible.cfg` si el proyecto se monta en `/runner/project`). Comprueba la ruta efectiva y la carga de ambos plugins en un job de prueba antes de desplegar; si no se descubren, el despliegue falla cerrado. Este flujo no se ha validado en una instalación de AAP.
+
+La estrategia externa está deprecada por Ansible. El entorno y las pruebas fijan `ansible-core` 2.22.1: es la única versión validada, tanto mínima como máxima para esta configuración. Antes de cambiarla, verifica la compatibilidad y la protección frente a selección de tareas; si desaparece el soporte de estrategias externas, el despliegue falla cerrado.
 
 ```yaml
 deploy_k8s_connectivity_timeout: 30

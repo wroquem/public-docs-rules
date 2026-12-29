@@ -1,5 +1,5 @@
-# En AAP, el inventario resuelve el token desde la credencial del Job Template.
 ---
+# En AAP, el inventario resuelve el token desde la credencial del Job Template.
 # Playbook
 # Despliegue
 deploy_k8s_app_name: app-demo
