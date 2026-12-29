@@ -1,3 +1,0 @@
----
-strategy_gp_k8s_dispatch:
-  helm: k8s_adapter_helm

@@ -1,0 +1,12 @@
+---
+database_type: relational
+engine: teradata
+migration:
+  tool: bteq
+  scripts:
+  - migrations/001-create-orders.sql
+target_ref: orders-warehouse
+rollback_policy: manual
+execution:
+  command: /usr/local/bin/db-migrate
+  history: orders_migration_history

@@ -1,15 +1,15 @@
-# Ejemplos de deployment/ para Golden Path v2
+# Ejemplos de .deploy/ para Golden Path v2
 
-> **Diseño propuesto, pendiente de implementación.** Los archivos y valores son ilustrativos; los esquemas y adaptadores aún no existen. Los digests son ficticios.
+> **Implementación v2.** Los valores son ilustrativos. Los digests son ficticios.
 
 [Diseño v2](../index.md) · [Inicio](../../../../index.html) · [Versión HTML](index.html)
 
-Cada ejemplo es independiente. El índice identifica proyecto, familia, adaptador y archivos bajo `deployment/`. Las referencias a secretos y destinos deben estar autorizadas por la plataforma. Los archivos incluidos transitivamente también se validan dentro de `deployment/`.
+Cada ejemplo es independiente. El índice identifica proyecto, familia y adaptador cuando corresponde bajo `.deploy/`. Las referencias a secretos y destinos deben estar autorizadas por la plataforma. Los archivos incluidos transitivamente también se validan dentro de `.deploy/`.
 
 ## Node.js en Linux
 
 ```yaml
-# deployment/golden-path.yaml
+# .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
 kind: GoldenPathDeployment
 metadata:
@@ -17,30 +17,42 @@ metadata:
 spec:
   family: linux
   adapter: nodejs
-  files:
-    - linux.yaml
 ```
 
 ```yaml
-# deployment/linux.yaml
-artifact:
-  type: tgz
-  ref: oci://registry.example.com/apps/orders:1.4.0
-  digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
-runtime:
-  process_manager: pm2
-  entrypoint: server.js
-  port: 8080
-env:
-  NODE_ENV: production
-secret_refs:
-  DATABASE_URL: orders/database
+# .deploy/linux.yaml
+common:
+  artifact:
+    type: tgz
+    ref: oci://registry.example.com/apps/orders@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  target_ref: orders-nodejs
+  service:
+    name: orders
+    user: appsvc
+  ports:
+    application: 8080
+  healthcheck:
+    url: https://nodejs-dev.example.com/health
+    status_codes:
+    - 200
+    timeout: 30
+  paths:
+    deploy: /opt/orders/nodejs
+nodejs:
+  runtime:
+    process_manager: pm2
+    entrypoint: server.js
+  env:
+    NODE_ENV: production
+  secret_refs:
+    DATABASE_URL: orders/database
 ```
 
 ## WebLogic con EAR
 
 ```yaml
-# deployment/golden-path.yaml
+# .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
 kind: GoldenPathDeployment
 metadata:
@@ -48,37 +60,50 @@ metadata:
 spec:
   family: linux
   adapter: weblogic
-  files:
-    - linux.yaml
 ```
 
 ```yaml
-# deployment/linux.yaml
-artifact:
-  type: ear
-  ref: oci://registry.example.com/apps/orders-java:2.0.0
-  digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
-target_ref: orders-cluster
+# .deploy/linux.yaml
+common:
+  artifact:
+    type: ear
+    ref: oci://registry.example.com/apps/orders-java@sha256:2222222222222222222222222222222222222222222222222222222222222222
+    digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+  target_ref: orders-cluster
+  service:
+    name: orders
+    user: appsvc
+  ports:
+    application: 8080
+  healthcheck:
+    url: https://weblogic-dev.example.com/health
+    status_codes:
+    - 200
+    timeout: 30
+  paths:
+    deploy: /opt/orders/weblogic
+weblogic:
+  runtime:
+    type: weblogic
+    command: /usr/local/bin/weblogic-deploy
+    cluster: orders
+    admin_url: https://weblogic-dev.example.com
 ```
 
 ## Kubernetes con Helm
 
 ```yaml
-# deployment/golden-path.yaml
+# .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
 kind: GoldenPathDeployment
 metadata:
   name: orders
 spec:
   family: k8s
-  adapter: helm
-  chart: k8s-app
-  files:
-    - values.yaml
 ```
 
 ```yaml
-# deployment/values.yaml
+# .deploy/values.yaml
 replicaCount: 3
 image:
   repository: registry.example.com/apps/orders
@@ -92,7 +117,7 @@ secretRefs:
 ## PostgreSQL
 
 ```yaml
-# deployment/golden-path.yaml
+# .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
 kind: GoldenPathDeployment
 metadata:
@@ -100,26 +125,26 @@ metadata:
 spec:
   family: database
   adapter: postgresql
-  database_type: relational
-  files:
-    - database.yaml
-    - changelog/db.changelog-master.yaml
-    - changelog/001-create-orders.yaml
 ```
 
 ```yaml
-# deployment/database.yaml
+# .deploy/database.yaml
 database_type: relational
 engine: postgresql
 migration:
   tool: liquibase
   changelog: changelog/db.changelog-master.yaml
-  contexts: [prod]
+  contexts:
+  - prod
 target_ref: orders-primary
+rollback_policy: manual
+execution:
+  command: /usr/local/bin/db-migrate
+  history: orders_migration_history
 ```
 
 ```yaml
-# deployment/changelog/db.changelog-master.yaml
+# .deploy/changelog/db.changelog-master.yaml
 databaseChangeLog:
   - include:
       file: changelog/001-create-orders.yaml
@@ -127,7 +152,7 @@ databaseChangeLog:
 ```
 
 ```yaml
-# deployment/changelog/001-create-orders.yaml
+# .deploy/changelog/001-create-orders.yaml
 databaseChangeLog:
   - changeSet:
       id: 001-create-orders
@@ -145,12 +170,12 @@ databaseChangeLog:
         - dropTable: {tableName: orders}
 ```
 
-El ejemplo muestra la forma de un changelog, no decide la herramienta de migración. La ruta de búsqueda es `deployment/` y se verifican todas las inclusiones.
+El ejemplo muestra la forma de un changelog, no decide la herramienta de migración. La ruta de búsqueda es `.deploy/` y se verifican todas las inclusiones.
 
 ## Teradata
 
 ```yaml
-# deployment/golden-path.yaml
+# .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
 kind: GoldenPathDeployment
 metadata:
@@ -158,24 +183,25 @@ metadata:
 spec:
   family: database
   adapter: teradata
-  database_type: relational
-  files:
-    - database.yaml
-    - migrations/001-create-orders.sql
 ```
 
 ```yaml
-# deployment/database.yaml
+# .deploy/database.yaml
 database_type: relational
 engine: teradata
 migration:
   tool: bteq
-  scripts: [migrations/001-create-orders.sql]
+  scripts:
+  - migrations/001-create-orders.sql
 target_ref: orders-warehouse
+rollback_policy: manual
+execution:
+  command: /usr/local/bin/db-migrate
+  history: orders_migration_history
 ```
 
 ```sql
--- deployment/migrations/001-create-orders.sql
+-- .deploy/migrations/001-create-orders.sql
 CREATE TABLE orders (id BIGINT NOT NULL PRIMARY KEY);
 ```
 
@@ -184,7 +210,7 @@ CREATE TABLE orders (id BIGINT NOT NULL PRIMARY KEY);
 ## MongoDB
 
 ```yaml
-# deployment/golden-path.yaml
+# .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
 kind: GoldenPathDeployment
 metadata:
@@ -192,53 +218,73 @@ metadata:
 spec:
   family: database
   adapter: mongodb
-  database_type: nonrelational
-  files:
-    - database.yaml
-    - migrations/001-create-index.js
 ```
 
 ```yaml
-# deployment/database.yaml
+# .deploy/database.yaml
 database_type: nonrelational
 engine: mongodb
 migration:
   tool: native
-  scripts: [migrations/001-create-index.js]
+  scripts:
+  - migrations/001-create-index.js
 target_ref: orders-document
+rollback_policy: manual
+execution:
+  command: /usr/local/bin/db-migrate
+  history: orders_migration_history
 ```
 
 ```javascript
-// deployment/migrations/001-create-index.js
+// .deploy/migrations/001-create-index.js
 db.orders.createIndex({ orderId: 1 }, { unique: true });
 ```
 
 `migration.tool: native` es ilustrativo y depende de la decisión abierta sobre herramientas. La ejecución nativa y el historial propio son opciones sujetas a diseño y prueba.
 
-## Windows IIS
+## API
+
+La definición OpenAPI es un recurso referenciado dentro de `.deploy/`.
 
 ```yaml
-# deployment/golden-path.yaml
+# .deploy/golden-path.yaml
+---
 apiVersion: goldenpath.example.com/v2alpha1
 kind: GoldenPathDeployment
 metadata:
   name: orders
 spec:
-  family: windows
-  adapter: iis
-  files:
-    - windows.yaml
+  family: api
 ```
 
 ```yaml
-# deployment/windows.yaml
-artifact:
-  type: zip
-  ref: oci://registry.example.com/apps/orders-web:1.0.0
-  digest: sha256:4444444444444444444444444444444444444444444444444444444444444444
-site:
-  name: orders
-  application_pool: orders-pool
-  port: 8080
-target_ref: orders-iis
+# .deploy/api.yaml
+---
+api:
+  definition: openapi.yaml
+  route: /orders
+  policy: standard
+  rate_limit: 100
+  authentication: jwt
+target_ref: gateway-prod
+healthcheck:
+  url: https://gateway-dev.example.com/health
+  status_codes:
+  - 200
+  timeout: 30
+```
+
+```yaml
+# .deploy/openapi.yaml
+---
+openapi: 3.0.3
+info:
+  title: Orders API
+  version: 1.0.0
+paths:
+  /orders:
+    get:
+      responses:
+        '200':
+          description: OK
 ```

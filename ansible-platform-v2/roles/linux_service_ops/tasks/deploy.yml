@@ -18,6 +18,7 @@
     path: "{{ linux_service_ops_target.deploy_path }}"
     state: directory
     mode: '0750'
+    owner: "{{ linux_service_ops_config.service.user }}"
 - name: Servicio | Descomprimir Node.js
   ansible.builtin.unarchive:
     src: "{{ linux_service_ops_artifact_path }}"
@@ -49,6 +50,8 @@
       [Unit]
       Description=Golden Path {{ linux_service_ops_name }}
       [Service]
+      User={{ linux_service_ops_config.service.user }}
+      Environment=PORT={{ linux_service_ops_config.runtime.port }}
       WorkingDirectory={{ linux_service_ops_target.deploy_path }}
       EnvironmentFile={{ linux_service_ops_target.deploy_path }}/environment
       ExecStart={{ linux_service_ops_target.deploy_path }}/venv/bin/gunicorn \
@@ -66,6 +69,8 @@
       [Unit]
       Description=Golden Path {{ linux_service_ops_name }}
       [Service]
+      User={{ linux_service_ops_config.service.user }}
+      Environment=PORT={{ linux_service_ops_config.runtime.port }}
       WorkingDirectory={{ linux_service_ops_target.deploy_path }}
       EnvironmentFile={{ linux_service_ops_target.deploy_path }}/environment
       ExecStart=/usr/bin/node {{ linux_service_ops_target.deploy_path }}/{{ linux_service_ops_config.runtime.entrypoint }}
@@ -92,7 +97,9 @@
     - "{{ linux_service_ops_name }}"
     - '--update-env'
     chdir: "{{ linux_service_ops_target.deploy_path }}"
-  environment: "{{ linux_service_ops_config.env | default({}) }}"
+  become: true
+  become_user: "{{ linux_service_ops_config.service.user }}"
+  environment: "{{ linux_service_ops_config.env | default({}) | combine({'PORT': linux_service_ops_config.runtime.port | string}) }}"
   when: linux_service_ops_config.artifact.type == 'tgz' and linux_service_ops_config.runtime.process_manager == 'pm2'
   changed_when: true
   no_log: true

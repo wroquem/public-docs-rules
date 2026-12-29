@@ -5,9 +5,12 @@
     name: weblogic_ops
     tasks_from: rollback
   vars:
+    weblogic_ops_environment: "{{ linux_config.env | default({}) }}"
+    weblogic_ops_user: "{{ linux_config.service.user }}"
+    weblogic_ops_port: "{{ linux_config.runtime.port }}"
     weblogic_ops_command: "{{ linux_target.command }}"
-    weblogic_ops_name: "{{ gp_context.project }}"
-    weblogic_ops_snapshot: "{{ __gp_snapshot }}"
+    weblogic_ops_name: "{{ linux_config.service.name }}"
+    weblogic_ops_snapshot: "{{ __gp_snapshot.path }}"
     weblogic_ops_admin_url: "{{ linux_target.admin_url }}"
     weblogic_ops_username: "{{ gp_credentials.weblogic_username }}"
     weblogic_ops_password: "{{ gp_credentials.weblogic_password }}"

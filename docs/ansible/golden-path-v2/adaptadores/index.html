@@ -10,76 +10,201 @@
 .tw{overflow-x:auto}
 </style></head><body><header class="top"><div class="wrap"><h1>Catálogo de adaptadores Golden Path v2</h1></div></header><main class="wrap">
 <blockquote class="note">
-<p><strong>Diseño propuesto, pendiente de implementación.</strong> Los fragmentos son ilustrativos, no esquemas definitivos; referencias y destinos requieren autorización.</p>
+<p><strong>Implementación v2.</strong> Las referencias y destinos requieren autorización.</p>
 </blockquote>
 <p><a href="../index.html">Diseño v2</a> · <a href="../ejemplos/index.html">Ejemplos completos</a></p>
-<h2 id="kubernetes-helm">Kubernetes Helm</h2>
+<p>Solo Linux y base de datos tienen adaptadores. Kubernetes y API usan roles atómicos directamente.</p>
+<span id="kubernetes-helm"></span><h2 id="kubernetes">Kubernetes</h2>
 <pre><code class="language-yaml">replicaCount: 3
-image: {repository: registry.example.com/apps/orders, digest: &quot;sha256:3333333333333333333333333333333333333333333333333333333333333333&quot;}
+image:
+  repository: registry.example.com/apps/orders
+  digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+service:
+  port: 8080
+secretRefs:
+  DATABASE_URL: orders/database
 </code></pre>
-<p>El chart valida estos valores con su esquema nativo. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<p><code>k8s_ops</code> utiliza Helm como detalle interno; el chart valida estos valores con su esquema nativo. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="linux-nodejs">Linux Node.js</h2>
-<pre><code class="language-yaml">artifact: {type: tgz, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
-runtime: {process_manager: pm2, entrypoint: server.js, port: 8080}
+<pre><code class="language-yaml">common:
+  artifact:
+    type: tgz
+    ref: oci://registry.example.com/apps/orders@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  target_ref: orders-nodejs
+  service:
+    name: orders
+    user: appsvc
+  ports:
+    application: 8080
+  healthcheck:
+    url: https://nodejs-dev.example.com/health
+    status_codes:
+    - 200
+    timeout: 30
+  paths:
+    deploy: /opt/orders/nodejs
+nodejs:
+  runtime:
+    process_manager: pm2
+    entrypoint: server.js
+  env:
+    NODE_ENV: production
+  secret_refs:
+    DATABASE_URL: orders/database
 </code></pre>
 <p>El adaptador entrega el paquete y configura el proceso. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="linux-python">Linux Python</h2>
-<pre><code class="language-yaml">artifact: {type: wheel, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
-runtime: {server: gunicorn, entrypoint: &quot;orders:app&quot;, port: 8080}
+<pre><code class="language-yaml">common:
+  artifact:
+    type: wheel
+    ref: oci://registry.example.com/apps/orders@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  target_ref: orders-python
+  service:
+    name: orders
+    user: appsvc
+  ports:
+    application: 8080
+  healthcheck:
+    url: https://python-dev.example.com/health
+    status_codes:
+    - 200
+    timeout: 30
+  paths:
+    deploy: /opt/orders/python
+python:
+  runtime:
+    server: gunicorn
+    entrypoint: orders:app
 </code></pre>
 <p>El adaptador prepara el entorno y el servicio. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="linux-ibm-websphere">Linux IBM WebSphere</h2>
-<pre><code class="language-yaml">artifact: {type: war, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
-target_ref: orders-websphere
+<pre><code class="language-yaml">common:
+  artifact:
+    type: war
+    ref: oci://registry.example.com/apps/orders@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  target_ref: orders-websphere
+  service:
+    name: orders
+    user: appsvc
+  ports:
+    application: 8080
+  healthcheck:
+    url: https://websphere-dev.example.com/health
+    status_codes:
+    - 200
+    timeout: 30
+  paths:
+    deploy: /opt/orders/websphere
+websphere:
+  runtime:
+    type: websphere
+    command: /usr/local/bin/websphere-deploy
+    cluster: orders
+    admin_url: https://websphere-dev.example.com
 </code></pre>
 <p>El destino autorizado identifica el servidor licenciado; Open Liberty requeriría otro adaptador. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="linux-oracle-weblogic">Linux Oracle WebLogic</h2>
-<pre><code class="language-yaml">artifact: {type: ear, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
-target_ref: orders-cluster
+<pre><code class="language-yaml">common:
+  artifact:
+    type: ear
+    ref: oci://registry.example.com/apps/orders-java@sha256:2222222222222222222222222222222222222222222222222222222222222222
+    digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+  target_ref: orders-cluster
+  service:
+    name: orders
+    user: appsvc
+  ports:
+    application: 8080
+  healthcheck:
+    url: https://weblogic-dev.example.com/health
+    status_codes:
+    - 200
+    timeout: 30
+  paths:
+    deploy: /opt/orders/weblogic
+weblogic:
+  runtime:
+    type: weblogic
+    command: /usr/local/bin/weblogic-deploy
+    cluster: orders
+    admin_url: https://weblogic-dev.example.com
 </code></pre>
 <p>El adaptador despliega EAR o WAR; WildFly requeriría otro adaptador. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
-<h2 id="windows-iis">Windows IIS</h2>
-<pre><code class="language-yaml">artifact: {type: zip, ref: &quot;oci://registry.example.com/apps/orders:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
-site: {name: orders, application_pool: orders, port: 8080}
-</code></pre>
-<p>El destino y las credenciales son externos. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
-<h2 id="windows-servicio">Windows servicio</h2>
-<pre><code class="language-yaml">artifact: {type: zip, ref: &quot;oci://registry.example.com/apps/worker:1&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
-service: {name: orders-worker, executable: worker.exe}
-</code></pre>
-<p>El adaptador administra el servicio y su recuperación. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="api-gateway">API gateway</h2>
-<pre><code class="language-yaml">api: {definition: openapi.yaml, route: /orders, policy: standard}
+<pre><code class="language-yaml">api:
+  definition: openapi.yaml
+  route: /orders
+  policy: standard
+  rate_limit: 100
+  authentication: jwt
 target_ref: gateway-prod
+healthcheck:
+  url: https://gateway-dev.example.com/health
+  status_codes:
+  - 200
+  timeout: 30
 </code></pre>
-<p>Publica definición y políticas después de comprobar el backend; no lo despliega. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<p><code>api_gateway_ops</code> publica definición y políticas después de comprobar el backend; no lo despliega. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <p>En los ejemplos de migración, <code>tool</code> es ilustrativo y depende de la decisión abierta sobre herramientas.</p>
 <h2 id="base-de-datos-oracle">Base de datos Oracle</h2>
 <pre><code class="language-yaml">database_type: relational
 engine: oracle
-migration: {tool: liquibase, changelog: changelog/db.changelog-master.yaml}
+migration:
+  tool: liquibase
+  changelog: changelog/db.changelog-master.yaml
+  contexts:
+  - prod
 target_ref: orders-oracle
+rollback_policy: manual
+execution:
+  command: /usr/local/bin/db-migrate
+  history: orders_migration_history
 </code></pre>
 <p>Ejecuta cambios versionados sobre un motor existente licenciado. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="base-de-datos-postgresql">Base de datos PostgreSQL</h2>
 <pre><code class="language-yaml">database_type: relational
 engine: postgresql
-migration: {tool: liquibase, changelog: changelog/db.changelog-master.yaml}
+migration:
+  tool: liquibase
+  changelog: changelog/db.changelog-master.yaml
+  contexts:
+  - prod
 target_ref: orders-primary
+rollback_policy: manual
+execution:
+  command: /usr/local/bin/db-migrate
+  history: orders_migration_history
 </code></pre>
 <p>Ejecuta una sola vez por base con la herramienta que se decida. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="base-de-datos-teradata">Base de datos Teradata</h2>
 <pre><code class="language-yaml">database_type: relational
 engine: teradata
-migration: {tool: bteq, scripts: [migrations/001-create-orders.sql]}
+migration:
+  tool: bteq
+  scripts:
+  - migrations/001-create-orders.sql
 target_ref: orders-warehouse
+rollback_policy: manual
+execution:
+  command: /usr/local/bin/db-migrate
+  history: orders_migration_history
 </code></pre>
 <p>El almacén analítico licenciado requiere validar herramienta y driver. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="base-de-datos-mongodb">Base de datos MongoDB</h2>
 <pre><code class="language-yaml">database_type: nonrelational
 engine: mongodb
-migration: {tool: native, scripts: [migrations/001-create-index.js]}
+migration:
+  tool: native
+  scripts:
+  - migrations/001-create-index.js
 target_ref: orders-document
+rollback_policy: manual
+execution:
+  command: /usr/local/bin/db-migrate
+  history: orders_migration_history
 </code></pre>
 <p>Los cambios de colecciones e índices requieren herramienta e historial acordados. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 </main><dialog class="zoom-dialog" aria-label="Visor de diagramas"><div class="zoom-toolbar"><strong class="zoom-name"></strong><button type="button" data-action="in" aria-label="Acercar">+</button><button type="button" data-action="out" aria-label="Alejar">−</button><button type="button" data-action="reset">100%</button><button type="button" data-action="fit">Ajustar</button><button type="button" data-action="close">Cerrar</button></div><div class="zoom-stage"></div></dialog>

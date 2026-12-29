@@ -1,6 +1,0 @@
----
-- name: Configurar y arrancar servicio Windows
-  ansible.windows.win_service:
-    name: "{{ windows_service_ops_name }}"
-    path: "{{ windows_service_ops_path }}"
-    state: restarted

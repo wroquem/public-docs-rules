@@ -1,55 +1,51 @@
 ---
-- name: API | Validar familia y adaptador
+- name: API | Validar familia
   ansible.builtin.assert:
     that:
-      - gp_context.family == 'api'
-      - gp_adapter in strategy_gp_api_dispatch
+      - strategy_gp_api_context.family == 'api'
     quiet: true
 
 - name: API | Preparar parámetros internos
   ansible.builtin.set_fact:
-    __gp_context: "{{ gp_context }}"
-    __gp_credentials: "{{ gp_credentials }}"
+    __gp_context: "{{ strategy_gp_api_context }}"
+    __gp_credentials: "{{ strategy_gp_api_credentials }}"
   no_log: true
 
 - name: API | Ejecutar despliegue
   block:
-    - name: API | Verificar adaptador
-      ansible.builtin.include_role:
-        name: deploy_config_ops
-        tasks_from: check_role
-      vars:
-        deploy_config_ops_role: "{{ strategy_gp_api_dispatch[gp_adapter] }}"
     - name: API | Comprobar salud del backend antes de publicar
       ansible.builtin.include_role:
         name: healthcheck_ops
       vars:
-        healthcheck_ops_url: "{{ gp_targets.healthcheck_url }}"
-        healthcheck_ops_status_codes: "{{ gp_targets.healthcheck_status_codes }}"
-        healthcheck_ops_timeout: "{{ gp_targets.healthcheck_timeout }}"
-    - name: API | Ejecutar adaptador
+        healthcheck_ops_url: "{{ strategy_gp_api_config.healthcheck.url }}"
+        healthcheck_ops_status_codes: "{{ strategy_gp_api_config.healthcheck.status_codes }}"
+        healthcheck_ops_timeout: "{{ strategy_gp_api_config.healthcheck.timeout }}"
+    - name: Gateway | Publicar API
       ansible.builtin.include_role:
-        name: "{{ strategy_gp_api_dispatch[gp_adapter] }}"
-        rolespec_validate: true
+        name: api_gateway_ops
+        tasks_from: deploy
       vars:
-        gp_context: "{{ __gp_context }}"
-        api_config: "{{ gp_config }}"
-        api_target: "{{ gp_targets.api_target }}"
-        gp_credentials: "{{ __gp_credentials }}"
+        api_gateway_ops_base_url: "{{ strategy_gp_api_targets.api_target.base_url }}"
+        api_gateway_ops_token: "{{ __gp_credentials[strategy_gp_api_targets.api_target.credential_ref] }}"
+        api_gateway_ops_openapi: "{{ strategy_gp_api_resources.openapi }}"
+        api_gateway_ops_route: "{{ {'path': strategy_gp_api_config.api.route} }}"
+        api_gateway_ops_policy: >-
+          {{ {'name': strategy_gp_api_config.api.policy, 'rate_limit': strategy_gp_api_config.api.rate_limit,
+          'authentication': strategy_gp_api_config.api.authentication} }}
       no_log: true
   rescue:
-    - name: API | Restaurar mediante el adaptador
+    - name: Gateway | Restaurar API
       ansible.builtin.include_role:
-        name: "{{ strategy_gp_api_dispatch[gp_adapter] }}"
+        name: api_gateway_ops
         tasks_from: rollback
-        rolespec_validate: true
-      when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
       vars:
-        gp_context: "{{ __gp_context }}"
-        api_config: "{{ gp_config }}"
-        api_target: "{{ gp_targets.api_target }}"
-        gp_credentials: "{{ __gp_credentials }}"
+        api_gateway_ops_base_url: "{{ strategy_gp_api_targets.api_target.base_url }}"
+        api_gateway_ops_token: "{{ __gp_credentials[strategy_gp_api_targets.api_target.credential_ref] }}"
+        api_gateway_ops_openapi: "{{ __gp_snapshot.openapi }}"
+        api_gateway_ops_route: "{{ __gp_snapshot.route }}"
+        api_gateway_ops_policy: "{{ __gp_snapshot.policy }}"
       no_log: true
+      when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
     - name: API | Terminar con error
       ansible.builtin.fail:
         msg: Falló el despliegue de API
@@ -59,4 +55,4 @@
         name: artifact_ops
         tasks_from: cleanup
       vars:
-        artifact_ops_request_id: "{{ gp_context.request_id }}"
+        artifact_ops_request_id: "{{ strategy_gp_api_context.request_id }}"

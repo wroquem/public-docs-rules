@@ -11,5 +11,8 @@
       - "{{ websphere_ops_cluster }}"
     stdin: "{{ {'username': websphere_ops_username, 'password': websphere_ops_password} | to_json }}"
     stdin_add_newline: true
+  become: true
+  become_user: "{{ websphere_ops_user }}"
+  environment: "{{ websphere_ops_environment | combine({'GP_APPLICATION_PORT': websphere_ops_port | string}) }}"
   changed_when: true
   no_log: true

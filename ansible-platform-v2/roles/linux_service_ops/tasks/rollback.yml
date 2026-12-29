@@ -38,7 +38,9 @@
 - name: Rollback | Reiniciar PM2
   ansible.builtin.command:
     argv: [pm2, restart, "{{ linux_service_ops_name }}", '--update-env']
-  environment: "{{ linux_service_ops_config.env | default({}) }}"
+  become: true
+  become_user: "{{ linux_service_ops_config.service.user }}"
+  environment: "{{ linux_service_ops_config.env | default({}) | combine({'PORT': linux_service_ops_config.runtime.port | string}) }}"
   when: linux_service_ops_config.artifact.type == 'tgz' and linux_service_ops_config.runtime.process_manager == 'pm2'
   changed_when: true
   no_log: true

@@ -8,6 +8,13 @@ from typing import Any
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+# Explicit allowlist: add only immutable, role-internal constants here.
+ROLE_CONSTANTS: dict[str, frozenset[str]] = {}
+ADAPTER_FAMILIES = frozenset({"linux", "database"})
+DISPATCH_ROLES = {
+    "strategy_gp_dispatcher": "strategy_gp_",
+    **{f"strategy_gp_{family}": f"{family}_adapter_" for family in ADAPTER_FAMILIES},
+}
 SECRET = re.compile(r"gp_credentials|token|secret|password|kubeconfig", re.IGNORECASE)
 
 
@@ -25,6 +32,8 @@ def validate(root: Path = ROOT) -> list[str]:
             continue
         play = data[0]
         role_list = play.get("roles", [])
+        if path.name == "golden-path.yml" and role_list != ["strategy_gp_dispatcher"]:
+            errors.append(f"{path}: expected strategy_gp_dispatcher")
         if set(play) - {"name", "hosts", "gather_facts", "roles"}:
             errors.append(f"{path}: play contains extra directives")
         if (
@@ -35,13 +44,25 @@ def validate(root: Path = ROOT) -> list[str]:
         ):
             errors.append(f"{path}: expected one strategy role")
     for role in sorted(p for p in roles.iterdir() if p.is_dir()):
-        # Open decision: *_adapter_* names are recognized as layer 2.
         if not (
             role.name.startswith("strategy_")
             or "_adapter_" in role.name
             or role.name.endswith("_ops")
         ):
             errors.append(f"{role}: unrecognized layer")
+        if (
+            "_adapter_" in role.name
+            and role.name.split("_adapter_", 1)[0] not in ADAPTER_FAMILIES
+        ):
+            errors.append(f"{role}: adapters allowed only in multitechnology families")
+        for path in (role / "vars").rglob("*.yml"):
+            inspect_role_vars(
+                yaml.safe_load(path.read_text()), role.name, roles, path, errors
+            )
+        for path in (role / "vars").rglob("*.yaml"):
+            inspect_role_vars(
+                yaml.safe_load(path.read_text()), role.name, roles, path, errors
+            )
         for required in ("README.md", "meta/argument_specs.yml"):
             if not (role / required).is_file():
                 errors.append(f"{role}: missing {required}")
@@ -59,11 +80,66 @@ def validate(root: Path = ROOT) -> list[str]:
     return errors
 
 
-def inspect_options(options: dict[str, Any], path: Path, errors: list[str]) -> None:
+def inspect_role_vars(
+    data: Any, role: str, roles: Path, path: Path, errors: list[str]
+) -> None:
+    if not isinstance(data, dict):
+        errors.append(f"{path}: vars must be a mapping")
+        return
+    for name, value in data.items():
+        if name in ROLE_CONSTANTS.get(role, frozenset()):
+            continue
+        prefix = DISPATCH_ROLES.get(role)
+        if name != f"{role}_dispatch" or prefix is None:
+            errors.append(f"{path}: undeclared role variable {name}")
+            continue
+
+        def check_table(table: Any, depth: int, prefix: str = prefix) -> bool:
+            if not isinstance(table, dict) or not table:
+                return False
+            for key, target in table.items():
+                if not isinstance(key, str) or not re.fullmatch(
+                    r"[a-z][a-z0-9_]*", key
+                ):
+                    return False
+                if isinstance(target, dict):
+                    if (
+                        role != "strategy_gp_database"
+                        or depth != 0
+                        or not check_table(target, depth + 1)
+                    ):
+                        return False
+                elif (
+                    not isinstance(target, str)
+                    or not target.startswith(prefix)
+                    or not (roles / target).is_dir()
+                    or target != (prefix + key)
+                ):
+                    return False
+            return True
+
+        if not check_table(value, 0):
+            errors.append(f"{path}: invalid closed role dispatch {name}")
+
+
+def inspect_options(
+    options: dict[str, Any], path: Path, errors: list[str], nested: bool = False
+) -> None:
     for name, option in options.items():
-        if option.get("required") is not True or "default" in option:
+        if (
+            (
+                not nested
+                and option.get("required") is not True
+                and not (
+                    path.parent.parent.name == "strategy_gp_dispatcher"
+                    and name == "gp_adapter"
+                )
+            )
+            or (nested and not isinstance(option.get("required"), bool))
+            or "default" in option
+        ):
             errors.append(f"{path}: {name} must be required and have no default")
-        inspect_options(option.get("options", {}), path, errors)
+        inspect_options(option.get("options", {}), path, errors, nested=True)
 
 
 def inspect_tasks(

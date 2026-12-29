@@ -1,0 +1,8 @@
+---
+apiVersion: goldenpath.example.com/v2alpha1
+kind: GoldenPathDeployment
+metadata:
+  name: orders
+spec:
+  family: linux
+  adapter: python

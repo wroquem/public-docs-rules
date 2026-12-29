@@ -1,0 +1,25 @@
+---
+common:
+  artifact:
+    type: ear
+    ref: oci://registry.example.com/apps/orders-java@sha256:2222222222222222222222222222222222222222222222222222222222222222
+    digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+  target_ref: orders-cluster
+  service:
+    name: orders
+    user: appsvc
+  ports:
+    application: 8080
+  healthcheck:
+    url: https://weblogic-dev.example.com/health
+    status_codes:
+    - 200
+    timeout: 30
+  paths:
+    deploy: /opt/orders/weblogic
+weblogic:
+  runtime:
+    type: weblogic
+    command: /usr/local/bin/weblogic-deploy
+    cluster: orders
+    admin_url: https://weblogic-dev.example.com

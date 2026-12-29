@@ -1,0 +1,6 @@
+---
+strategy_gp_dispatcher_dispatch:
+  k8s: strategy_gp_k8s
+  linux: strategy_gp_linux
+  api: strategy_gp_api
+  database: strategy_gp_database
