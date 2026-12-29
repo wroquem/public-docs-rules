@@ -1,5 +1,13 @@
 ---
 k8s_inventory_environment: prod
-k8s_inventory_api_url: https://api.ocp-prod.example.com:6443
-k8s_inventory_namespace: demo-prod
-k8s_inventory_credential_ref: cluster/ocp-prod/sa-deploy-app-demo
+deploy_k8s_namespace: demo-prod
+deploy_k8s_cluster:
+  name: prod
+  flavor: openshift
+  api_url: https://api.ocp-prod.example.com:6443
+  auth: token
+  credential_ref: cluster
+deploy_k8s_credentials:
+  cluster:
+    type: bearer
+    token: "{{ lookup('secret', 'cluster/ocp-prod/sa-deploy-app-demo') }}"

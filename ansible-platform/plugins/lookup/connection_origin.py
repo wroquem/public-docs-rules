@@ -1,0 +1,29 @@
+"""Reject connection settings supplied through Ansible extra variables."""
+
+from collections.abc import Mapping
+
+from ansible import context
+from ansible.errors import AnsibleError
+from ansible.plugins.lookup import LookupBase
+from ansible.utils.vars import load_extra_vars
+
+
+class LookupModule(LookupBase):
+    """Inspect the controller's parsed extra variables before connecting."""
+
+    def run(self, terms, variables=None, **kwargs):
+        if "extra_vars" not in context.CLIARGS:
+            raise AnsibleError("No se puede determinar el origen de las variables de conexión.")
+        try:
+            extra = load_extra_vars(self._loader)
+        except Exception as exc:
+            raise AnsibleError("No se puede determinar el origen de las variables de conexión.") from exc
+        if not isinstance(extra, Mapping):
+            raise AnsibleError("No se puede determinar el origen de las variables de conexión.")
+        forbidden = {"deploy_k8s_cluster", "deploy_k8s_namespace", "deploy_k8s_credentials"}
+        if forbidden.intersection(extra):
+            raise AnsibleError(
+                "Las variables de conexión deben definirse solo en group_vars del inventario; "
+                "no se permiten en extra-vars ni en el archivo de estrategia."
+            )
+        return [True]

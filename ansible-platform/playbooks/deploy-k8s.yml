@@ -29,6 +29,10 @@
   hosts: k8s_deploy_targets
   gather_facts: false
   pre_tasks:
+    - name: Verificar el origen de la conexión
+      ansible.builtin.assert:
+        that: lookup('connection_origin', 'check') | bool
+        quiet: true
     - name: Exigir exactamente un host en el inventario
       ansible.builtin.assert:
         that: groups.get('k8s_deploy_targets', []) | length == 1
