@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: Equipo de plataforma
-  description: Resuelve secretos CyberArk CCP sin imprimir valores.
+  description: Lee, escribe y rota secretos (proveedor central, KV v2 o entorno) sin imprimir valores.
   license: proprietary
   min_ansible_version: '2.18'
   # Matriz Linux soportada (mínimo versión 9): ver docs/plataformas-linux.md. EL = RHEL y Oracle Linux.

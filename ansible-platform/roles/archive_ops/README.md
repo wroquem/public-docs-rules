@@ -20,6 +20,8 @@ Comprime y extrae archivos (tar.gz, zip y otros formatos).
 
 Las opciones de cada entry point, su tipo, si son obligatorias y su descripción están en `meta/argument_specs.yml`.
 
+**Dependencia de `compress`:** usa el módulo `community.general.archive`. Esa colección no forma parte de la imagen del Execution Environment del golden path (`execution-environment.yml` y `requirements.yml`), así que `compress` solo funciona donde `community.general` esté instalada por separado; `extract` usa únicamente módulos de `ansible.builtin`.
+
 ## Ejemplo
 
 ```yaml

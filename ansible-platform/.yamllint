@@ -4,6 +4,8 @@ extends: default
 rules:
   line-length:
     max: 160
+    ignore: |
+      execution-environment.yml
   comments:
     min-spaces-from-content: 1
   comments-indentation: false

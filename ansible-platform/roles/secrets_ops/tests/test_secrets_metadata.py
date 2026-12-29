@@ -22,9 +22,9 @@ def test_expiry_and_unknown() -> None:
     }
 
 
-def test_ccp_query_validation() -> None:
-    assert metadata.ccp_query_valid("Safe=team;Object=account")
-    assert not metadata.ccp_query_valid("invalid")
+def test_secret_path_validation() -> None:
+    assert metadata.secret_path_valid("team/account")
+    assert not metadata.secret_path_valid("invalid")
 
 
 def test_expiry_boundaries_and_jwt(monkeypatch) -> None:
@@ -64,13 +64,61 @@ def test_expiry_boundaries_and_jwt(monkeypatch) -> None:
     )
 
 
-def test_ccp_extract_fields_and_aliases() -> None:
+def test_central_extract_fields_and_aliases() -> None:
     account = {"UserName": "user", "Content": '{"key": "value"}'}
-    assert metadata.ccp_extract(account, ["username", "access_token", "key"]) == {
+    assert metadata.central_extract(account, ["username", "access_token", "key"]) == {
         "username": "user",
         "access_token": account["Content"],
         "key": "value",
     }
-    assert metadata.ccp_extract({"Content": None}, ["key"]) == {"key": None}
-    assert metadata.ccp_query_valid("Safe=team;Folder=root;Object=account")
-    assert not metadata.ccp_query_valid("Safe=team;Object=a;extra=b")
+    assert metadata.central_extract({"Content": None}, ["key"]) == {"key": None}
+    assert metadata.secret_path_valid("cluster/ocp-dev/account")
+    assert not metadata.secret_path_valid("team/object/extra/more")
+
+
+def test_central_translation_is_deterministic() -> None:
+    assert metadata.central_parts("cluster/ocp-dev/sa-deploy-app-demo") == {
+        "container": "OCP-DEV",
+        "object": "sa-deploy-app-demo",
+    }
+    assert metadata.central_parts("artifacts/repo-user") == {
+        "container": "ARTIFACTS",
+        "object": "repo-user",
+    }
+    native = metadata.central_query("cluster/ocp-dev/sa-deploy-app-demo")
+    assert dict(pair.split("=", 1) for pair in native.split(";")) == {
+        "Safe": "OCP-DEV",
+        "Object": "sa-deploy-app-demo",
+    }
+
+
+def test_generic_path_rules() -> None:
+    for invalid in [
+        "single",
+        "Upper/case",
+        "has space/object",
+        "team/obj+ect",
+        "team/obj&ect",
+        "team/obj%ect",
+        "team//object",
+        "/team/object",
+        "team/object/",
+        "a/b/c/d",
+        "team/../object",
+        None,
+        42,
+    ]:
+        assert not metadata.secret_path_valid(invalid), invalid
+    native = metadata.central_query("team/account")
+    assert not metadata.secret_path_valid(native)
+    assert not metadata.secret_path_valid("team/obj;ect")
+
+
+def test_central_parts_rejects_native_syntax() -> None:
+    native = metadata.central_query("team/account")
+    for invalid in (native, "invalid"):
+        try:
+            metadata.central_parts(invalid)
+        except ValueError:
+            continue
+        raise AssertionError(invalid)

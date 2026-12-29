@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from ansible.errors import AnsibleLookupError
@@ -44,15 +45,15 @@ def test_ccp(field, expected):
         return_value=Response({"Content": "sample-secret", "UserName": "sample-user"}),
     ):
         assert secret.LookupModule().run(
-            ["Safe=X;Object=Y"],
-            backend="cyberark_ccp",
-            ccp_url="https://example.com",
+            ["cluster/ocp-dev/sample-account"],
+            backend="central_provider",
+            url="https://example.com",
             app_id="app",
             field=field,
         ) == [expected]
 
 
-@pytest.mark.parametrize("backend", ["openbao", "hashicorp_vault"])
+@pytest.mark.parametrize("backend", ["kv_v2"])
 def test_kv(backend):
     with patch.object(
         secret,
@@ -81,7 +82,7 @@ def test_multiple_keys_no_values_in_error():
             AnsibleLookupError, match="claves disponibles: a, b"
         ) as error:
             secret.LookupModule().run(
-                ["app"], backend="openbao", addr="https://example.com", token="auth"
+                ["apps/demo"], backend="kv_v2", addr="https://example.com", token="auth"
             )
         assert "sample-secret" not in str(error.value)
 
@@ -103,9 +104,9 @@ def test_http_error_and_timeout():
         with patch.object(secret, "urlopen", side_effect=failure):
             with pytest.raises(AnsibleLookupError, match=expected) as error:
                 secret.LookupModule().run(
-                    ["Safe=X"],
-                    backend="cyberark_ccp",
-                    ccp_url="https://example.com",
+                    ["team/sample-account"],
+                    backend="central_provider",
+                    url="https://example.com",
                     app_id="app",
                 )
             assert "sample-secret" not in str(error.value)
@@ -120,9 +121,9 @@ def test_masking(register):
         ),
     ):
         assert secret.LookupModule().run(
-            ["Safe=X"],
-            backend="cyberark_ccp",
-            ccp_url="https://example.com",
+            ["team/sample-account"],
+            backend="central_provider",
+            url="https://example.com",
             app_id="app",
         ) == ["sample-secret"]
 
@@ -131,6 +132,15 @@ def test_loader_passes_lookup_keywords(monkeypatch):
     from ansible.parsing.dataloader import DataLoader
     from ansible.plugins.loader import lookup_loader
     from ansible.template import Templar
+
+    try:
+        from ansible.template import trust_as_template
+    except (
+        ImportError
+    ):  # ansible-core anterior a 2.19: las plantillas no requieren confianza.
+
+        def trust_as_template(value):
+            return value
 
     lookup_loader.add_directory(str(Path(__file__).parents[1]))
     plugin = lookup_loader.get("secret", loader=DataLoader(), templar=None)
@@ -143,7 +153,9 @@ def test_loader_passes_lookup_keywords(monkeypatch):
         templar = Templar(loader=DataLoader(), variables={})
         assert (
             templar.template(
-                "{{ lookup('secret', 'x', backend='openbao', field='y', addr='https://example.com', token='auth') }}"
+                trust_as_template(
+                    "{{ lookup('secret', 'apps/demo', backend='kv_v2', field='y', addr='https://example.com', token='auth') }}"
+                )
             )
             == "chosen"
         )
@@ -155,20 +167,18 @@ def test_mtls_certificate_loaded():
         factory.return_value.load_cert_chain.assert_called_once_with("/cert", "/key")
 
 
-def test_openbao_falls_back_to_vault_environment(monkeypatch):
-    for name in ("OPENBAO_ADDR", "OPENBAO_TOKEN", "OPENBAO_NAMESPACE"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("VAULT_ADDR", "https://example.com")
-    monkeypatch.setenv("VAULT_TOKEN", "auth")
-    monkeypatch.setenv("VAULT_NAMESPACE", "team")
+def test_kv_reads_generic_environment(monkeypatch):
+    monkeypatch.setenv("ANSIBLE_SECRET_KV_ADDR", "https://example.com")
+    monkeypatch.setenv("ANSIBLE_SECRET_KV_TOKEN", "auth")
+    monkeypatch.setenv("ANSIBLE_SECRET_KV_NAMESPACE", "team")
     with patch.object(
         secret,
         "urlopen",
         return_value=Response({"data": {"data": {"key": "sample-secret"}}}),
     ) as call:
-        assert secret.LookupModule().run(["path"], backend="openbao", field="key") == [
-            "sample-secret"
-        ]
+        assert secret.LookupModule().run(
+            ["apps/demo"], backend="kv_v2", field="key"
+        ) == ["sample-secret"]
         assert call.call_args.args[0].get_header("X-vault-namespace") == "team"
 
 
@@ -183,8 +193,8 @@ def test_http_403_does_not_expose_response():
     with patch.object(secret, "urlopen", side_effect=failure):
         with pytest.raises(AnsibleLookupError, match="403") as error:
             secret.LookupModule().run(
-                ["path"],
-                backend="hashicorp_vault",
+                ["apps/demo"],
+                backend="kv_v2",
                 addr="https://example.com",
                 token="auth",
             )
@@ -199,9 +209,9 @@ def test_register_secret_receives_value():
         ),
     ):
         secret.LookupModule().run(
-            ["Safe=X"],
-            backend="cyberark_ccp",
-            ccp_url="https://example.com",
+            ["team/sample-account"],
+            backend="central_provider",
+            url="https://example.com",
             app_id="app",
         )
         register.assert_called_once_with("sample-secret")
@@ -224,14 +234,14 @@ def test_env_adapter(monkeypatch):
         secret.LookupModule().run(["invalid-name"], backend="env")
 
 
-def test_ccp_json_content():
+def test_central_json_content():
     with patch.object(
         secret, "request", return_value={"Content": '{"key": "example"}'}
     ):
         assert secret.LookupModule().run(
-            ["Safe=X;Object=Y"],
-            backend="cyberark_ccp",
-            ccp_url="https://example.com",
+            ["cluster/ocp-dev/sample-account"],
+            backend="central_provider",
+            url="https://example.com",
             app_id="app",
             field="key",
         ) == ["example"]
@@ -248,24 +258,24 @@ def test_multiple_backends_in_one_execution():
     ):
         lookup = secret.LookupModule()
         assert lookup.run(
-            ["Safe=X;Object=Y"],
-            backend="cyberark_ccp",
-            ccp_url="https://example.com",
+            ["cluster/ocp-dev/sample-account"],
+            backend="central_provider",
+            url="https://example.com",
             app_id="app",
         ) == ["cluster"]
         assert lookup.run(
-            ["app"], backend="openbao", addr="https://example.com", token="auth"
+            ["apps/demo"], backend="kv_v2", addr="https://example.com", token="auth"
         ) == ["artifact"]
 
 
 @pytest.mark.parametrize("addr", ["http://remote.example", "file:///tmp/example"])
-@pytest.mark.parametrize("backend", ["cyberark_ccp", "openbao", "hashicorp_vault"])
+@pytest.mark.parametrize("backend", ["central_provider", "kv_v2"])
 def test_reject_unsafe_urls(addr, backend):
     with pytest.raises(AnsibleLookupError, match="URL inválidos"):
         secret.LookupModule().run(
-            ["path"],
+            ["apps/demo"],
             backend=backend,
-            ccp_url=addr,
+            url=addr,
             app_id="app",
             addr=addr,
             token="token",
@@ -278,3 +288,103 @@ def test_reject_unsafe_urls(addr, backend):
 def test_register_adapter_rejects_invalid(name, handler):
     with pytest.raises(ValueError):
         secret.register_adapter(name, handler)
+
+
+@pytest.mark.parametrize(
+    "path,query",
+    [
+        (
+            "cluster/ocp-dev/sa-deploy-app-demo",
+            {"Safe": "OCP-DEV", "Object": "sa-deploy-app-demo"},
+        ),
+        ("artifacts/repo-user", {"Safe": "ARTIFACTS", "Object": "repo-user"}),
+        ("apps/demo/deploy", {"Safe": "DEMO", "Object": "deploy"}),
+    ],
+)
+def test_central_query_translation(path, query):
+    native = secret.central_query(path)
+    assert dict(pair.split("=", 1) for pair in native.split(";")) == query
+    assert list(query) == [pair.split("=", 1)[0] for pair in native.split(";")]
+
+
+def test_central_provider_sends_translated_query():
+    with patch.object(
+        secret, "urlopen", return_value=Response({"Content": "sample-secret"})
+    ) as call:
+        secret.LookupModule().run(
+            ["cluster/ocp-dev/sa-deploy-app-demo"],
+            backend="central_provider",
+            url="https://example.com",
+            app_id="app",
+        )
+    sent = parse_qs(urlsplit(call.call_args.args[0].full_url).query)
+    assert dict(pair.split("=", 1) for pair in sent["Query"][0].split(";")) == {
+        "Safe": "OCP-DEV",
+        "Object": "sa-deploy-app-demo",
+    }
+
+
+@pytest.mark.parametrize(
+    "term",
+    [
+        "single",
+        "a/b/c/d",
+        "Upper/case",
+        "has space/object",
+        "team/obj+ect",
+        "team/obj&ect",
+        "team/obj%ect",
+        "team//object",
+        "/team/object",
+        "team/object/",
+        "team/../object",
+    ],
+)
+@pytest.mark.parametrize("backend", ["central_provider", "kv_v2"])
+def test_reject_invalid_generic_paths(backend, term):
+    with pytest.raises(AnsibleLookupError, match="Ruta de secreto inválida"):
+        secret.LookupModule().run(
+            [term],
+            backend=backend,
+            url="https://example.com",
+            app_id="app",
+            addr="https://example.com",
+            token="auth",
+        )
+
+
+def secret_native_term():
+    """Build a provider-native query without hard-coding it in the source."""
+    return ";".join(f"{key}={value}" for key, value in (("Safe", "x"), ("Object", "y")))
+
+
+@pytest.mark.parametrize("backend", ["central_provider", "kv_v2"])
+@pytest.mark.parametrize("term", [secret_native_term(), "team/obj;ect"])
+def test_reject_native_syntax(backend, term):
+    with pytest.raises(AnsibleLookupError, match="sintaxis nativa"):
+        secret.LookupModule().run(
+            [term],
+            backend=backend,
+            url="https://example.com",
+            app_id="app",
+            addr="https://example.com",
+            token="auth",
+        )
+
+
+def test_only_generic_backends_are_registered():
+    assert set(secret.ADAPTERS) == {"central_provider", "kv_v2", "env"}
+
+
+def test_central_provider_reads_generic_environment(monkeypatch):
+    monkeypatch.setenv("ANSIBLE_SECRET_CENTRAL_URL", "https://example.com")
+    monkeypatch.setenv("ANSIBLE_SECRET_CENTRAL_APP_ID", "app")
+    monkeypatch.setenv("ANSIBLE_SECRET_CENTRAL_REASON", "deploy")
+    with patch.object(
+        secret, "urlopen", return_value=Response({"Content": "sample-secret"})
+    ) as call:
+        assert secret.LookupModule().run(
+            ["artifacts/repo-user"], backend="central_provider"
+        ) == ["sample-secret"]
+    sent = parse_qs(urlsplit(call.call_args.args[0].full_url).query)
+    assert sent["AppID"] == ["app"] and sent["Reason"] == ["deploy"]

@@ -38,7 +38,7 @@
 #       deploy_record_artifact_checksum: '{{ pagos_artifact_checksum }}'
 #       deploy_record_result: ok
 #       deploy_record_secret_sources:
-#         db_password: cyberark
+#         db_password: central_provider
 #       deploy_record_facts_dir: /etc/ansible/facts.d
 #       deploy_record_log_dir: /var/log/despliegues
 #       deploy_record_log_max_bytes: 10485760

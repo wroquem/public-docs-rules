@@ -1,4 +1,8 @@
 ---
+- name: Secrets_ops | Seleccionar las opciones KV v2
+  ansible.builtin.set_fact:
+    __kv: "{{ secrets_ops_backend_options.kv_v2 }}"
+  no_log: true
 - name: Secrets_ops | Validar opciones KV v2 y rutas
   ansible.builtin.assert:
     that:
@@ -9,7 +13,7 @@
       - __kv.namespace is not defined or __kv.namespace is match('^[A-Za-z0-9_/-]+$')
       - __kv.validate_certs is boolean
       - __kv.timeout is integer and __kv.timeout >= 1 and __kv.timeout <= 300
-      - item.value is match('^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$')
+      - item.value | secret_path_valid
     quiet: true
   loop: "{{ __secrets_ops_requests | dict2items }}"
   no_log: true

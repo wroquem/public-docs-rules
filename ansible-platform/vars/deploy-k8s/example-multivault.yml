@@ -28,11 +28,11 @@ deploy_k8s_connectivity_timeout: 30
 deploy_k8s_credentials:
   cluster:
     type: bearer
-    token: "{{ lookup('secret', 'Safe=OCP-DEV;Object=sa-deploy-app-demo') }}"
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
   artifacts:
     type: basic
-    username: "{{ lookup('secret', 'artifacts/service', backend='openbao', field='username') }}"
-    password: "{{ lookup('secret', 'artifacts/service', backend='hashicorp_vault', field='password') }}"
+    username: "{{ lookup('secret', 'artifacts/repo-user', backend='kv_v2') }}"
+    password: "{{ lookup('secret', 'artifacts/repo-password', backend='kv_v2') }}"
 deploy_k8s_artifact_credential_ref: artifacts
 # Lock
 deploy_k8s_lock:

@@ -1,4 +1,4 @@
-"""Validate CCP queries and inspect secret expiry without exposing secret values."""
+"""Validate generic secret paths and inspect secret expiry without exposing secret values."""
 
 from __future__ import annotations
 
@@ -8,12 +8,40 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-_QUERY = re.compile(r"^Safe=[^\s;+&%]+;(?:Folder=[^\s;+&%]+;)?Object=[^\s;+&%]+$")
+_SEGMENT = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
 
 
-def ccp_query_valid(query: Any) -> bool:
-    """Return whether a CCP account query has the permitted exact format."""
-    return isinstance(query, str) and _QUERY.fullmatch(query) is not None
+def secret_path_valid(path: Any) -> bool:
+    """Return whether a path is generic: <scope>/<object> or <scope>/<environment>/<name>.
+
+    Lowercase segments, never empty, without spaces or the characters ; + & %.
+    Provider-native queries are rejected.
+    """
+    if not isinstance(path, str):
+        return False
+    segments = path.split("/")
+    return 2 <= len(segments) <= 3 and all(
+        _SEGMENT.fullmatch(segment) for segment in segments
+    )
+
+
+def central_parts(path: Any) -> dict[str, str]:
+    """Translate a generic path to the container and object of the central provider.
+
+    The next-to-last segment is the uppercase container and the last segment the
+    object; a leading scope segment only classifies the path.
+    """
+    if not secret_path_valid(path):
+        raise ValueError("Ruta de secreto inválida")
+    segments = str(path).split("/")
+    return {"container": segments[-2].upper(), "object": segments[-1]}
+
+
+def central_query(path: Any) -> str:
+    """Build the native query of the central provider from a generic path."""
+    parts = central_parts(path)
+    pairs = (("Safe", parts["container"]), ("Object", parts["object"]))
+    return ";".join(f"{key}={value}" for key, value in pairs)
 
 
 def secret_expiry(value: Any) -> dict[str, str]:
@@ -77,8 +105,8 @@ def secret_expiry_status(value: Any, warn_days: int = 0) -> dict[str, Any]:
     return metadata
 
 
-def ccp_extract(account: dict[str, Any], fields: list[str]) -> Any:
-    """Extract requested fields from CCP response or a JSON Content object."""
+def central_extract(account: dict[str, Any], fields: list[str]) -> Any:
+    """Extract requested fields from a central provider response or its JSON Content."""
     content = account.get("Content")
     if not fields:
         return content
@@ -100,8 +128,10 @@ class FilterModule:
 
     def filters(self) -> dict[str, Any]:
         return {
-            "ccp_query_valid": ccp_query_valid,
+            "secret_path_valid": secret_path_valid,
+            "central_parts": central_parts,
+            "central_query": central_query,
             "secret_expiry": secret_expiry,
-            "ccp_extract": ccp_extract,
+            "central_extract": central_extract,
             "secret_expiry_status": secret_expiry_status,
         }

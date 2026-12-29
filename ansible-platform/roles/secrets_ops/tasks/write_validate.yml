@@ -2,7 +2,7 @@
 - name: Secrets_ops | Exigir gestor y opciones de escritura válidos
   ansible.builtin.assert:
     that:
-      - secrets_ops_backend in ['cyberark', 'openbao', 'hashicorp_vault']
+      - secrets_ops_backend in ['central_provider', 'kv_v2']
       - secrets_ops_backend in secrets_ops_backend_options
     fail_msg: "Gestor {{ secrets_ops_backend }} inválido o sin opciones para escribir secretos."
     quiet: true

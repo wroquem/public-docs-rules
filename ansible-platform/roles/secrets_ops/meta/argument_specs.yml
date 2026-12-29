@@ -14,9 +14,8 @@ argument_specs:
           Gestor principal, el primero de la cadena. Cada valor es un archivo tasks/backends/<backend>.yml; para
           sumar un gestor se crea su archivo y se agrega aquí, sin tocar ninguna estrategia.
         choices:
-          - cyberark
-          - openbao
-          - hashicorp_vault
+          - central_provider
+          - kv_v2
           - env
       secrets_ops_fallback:
         type: list
@@ -27,9 +26,8 @@ argument_specs:
           clave. Lista vacía = sin fallback. Sin repetidos ni el gestor principal. Una credencial inválida o un
           permiso denegado nunca pasa al siguiente: falla en el acto.
         choices:
-          - cyberark
-          - openbao
-          - hashicorp_vault
+          - central_provider
+          - kv_v2
           - env
       secrets_ops_names:
         type: list
@@ -42,7 +40,10 @@ argument_specs:
         type: dict
         required: true
         description: >-
-          Mapa de nombres a consultas CCP CyberArk y ubicaciones alternativas CyberArk.
+          Mapa de nombres a rutas genéricas (<ámbito>/<objeto> o <ámbito>/<entorno>/<nombre>, en minúsculas y sin
+          espacios ni ; + & %) y, opcionalmente, ubicaciones alternativas por gestor en backends.<backend>. Cada
+          gestor traduce la ruta a su sintaxis nativa; la sintaxis nativa se rechaza. En el backend env la ubicación
+          es el nombre de la variable de entorno.
       secrets_ops_fact:
         type: str
         required: true
@@ -51,7 +52,10 @@ argument_specs:
         type: dict
         required: true
         description: >-
-          Opciones de conexión CyberArk, incluida la verificación TLS.
+          Opciones de conexión de cada gestor de la cadena, indexadas por backend (central_provider, kv_v2 o env),
+          incluida la verificación TLS. En central_provider, la lectura usa url, app_id, validate_certs y timeout
+          (más client_cert, client_key y reason opcionales); la escritura y la rotación usan api_url, username_env,
+          password_env, auth_type, concurrent_session, validate_certs y timeout.
       secrets_ops_warn_before_days:
         type: int
         required: true
@@ -69,7 +73,7 @@ argument_specs:
         type: str
         required: true
         description: Gestor de destino admitido para la escritura.
-        choices: [cyberark, openbao, hashicorp_vault]
+        choices: [central_provider, kv_v2]
       secrets_ops_backend_options:
         type: dict
         required: true
@@ -78,7 +82,7 @@ argument_specs:
         type: dict
         required: true
         description: >-
-          Mapa de nombres a consultas CCP CyberArk.
+          Mapa de nombres a rutas genéricas, con el mismo formato que en read.
       secrets_ops_names:
         type: list
         elements: str
@@ -89,12 +93,12 @@ argument_specs:
         required: true
         description: Valores no vacíos por nombre estándar; nunca se imprimen.
   rotate:
-    short_description: Solicita rotación gestionada por CyberArk.
+    short_description: Solicita la rotación gestionada por el proveedor central de credenciales.
     options:
       secrets_ops_backend:
         type: str
         required: true
-        choices: [cyberark]
+        choices: [central_provider]
       secrets_ops_backend_options:
         type: dict
         required: true

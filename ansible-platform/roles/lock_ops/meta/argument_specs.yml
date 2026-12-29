@@ -8,7 +8,10 @@ argument_specs:
       lock_ops_path:
         type: path
         required: true
-        description: 'Directorio del lock en el nodo que guarda el lock. Patrón: ^/ (ruta absoluta).'
+        description: >-
+          Directorio del lock en el nodo que guarda el lock. Patrón: ^/ (ruta absoluta). Solo excluye entre ejecuciones
+          que ven el mismo directorio; con contenedores EE efímeros debe ser un volumen compartido y persistente,
+          montado en la misma ruta en todos los que ejecutan jobs.
       lock_ops_owner:
         type: str
         required: true
@@ -18,7 +21,8 @@ argument_specs:
         required: true
         description: >-
           Antigüedad en segundos a partir de la cual un lock se considera huérfano (una corrida que
-          murió sin soltarlo) y se reemplaza avisando. 0 desactiva el reemplazo.
+          murió sin soltarlo) y se reemplaza avisando, sin comprobar si la corrida dueña sigue activa; debe superar la
+          duración máxima esperada de un despliegue. 0 desactiva el reemplazo.
   release:
     short_description: Suelta el lock si lo tiene el dueño indicado.
     author:

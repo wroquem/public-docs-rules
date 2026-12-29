@@ -1,0 +1,42 @@
+---
+# ansible-navigator.yml
+ansible-navigator:
+  mode: stdout
+  ansible:
+    config:
+      path: ./ansible.cfg
+  execution-environment:
+    enabled: true
+    container-engine: podman
+    image: registry.example.com/ee/golden-path-k8s@sha256:a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+    pull:
+      policy: missing
+    environment-variables:
+      pass:
+        - ANSIBLE_SECRET_BACKEND
+        - ANSIBLE_SECRET_FIELD
+        - ANSIBLE_SECRET_KV_MOUNT
+        - ANSIBLE_SECRET_KV_CA_CERT
+        - ANSIBLE_SECRET_KV_VERIFY_SSL
+        - ANSIBLE_SECRET_KV_TIMEOUT
+        # Agrega aquí las variables ANSIBLE_SECRET_* propias del backend elegido.
+        - https_proxy
+        - no_proxy
+      set:
+        SSL_CERT_FILE: /etc/pki/ca-trust/corporate-ca.pem
+    volume-mounts:
+      - src: /etc/pki/ca-trust/source/anchors/corporate-ca.pem
+        dest: /etc/pki/ca-trust/corporate-ca.pem
+        options: ro
+      - src: /run/secrets/golden-path/client.crt
+        dest: /run/secrets/client.crt
+        options: ro
+      - src: /run/secrets/golden-path/client.key
+        dest: /run/secrets/client.key
+        options: ro
+  logging:
+    level: warning
+    append: true
+    file: ./logs/ansible-navigator.log
+  playbook-artifact:
+    enable: false

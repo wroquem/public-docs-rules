@@ -42,7 +42,7 @@
   ansible.builtin.set_fact:
     __deploy_record_fact_file: "{{ deploy_record_facts_dir }}/deploy_{{ deploy_record_app }}.fact"
     __deploy_record_log_file: "{{ deploy_record_log_dir }}/{{ deploy_record_app }}.log"
-    # run_id lo fija tools/run-playbook.sh; sin él se usa ANSIBLE_RUN_ID y, si tampoco existe, la marca manual.
+    # run_id llega como extra var; sin él se usa ANSIBLE_RUN_ID y, si tampoco existe, la marca manual.
     __deploy_record_max_bytes: "{{ deploy_record_log_max_bytes if deploy_record_log_max_bytes is defined else 10485760 }}"
     __deploy_record_keep: "{{ deploy_record_log_keep if deploy_record_log_keep is defined else 5 }}"
     __deploy_record_logrotate: "{{ deploy_record_logrotate if deploy_record_logrotate is defined else false }}"

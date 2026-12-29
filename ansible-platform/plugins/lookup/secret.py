@@ -6,10 +6,13 @@ DOCUMENTATION = r"""
 name: secret
 short_description: Resolve credentials from a secret store
 description:
-  - Read a field from CyberArk CCP or a KV v2 secret store.
+  - Read a field from a central credential provider, a KV v2 compatible secret
+    manager or an environment variable.
+  - Terms are generic paths (C(<scope>/<object>) or C(<scope>/<environment>/<name>));
+    each adapter translates the path to its native syntax.
 options:
   _terms:
-    description: Secret query or KV path.
+    description: Generic secret path, or the variable name for the C(env) backend.
     required: true
   backend:
     description: Secret store adapter.
@@ -17,14 +20,14 @@ options:
   field:
     description: Field to select.
     type: str
-  ccp_url:
-    description: CyberArk CCP URL.
+  url:
+    description: Central credential provider URL.
     type: str
   reason:
-    description: Reason for the CCP request.
+    description: Reason for the access request to the central provider.
     type: str
   app_id:
-    description: CyberArk application identifier.
+    description: Application identity presented to the central provider.
     type: str
   client_cert:
     description: Client certificate path.
@@ -42,13 +45,13 @@ options:
     description: Request timeout in seconds.
     type: str
   addr:
-    description: KV server URL.
+    description: KV v2 server URL.
     type: str
   token:
-    description: KV authentication token.
+    description: KV v2 authentication token.
     type: str
   namespace:
-    description: KV namespace.
+    description: KV v2 namespace.
     type: str
   mount:
     description: KV v2 mount.
@@ -154,29 +157,59 @@ def select(data: dict[str, Any], field: str, default: str = "") -> str:
     return value
 
 
-def cyberark_ccp(term: str, kwargs: dict[str, Any]) -> str:
-    """Read a CyberArk CCP account."""
-    addr = option(kwargs, "ccp_url", "ANSIBLE_SECRET_CYBERARK_CCP_URL")
-    app = option(kwargs, "app_id", "ANSIBLE_SECRET_CYBERARK_APP_ID")
+def secret_path(term: str) -> list[str]:
+    """Validate a generic secret path and return its segments."""
+    if ";" in term or "=" in term:
+        raise AnsibleLookupError(
+            "La ruta del secreto debe ser genérica (<ámbito>/<objeto> o "
+            "<ámbito>/<entorno>/<nombre>); no se admite la sintaxis nativa del proveedor"
+        )
+    segments = term.split("/")
+    if not 2 <= len(segments) <= 3 or not all(
+        re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", segment) for segment in segments
+    ):
+        raise AnsibleLookupError(
+            "Ruta de secreto inválida: use <ámbito>/<objeto> o <ámbito>/<entorno>/<nombre>, "
+            "en minúsculas y sin espacios ni ; + & %"
+        )
+    return segments
+
+
+def central_query(term: str) -> str:
+    """Translate a generic path to the native query of the central provider.
+
+    The next-to-last segment becomes the uppercase container and the last segment
+    the object; a leading scope segment only classifies the path.
+    """
+    segments = secret_path(term)
+    pairs = (("Safe", segments[-2].upper()), ("Object", segments[-1]))
+    return ";".join(f"{key}={value}" for key, value in pairs)
+
+
+def central_provider(term: str, kwargs: dict[str, Any]) -> str:
+    """Read an account from the central credential provider."""
+    addr = option(kwargs, "url", "ANSIBLE_SECRET_CENTRAL_URL")
+    app = option(kwargs, "app_id", "ANSIBLE_SECRET_CENTRAL_APP_ID")
     if not addr or not app:
-        raise AnsibleLookupError("CCP requiere ccp_url y app_id")
+        raise AnsibleLookupError("El proveedor central requiere url y app_id")
     if not re.match(r"^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))", addr):
         raise AnsibleLookupError("Esquema o dirección URL inválidos")
+    query = central_query(term)
     ctx = context(
-        option(kwargs, "ca_cert", "ANSIBLE_SECRET_CYBERARK_CA_CERT"),
-        option(kwargs, "verify_ssl", "ANSIBLE_SECRET_CYBERARK_VERIFY_SSL", "true"),
-        option(kwargs, "client_cert", "ANSIBLE_SECRET_CYBERARK_CLIENT_CERT"),
-        option(kwargs, "client_key", "ANSIBLE_SECRET_CYBERARK_CLIENT_KEY"),
+        option(kwargs, "ca_cert", "ANSIBLE_SECRET_CENTRAL_CA_CERT"),
+        option(kwargs, "verify_ssl", "ANSIBLE_SECRET_CENTRAL_VERIFY_SSL", "true"),
+        option(kwargs, "client_cert", "ANSIBLE_SECRET_CENTRAL_CLIENT_CERT"),
+        option(kwargs, "client_key", "ANSIBLE_SECRET_CENTRAL_CLIENT_KEY"),
     )
-    params = {"AppID": app, "Query": term}
-    reason = option(kwargs, "reason", "ANSIBLE_SECRET_CYBERARK_REASON")
+    params = {"AppID": app, "Query": query}
+    reason = option(kwargs, "reason", "ANSIBLE_SECRET_CENTRAL_REASON")
     if reason:
         params["Reason"] = reason
     payload = request(
         addr.rstrip("/") + "/AIMWebService/api/Accounts?" + urlencode(params),
         {},
         ctx,
-        option(kwargs, "timeout", "ANSIBLE_SECRET_CYBERARK_TIMEOUT", "30"),
+        option(kwargs, "timeout", "ANSIBLE_SECRET_CENTRAL_TIMEOUT", "30"),
     )
     field = option(kwargs, "field", "ANSIBLE_SECRET_FIELD")
     if field and field not in payload:
@@ -189,22 +222,16 @@ def cyberark_ccp(term: str, kwargs: dict[str, Any]) -> str:
     return select(payload, field, "Content")
 
 
-def kv_v2(term: str, kwargs: dict[str, Any], prefix: str) -> str:
-    """Read a KV v2 field."""
-    addr = option(kwargs, "addr", prefix + "_ADDR", os.environ.get("VAULT_ADDR", ""))
-    token = option(
-        kwargs, "token", prefix + "_TOKEN", os.environ.get("VAULT_TOKEN", "")
-    )
-    namespace = option(
-        kwargs,
-        "namespace",
-        prefix + "_NAMESPACE",
-        os.environ.get("VAULT_NAMESPACE", ""),
-    )
+def kv_v2(term: str, kwargs: dict[str, Any]) -> str:
+    """Read a field from a KV v2 compatible secret manager."""
+    addr = option(kwargs, "addr", "ANSIBLE_SECRET_KV_ADDR")
+    token = option(kwargs, "token", "ANSIBLE_SECRET_KV_TOKEN")
+    namespace = option(kwargs, "namespace", "ANSIBLE_SECRET_KV_NAMESPACE")
     if not addr or not token:
-        raise AnsibleLookupError(f"{prefix} requiere dirección y token")
+        raise AnsibleLookupError("KV v2 requiere dirección y token")
     if not re.match(r"^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))", addr):
         raise AnsibleLookupError("Esquema o dirección URL inválidos")
+    path = "/".join(secret_path(term))
     mount = option(kwargs, "mount", "ANSIBLE_SECRET_KV_MOUNT", "secret")
     ctx = context(
         option(kwargs, "ca_cert", "ANSIBLE_SECRET_KV_CA_CERT"),
@@ -213,13 +240,7 @@ def kv_v2(term: str, kwargs: dict[str, Any], prefix: str) -> str:
     headers = {"X-Vault-Token": token}
     if namespace:
         headers["X-Vault-Namespace"] = namespace
-    url = (
-        addr.rstrip("/")
-        + "/v1/"
-        + quote(mount, safe="")
-        + "/data/"
-        + quote(term, safe="/")
-    )
+    url = addr.rstrip("/") + "/v1/" + quote(mount, "") + "/data/" + quote(path, "/")
     payload = request(
         url, headers, ctx, option(kwargs, "timeout", "ANSIBLE_SECRET_KV_TIMEOUT", "30")
     )
@@ -228,16 +249,6 @@ def kv_v2(term: str, kwargs: dict[str, Any], prefix: str) -> str:
     if not isinstance(data, dict):
         raise AnsibleLookupError("Respuesta KV v2 inválida")
     return select(data, option(kwargs, "field", "ANSIBLE_SECRET_FIELD"))
-
-
-def openbao(term: str, kwargs: dict[str, Any]) -> str:
-    """Read from OpenBao."""
-    return kv_v2(term, kwargs, "OPENBAO")
-
-
-def hashicorp_vault(term: str, kwargs: dict[str, Any]) -> str:
-    """Read from HashiCorp Vault."""
-    return kv_v2(term, kwargs, "VAULT")
 
 
 def env(term: str, kwargs: dict[str, Any]) -> str:
@@ -250,13 +261,12 @@ def env(term: str, kwargs: dict[str, Any]) -> str:
     return value
 
 
-register_adapter("cyberark_ccp", cyberark_ccp)
-register_adapter("openbao", openbao)
-register_adapter("hashicorp_vault", hashicorp_vault)
+register_adapter("central_provider", central_provider)
+register_adapter("kv_v2", kv_v2)
 register_adapter("env", env)
 
 
-class LookupModule(LookupBase):
+class LookupModule(LookupBase):  # type: ignore[misc]
     """Resolve each term using the chosen backend."""
 
     def run(self, terms: list[str], variables: Any = None, **kwargs: Any) -> list[str]:

@@ -28,7 +28,7 @@ deploy_k8s_cluster:
   api_url: https://api.ocp-dev.example.com:6443
   auth: token
   credential_ref: cluster
-# Credenciales resueltas fuera del rol. Las rutas son de un gestor de secretos con rutas tipo KV; con otro tipo de gestor, el término del lookup sigue la sintaxis de ese gestor (ver plugins/lookup/README.md)
+# Credenciales resueltas fuera del rol. Las rutas son genéricas; cada backend las traduce a su sintaxis (ver plugins/lookup/README.md)
 deploy_k8s_connectivity_timeout: 30
 deploy_k8s_credentials:
   cluster:
