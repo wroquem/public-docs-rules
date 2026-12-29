@@ -2,7 +2,7 @@
 - name: Deploy_k8s | Exigir variables de registro válidas
   ansible.builtin.assert:
     that:
-      - vars[item] is defined and vars[item] is string and vars[item] | length > 0
+      - lookup('ansible.builtin.vars', item, default=none) is string and lookup('ansible.builtin.vars', item, default=none) | length > 0
     fail_msg: "La variable {{ item }} debe estar definida, ser texto y no estar vacía."
     quiet: true
   loop:
@@ -16,6 +16,7 @@
         deploy_k8s_manifest_kinds is not string and deploy_k8s_manifest_kinds | length > 0
       - ansible_connection is defined and ansible_connection == 'local'
       - deploy_k8s_app_name is match('^[a-z0-9]+(-[a-z0-9]+)*$')
+      - deploy_k8s_namespace | length <= 63
       - deploy_k8s_namespace is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
       - deploy_k8s_environment is match('^[a-z0-9]+(-[a-z0-9]+)*$')
       - deploy_k8s_artifact_url is match('^https?://')
@@ -73,7 +74,7 @@
 
 - name: Deploy_k8s | Rechazar credenciales en variables de ejecución
   ansible.builtin.assert:
-    that: vars[item] is not defined or not vars[item]
+    that: not lookup('ansible.builtin.vars', item, default=none)
     fail_msg: "No se admiten credenciales en la variable {{ item }}."
     quiet: true
   loop: >-

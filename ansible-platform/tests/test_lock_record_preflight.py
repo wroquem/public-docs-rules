@@ -1649,7 +1649,8 @@ def test_dev_inventory_passes_preflight(tmp_path: Path, api: FakeKubeApi) -> Non
         "TASK [Comparar ambientes antes de resolver credenciales]", 1
     )[1].split("TASK [", 1)[0]
     assert "ok: [k8s-dev]" in comparison
-    assert "Deploy_k8s | Comprobar conectividad" in result.stdout
+    assert "Deploy_k8s | Comprobar conectividad" in result.stdout, result.stdout + result.stderr
+    assert "[DEPRECATION WARNING]" not in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("playbook", ["deploy-k8s", "secrets-lifecycle"])

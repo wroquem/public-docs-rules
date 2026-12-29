@@ -1,10 +1,4 @@
 ---
-- name: Deploy_k8s | Verificar el origen de la conexión
-  ansible.builtin.assert:
-    that: lookup('connection_origin', 'check') | bool
-    quiet: true
-  tags: always
-
 - name: Deploy_k8s | Exigir un solo host
   ansible.builtin.assert:
     that: groups.get('k8s_deploy_targets', []) | length == 1
@@ -471,6 +465,6 @@
           ansible.builtin.fail:
             msg: >-
               No se pudo completar el cierre: {{ __close_error }}. Resultado: {{ __deploy_k8s_result }}.
-              Fallo original: {{ vars.get('__deploy_k8s_failed_message', 'sin fallo anterior') }}.
+              Fallo original: {{ lookup('ansible.builtin.vars', '__deploy_k8s_failed_message', default='sin fallo anterior') }}.
     - name: Deploy_k8s | Soltar el lock del despliegue
       ansible.builtin.include_tasks: release_lock.yml
