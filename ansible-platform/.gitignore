@@ -1,7 +1,5 @@
 # Secretos de ejecución cifrados con Ansible Vault: se generan al vuelo y nunca se commitean.
 vars/*/dev-secrets.yml
-# Artefactos de tools/build-collection.sh.
-dist/
 
 # Registro de ansible-navigator (ansible-navigator.yml).
 logs/

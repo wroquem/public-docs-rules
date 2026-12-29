@@ -234,7 +234,7 @@ def test_env_adapter(monkeypatch):
         secret.LookupModule().run(["invalid-name"], backend="env")
 
 
-def test_ccp_json_content():
+def test_central_json_content():
     with patch.object(
         secret, "request", return_value={"Content": '{"key": "example"}'}
     ):
