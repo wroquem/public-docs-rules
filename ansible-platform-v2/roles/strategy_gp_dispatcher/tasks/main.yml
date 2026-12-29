@@ -74,7 +74,7 @@
 
     - name: Entrada | Marcar lock adquirido
       ansible.builtin.set_fact:
-        __gp_dispatcher_locked: true
+        __gp_dispatcher_locked: "{{ __gp_lock_status == 'changed' }}"
 
     - name: Entrada | Comprobar que la ruta existe
       ansible.builtin.include_role:
@@ -82,6 +82,7 @@
         tasks_from: check_role
       vars:
         deploy_config_ops_role: "{{ strategy_gp_dispatcher_dispatch[gp_family] }}"
+      when: __gp_lock_status != 'duplicate_succeeded'
 
     - name: Entrada | Registrar inicio
       ansible.builtin.include_role:
@@ -97,7 +98,7 @@
         name: strategy_gp_k8s
         rolespec_validate: true
       run_once: true
-      when: gp_family == 'k8s' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_k8s'
+      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'k8s' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_k8s'
       vars:
         strategy_gp_k8s_context:
           request_id: "{{ gp_request_id }}"
@@ -117,6 +118,7 @@
         name: strategy_gp_linux
         rolespec_validate: true
       when:
+        - __gp_lock_status != 'duplicate_succeeded'
         - gp_family == 'linux'
         - strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_linux'
         - inventory_hostname in __gp_targets.hosts
@@ -139,7 +141,7 @@
         name: strategy_gp_database
         rolespec_validate: true
       run_once: true
-      when: gp_family == 'database' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_database'
+      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'database' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_database'
       vars:
         strategy_gp_database_context:
           request_id: "{{ gp_request_id }}"
@@ -161,7 +163,7 @@
         name: strategy_gp_api
         rolespec_validate: true
       run_once: true
-      when: gp_family == 'api' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_api'
+      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'api' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_api'
       vars:
         strategy_gp_api_context:
           request_id: "{{ gp_request_id }}"
@@ -183,7 +185,10 @@
     - name: Entrada | Conservar el error
       ansible.builtin.set_fact:
         __gp_dispatcher_status: failed
-        __gp_dispatcher_error: "{{ ansible_failed_task.name | default('desconocida') }}"
+        __gp_dispatcher_error: >-
+          {{ 'duplicate_running: solicitud concurrente en ejecución'
+             if 'duplicate_running' in (ansible_failed_result.stderr | default(''))
+             else ansible_failed_task.name | default('desconocida') }}
 
     - name: Entrada | Propagar el error
       ansible.builtin.fail:
@@ -216,6 +221,7 @@
             lock_ops_key: "{{ __gp_dispatcher_lock_key }}"
             lock_ops_owner: "{{ gp_request_id }}"
             lock_ops_backend: "{{ gp_platform.lock_backend }}"
+            lock_ops_status: "{{ __gp_dispatcher_status }}"
           run_once: true
           when: __gp_dispatcher_locked | default(false)
       rescue:
