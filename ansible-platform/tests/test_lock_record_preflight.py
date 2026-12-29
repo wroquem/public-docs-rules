@@ -1544,37 +1544,165 @@ def test_health_preflight_checks_full_step(
 def test_inventory_requires_exactly_one_host(tmp_path: Path, hosts: list[str]) -> None:
     assert ANSIBLE is not None
     inventory = tmp_path / "hosts.yml"
-    inventory.write_text(yaml.safe_dump({"all": {"children": {"k8s_deploy_targets": {"hosts": {h: {"ansible_connection": "local"} for h in hosts}}}}}))
+    inventory.write_text(
+        yaml.safe_dump(
+            {
+                "all": {
+                    "children": {
+                        "k8s_deploy_targets": {
+                            "hosts": {h: {"ansible_connection": "local"} for h in hosts}
+                        }
+                    }
+                }
+            }
+        )
+    )
     result = subprocess.run(
         [ANSIBLE, "-i", str(inventory), "playbooks/deploy-k8s.yml"],
-        cwd=ROOT, env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")},
-        capture_output=True, text=True, check=False,
+        cwd=ROOT,
+        env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")},
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert result.returncode != 0
     assert "debe tener exactamente un host" in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("environment", [None, "qa"])
-def test_inventory_environment_is_checked_before_connectivity(tmp_path: Path, environment: str | None, api: FakeKubeApi) -> None:
+def test_inventory_environment_is_checked_before_connectivity(
+    tmp_path: Path, environment: str | None, api: FakeKubeApi
+) -> None:
     assert ANSIBLE is not None
     inventory = tmp_path / "hosts.yml"
     host: dict[str, Any] = {"ansible_connection": "local"}
     if environment is not None:
         host["k8s_inventory_environment"] = environment
-    inventory.write_text(yaml.safe_dump({"all": {"children": {"k8s_deploy_targets": {"hosts": {"test": host}}}}}))
+    inventory.write_text(
+        yaml.safe_dump(
+            {"all": {"children": {"k8s_deploy_targets": {"hosts": {"test": host}}}}}
+        )
+    )
     varfile = tmp_path / "vars.json"
     varfile.write_text(json.dumps(deploy_vars(api, tmp_path)))
     result = subprocess.run(
-        [ANSIBLE, "-i", str(inventory), "playbooks/deploy-k8s.yml", "-e", f"@{varfile}"],
-        cwd=ROOT, env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")},
-        capture_output=True, text=True, check=False,
+        [
+            ANSIBLE,
+            "-i",
+            str(inventory),
+            "playbooks/deploy-k8s.yml",
+            "-e",
+            f"@{varfile}",
+        ],
+        cwd=ROOT,
+        env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")},
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert result.returncode != 0
-    assert ("inventario por ambiente" if environment is None else "distinto del despliegue") in result.stdout + result.stderr
+    assert (
+        "inventario por ambiente" if environment is None else "distinto del despliegue"
+    ) in result.stdout + result.stderr
     assert "Comprobar conectividad" not in result.stdout
 
 
 def test_dev_inventory_passes_preflight(tmp_path: Path, api: FakeKubeApi) -> None:
     result = run_deploy(tmp_path, deploy_vars(api, tmp_path))
-    assert "Deploy_k8s | Comparar ambientes" in result.stdout
+    assert "TASK [Comparar ambientes antes de resolver credenciales]" in result.stdout
+    comparison = result.stdout.split(
+        "TASK [Comparar ambientes antes de resolver credenciales]", 1
+    )[1].split("TASK [", 1)[0]
+    assert "ok: [k8s-dev]" in comparison
     assert "Deploy_k8s | Comprobar conectividad" in result.stdout
+
+
+@pytest.mark.parametrize("playbook", ["deploy-k8s", "secrets-lifecycle"])
+@pytest.mark.parametrize(
+    "case", ["absent", "legacy", "empty", "two", "limited", "other"]
+)
+def test_inventory_guards_limits_and_legacy(
+    tmp_path: Path, playbook: str, case: str
+) -> None:
+    assert ANSIBLE is not None
+    inventory = tmp_path / "hosts.yml"
+    children: dict[str, Any] = {}
+    if case == "legacy":
+        children = {
+            "linux": {"children": {"controllers": {"hosts": {"control-node": {}}}}}
+        }
+    elif case != "absent":
+        hosts: dict[str, Any] = {}
+        if case != "empty":
+            hosts["uno"] = {
+                "ansible_connection": "local",
+                "k8s_inventory_environment": "dev",
+            }
+        if case in {"two", "limited"}:
+            hosts["dos"] = {"ansible_connection": "local"}
+        children["k8s_deploy_targets"] = {"hosts": hosts}
+        if case == "other":
+            children["other"] = {"hosts": {"otro": {"ansible_connection": "local"}}}
+    inventory.write_text(yaml.safe_dump({"all": {"children": children}}))
+    command = [ANSIBLE, "-i", str(inventory), f"playbooks/{playbook}.yml"]
+    if case in {"limited", "other"}:
+        command += ["--limit", "uno" if case == "limited" else "otro"]
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0, result.stdout
+    assert (
+        "límite debe incluir" if case == "other" else "debe tener exactamente un host"
+    ) in result.stdout + result.stderr
+
+
+def test_wrong_environment_precedes_secret_lookup(tmp_path: Path) -> None:
+    assert ANSIBLE is not None
+    inventory = tmp_path / "hosts.yml"
+    inventory.write_text(
+        yaml.safe_dump(
+            {
+                "all": {
+                    "children": {
+                        "k8s_deploy_targets": {
+                            "hosts": {
+                                "test": {
+                                    "ansible_connection": "local",
+                                    "k8s_inventory_environment": "qa",
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        )
+    )
+    variables = tmp_path / "vars.yml"
+    variables.write_text(
+        "deploy_k8s_environment: dev\ndeploy_k8s_credentials: \"{{ lookup('secret', 'example') }}\"\n"
+    )
+    env = {**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")}
+    env.pop("ANSIBLE_SECRET_BACKEND", None)
+    result = subprocess.run(
+        [
+            ANSIBLE,
+            "-i",
+            str(inventory),
+            "playbooks/deploy-k8s.yml",
+            "-e",
+            f"@{variables}",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "distinto del despliegue" in result.stdout + result.stderr
+    assert "ANSIBLE_SECRET_BACKEND" not in result.stdout + result.stderr

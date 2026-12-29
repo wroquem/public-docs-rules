@@ -1,7 +1,7 @@
 ---
 - name: Deploy_k8s | Exigir un solo host
   ansible.builtin.assert:
-    that: ansible_play_hosts_all | length == 1
+    that: groups.get('k8s_deploy_targets', []) | length == 1
     fail_msg: El grupo k8s_deploy_targets requiere exactamente un host.
     quiet: true
 

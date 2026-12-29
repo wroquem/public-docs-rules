@@ -1163,10 +1163,42 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
           {{ groups.get(&#x27;k8s_deploy_targets&#x27;, []) | length }}. Usa -i inventories/&lt;ambiente&gt;/hosts.yml.
         quiet: true
 
+- name: Verificar los hosts seleccionados
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Exigir que el límite incluya el host de despliegue
+      ansible.builtin.assert:
+        that: groups.get(&#x27;k8s_deploy_targets&#x27;, []) | intersect(ansible_play_hosts_all) | length == 1
+        fail_msg: El límite debe incluir el único host de k8s_deploy_targets.
+        quiet: true
+      run_once: true
+      delegate_to: localhost
+
 # deploy-k8s.yml
 - name: Desplegar manifiestos Kubernetes
   hosts: k8s_deploy_targets
   gather_facts: false
+  pre_tasks:
+    - name: Exigir exactamente un host en el inventario
+      ansible.builtin.assert:
+        that: groups.get(&#x27;k8s_deploy_targets&#x27;, []) | length == 1
+        fail_msg: &gt;-
+          El grupo k8s_deploy_targets del inventario debe tener exactamente un host; tiene
+          {{ groups.get(&#x27;k8s_deploy_targets&#x27;, []) | length }}.
+        quiet: true
+    - name: Exigir inventario por ambiente
+      ansible.builtin.assert:
+        that: k8s_inventory_environment is defined and k8s_inventory_environment is string and k8s_inventory_environment | length &gt; 0
+        fail_msg: El inventario no es un inventario por ambiente del golden path; falta k8s_inventory_environment.
+        quiet: true
+    - name: Comparar ambientes antes de resolver credenciales
+      ansible.builtin.assert:
+        that: deploy_k8s_environment is defined and k8s_inventory_environment == deploy_k8s_environment
+        fail_msg: &gt;-
+          Ambiente del inventario {{ k8s_inventory_environment }} distinto del despliegue
+          {{ deploy_k8s_environment | default(&#x27;no definido&#x27;) }}.
+        quiet: true
   roles:
     - deploy_k8s
 </code></pre>
@@ -1290,8 +1322,8 @@ resources:
   limits: {cpu: 500m, memory: 512Mi}
 </code></pre>
 <p>En AAP, configura el Job Template con el playbook, inventario, credenciales y variables. El plano de inyección resuelve la autenticación y la entrega al rol; el adaptador recibe la URL y la credencial ya resuelta y devuelve una conexión para consultar, aplicar y verificar los objetos. El resultado de la estrategia se publica en <code>deploy_k8s_result</code>.</p>
-<h3>Inventario por ambiente</h3><p>Los módulos kubernetes.core corren en el Execution Environment y llaman a la API por HTTPS sin SSH. El localhost implícito no carga group_vars ni host_vars, no permite limitar por ambiente y hace indistinguibles las corridas en inventario. Un parámetro libre para hosts puede seleccionar otro valor o el grupo all.</p>
-<p>Elige el ambiente con <code>-i inventories/&lt;ambiente&gt;/hosts.yml</code> o el inventario del Job Template. El playbook fija <code>k8s_deploy_targets</code> y exige un host lógico local. El preflight compara el ambiente del inventario con el del despliegue; no compara URL ni namespace porque los ejemplos usan valores distintos. El inventario contiene referencias de credenciales, nunca valores.</p>
+<h3>Inventario por ambiente</h3><p>Los módulos <code>kubernetes.core</code> corren en el Execution Environment y llaman a la API por HTTPS sin SSH. El host lógico usa conexión local. El localhost implícito no pertenece al grupo <code>k8s_deploy_targets</code>, así que no recibe sus group_vars. Un parámetro libre <code>hosts:</code> con una variable pasada por <code>-e</code> puede seleccionar por error otro host o el grupo <code>all</code>.</p>
+<p>Elige el ambiente solo con <code>-i inventories/&lt;ambiente&gt;/hosts.yml</code> o el inventario del Job Template. El playbook fija el grupo <code>k8s_deploy_targets</code>: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan <code>k8s_inventory_environment</code> con <code>deploy_k8s_environment</code> antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. El inventario contiene referencias de credenciales, nunca valores.</p>
 <p>Contenido de <code>inventories/dev/hosts.yml</code>:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
 # Inventario del ambiente dev: un host lógico por clúster, con conexión local desde el Execution Environment.
@@ -2695,7 +2727,7 @@ inventories/dev/group_vars/k8s_deploy_targets.yml
 vars/deploy-k8s/dev.yml
 playbooks/deploy-k8s.yml
 </code></pre>
-<p>Elige el ambiente con <code>-i inventories/&lt;ambiente&gt;/hosts.yml</code> o el inventario del Job Template. El playbook fija <code>k8s_deploy_targets</code> y exige un host lógico local. El preflight compara el ambiente del inventario con el del despliegue; no compara URL ni namespace porque los ejemplos usan valores distintos. El inventario contiene referencias de credenciales, nunca valores.</p>
+<p>Elige el ambiente solo con <code>-i inventories/&lt;ambiente&gt;/hosts.yml</code> o el inventario del Job Template. El playbook fija el grupo <code>k8s_deploy_targets</code>: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan <code>k8s_inventory_environment</code> con <code>deploy_k8s_environment</code> antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. El inventario contiene referencias de credenciales, nunca valores.</p>
 <p>Contenido de <code>inventories/dev/hosts.yml</code>:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
 # Inventario del ambiente dev: un host lógico por clúster, con conexión local desde el Execution Environment.

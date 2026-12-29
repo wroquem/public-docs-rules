@@ -2,7 +2,7 @@
 - name: Strategy_secrets_lifecycle | Exigir un solo host local
   ansible.builtin.assert:
     that:
-      - ansible_play_hosts_all | length == 1
+      - groups.get('k8s_deploy_targets', []) | length == 1
       - ansible_connection == 'local'
       - k8s_inventory_environment is defined and k8s_inventory_environment is string and k8s_inventory_environment | length > 0
     fail_msg: El grupo k8s_deploy_targets requiere un host local y un inventario por ambiente del golden path.
