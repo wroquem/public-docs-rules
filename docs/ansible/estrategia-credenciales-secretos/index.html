@@ -222,7 +222,6 @@ export ANSIBLE_SECRET_CENTRAL_TIMEOUT=15
 <h4>2. Archivo de variables de entrada — solo proveedor central (<code>ansible-platform/vars/deploy-k8s/example-central-provider.yml</code>)</h4>
 <pre tabindex="0"><code class="language-yaml">---
 # Playbook
-target: localhost
 # Despliegue
 deploy_k8s_app_name: app-demo
 deploy_k8s_namespace: demo
@@ -300,7 +299,6 @@ export APP_RENEWED_TOKEN='...'
 <h4>2. Archivo de entrada (<code>ansible-platform/vars/secrets-lifecycle/example-multivault.yml</code>)</h4>
 <pre tabindex="0"><code class="language-yaml">---
 # Playbook
-target: localhost
 strategy_secrets_lifecycle_mode: audit
 strategy_secrets_lifecycle_warn_before_days: 30
 strategy_secrets_lifecycle_fail_on_expired: true

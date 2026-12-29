@@ -14,4 +14,3 @@ skip_list:
 # del play, sin valor por defecto) llega en ejecución desde vars/<stack>/<entorno>.yml.
 extra_vars:
   deploy_serial: 1
-  target: localhost

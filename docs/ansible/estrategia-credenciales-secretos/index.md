@@ -162,7 +162,6 @@ Las rutas del certificado, la clave y la CA son las del contenedor: `ansible-nav
 ```yaml
 ---
 # Playbook
-target: localhost
 # Despliegue
 deploy_k8s_app_name: app-demo
 deploy_k8s_namespace: demo
@@ -258,7 +257,6 @@ Estas variables no van en el YAML, en el JSON ni en la imagen: el nodo de contro
 ```yaml
 ---
 # Playbook
-target: localhost
 strategy_secrets_lifecycle_mode: audit
 strategy_secrets_lifecycle_warn_before_days: 30
 strategy_secrets_lifecycle_fail_on_expired: true

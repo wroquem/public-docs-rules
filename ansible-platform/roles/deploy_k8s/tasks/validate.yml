@@ -14,7 +14,6 @@
       - >-
         deploy_k8s_manifest_kinds is defined and deploy_k8s_manifest_kinds is sequence and
         deploy_k8s_manifest_kinds is not string and deploy_k8s_manifest_kinds | length > 0
-      - target is string and target | length > 0
       - ansible_connection is defined and ansible_connection == 'local'
       - deploy_k8s_app_name is match('^[a-z0-9]+(-[a-z0-9]+)*$')
       - deploy_k8s_namespace is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')

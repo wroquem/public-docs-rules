@@ -3,7 +3,6 @@
 # Variables externas completas de playbooks/deploy-k8s.yml con el render Helm activado.
 # deploy_k8s_artifact_sha256 es el SHA-256 real de artefactos/10-pvc.tar.gz (examples/deploy-k8s-render/construir_paquetes.py --verificar).
 # Playbook
-target: localhost
 # Despliegue
 deploy_k8s_app_name: notificaciones-worker
 deploy_k8s_namespace: clientes-dev
