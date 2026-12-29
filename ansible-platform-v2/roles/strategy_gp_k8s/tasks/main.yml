@@ -1,48 +1,50 @@
 ---
-- name: Kubernetes | Validar familia y adaptador
+- name: Kubernetes | Validar familia
   ansible.builtin.assert:
     that:
-      - gp_context.family == 'k8s'
-      - gp_adapter in strategy_gp_k8s_dispatch
+      - strategy_gp_k8s_context.family == 'k8s'
     quiet: true
 
 - name: Kubernetes | Preparar parámetros internos
   ansible.builtin.set_fact:
-    __gp_context: "{{ gp_context }}"
-    __gp_credentials: "{{ gp_credentials }}"
+    __gp_context: "{{ strategy_gp_k8s_context }}"
+    __gp_credentials: "{{ strategy_gp_k8s_credentials }}"
   no_log: true
 
 - name: Kubernetes | Ejecutar despliegue
   block:
-    - name: Kubernetes | Verificar adaptador
+    - name: Helm | Validar credencial autorizada
       ansible.builtin.include_role:
-        name: deploy_config_ops
-        tasks_from: check_role
+        name: credentials_ops
+        tasks_from: validate
       vars:
-        deploy_config_ops_role: "{{ strategy_gp_k8s_dispatch[gp_adapter] }}"
-    - name: Kubernetes | Ejecutar adaptador
+        credentials_ops_authorized_refs: "{{ strategy_gp_k8s_targets.k8s_target.authorized_refs }}"
+        credentials_ops_required_refs: "{{ [strategy_gp_k8s_targets.k8s_target.credential_ref] }}"
+      no_log: true
+
+    - name: Helm | Desplegar chart
       ansible.builtin.include_role:
-        name: "{{ strategy_gp_k8s_dispatch[gp_adapter] }}"
-        rolespec_validate: true
+        name: k8s_ops
+        tasks_from: deploy
       vars:
-        gp_context: "{{ __gp_context }}"
-        k8s_config: "{{ gp_config }}"
-        k8s_target: "{{ gp_targets.k8s_target }}"
-        gp_credentials: "{{ __gp_credentials }}"
+        k8s_ops_release: "{{ __gp_context.project }}"
+        k8s_ops_chart: "{{ strategy_gp_k8s_resources.chart }}"
+        k8s_ops_namespace: "{{ strategy_gp_k8s_targets.k8s_target.namespace }}"
+        k8s_ops_values_file: "{{ strategy_gp_k8s_resources.values_file }}"
+        k8s_ops_kubeconfig: "{{ __gp_credentials[strategy_gp_k8s_targets.k8s_target.credential_ref] }}"
       no_log: true
   rescue:
-    - name: Kubernetes | Restaurar mediante el adaptador
+    - name: Helm | Restaurar revisión
       ansible.builtin.include_role:
-        name: "{{ strategy_gp_k8s_dispatch[gp_adapter] }}"
+        name: k8s_ops
         tasks_from: rollback
-        rolespec_validate: true
-      when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
       vars:
-        gp_context: "{{ __gp_context }}"
-        k8s_config: "{{ gp_config }}"
-        k8s_target: "{{ gp_targets.k8s_target }}"
-        gp_credentials: "{{ __gp_credentials }}"
+        k8s_ops_release: "{{ __gp_context.project }}"
+        k8s_ops_namespace: "{{ strategy_gp_k8s_targets.k8s_target.namespace }}"
+        k8s_ops_revision: "{{ __gp_snapshot.revision }}"
+        k8s_ops_kubeconfig: "{{ __gp_credentials[strategy_gp_k8s_targets.k8s_target.credential_ref] }}"
       no_log: true
+      when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
     - name: Kubernetes | Terminar con error
       ansible.builtin.fail:
         msg: Falló el despliegue de Kubernetes
@@ -52,4 +54,4 @@
         name: artifact_ops
         tasks_from: cleanup
       vars:
-        artifact_ops_request_id: "{{ gp_context.request_id }}"
+        artifact_ops_request_id: "{{ strategy_gp_k8s_context.request_id }}"

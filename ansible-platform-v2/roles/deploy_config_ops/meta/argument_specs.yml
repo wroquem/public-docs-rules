@@ -18,6 +18,9 @@ argument_specs:
       deploy_config_ops_family:
         type: str
         required: true
+      deploy_config_ops_adapter:
+        type: raw
+        required: true
       deploy_config_ops_project:
         type: str
         required: true

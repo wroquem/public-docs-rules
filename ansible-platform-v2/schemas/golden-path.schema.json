@@ -31,7 +31,6 @@
           "enum": [
             "k8s",
             "linux",
-            "windows",
             "api",
             "database"
           ]
@@ -40,35 +39,39 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512
-        },
-        "files": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512,
-            "pattern": "^(?!/)(?!.*\\.\\.)(?!.*\\{\\{)[A-Za-z0-9][A-Za-z0-9._/-]*$"
-          }
-        },
-        "chart": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 512,
-          "pattern": "^(?!/)(?!.*\\.\\.)(?!.*\\{\\{)[A-Za-z0-9][A-Za-z0-9._/-]*$"
-        },
-        "database_type": {
-          "enum": [
-            "relational",
-            "nonrelational"
-          ]
         }
       },
       "required": [
-        "family",
-        "adapter",
-        "files"
+        "family"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "family": {
+                "enum": [
+                  "linux",
+                  "database"
+                ]
+              }
+            },
+            "required": [
+              "family"
+            ]
+          },
+          "then": {
+            "required": [
+              "adapter"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "adapter"
+              ]
+            }
+          }
+        }
       ]
     }
   },

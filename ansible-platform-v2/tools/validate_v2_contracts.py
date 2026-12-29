@@ -48,42 +48,32 @@ def validate_example(path: Path, root: Path = ROOT) -> list[str]:
     if errors or not isinstance(data, dict):
         return errors
     spec = data["spec"]
-    family, adapter = spec["family"], spec["adapter"]
+    family, adapter = spec["family"], spec.get("adapter")
+    filename = {
+        "linux": "linux.yaml",
+        "database": "database.yaml",
+        "api": "api.yaml",
+        "k8s": "values.yaml",
+    }[family]
+    file = path.parent / filename
+    if not file.is_file() or file.is_symlink():
+        return [f"invalid file: {filename}"]
+    text = file.read_text()
+    if "{{" in text or "{%" in text:
+        errors.append(f"Jinja forbidden: {file}")
+    config = load_yaml(file)
     table = dispatch_tables(root).get(f"strategy_gp_{family}_dispatch", {})
     if family == "database":
-        table = table.get(spec.get("database_type"), {})
-    if not isinstance(table, dict) or adapter not in table:
+        table = table.get(config.get("database_type"), {})
+    if adapter is not None and (not isinstance(table, dict) or adapter not in table):
         return [f"invalid adapter {family}/{adapter}"]
-    for name in spec["files"]:
-        file = path.parent / name
-        if (
-            not file.resolve().is_relative_to(path.parent.resolve())
-            or not file.is_file()
-        ):
-            errors.append(f"invalid file: {name}")
-            continue
-        text = file.read_text()
-        if "{{" in text or "{%" in text:
-            errors.append(f"Jinja forbidden: {file}")
-        if family == "k8s":
-            schema_path = root / "charts/k8s-app/values.schema.json"
-        else:
-            schema_path = root / "schemas" / family / f"{adapter}.schema.json"
-        # Auxiliary files (such as OpenAPI documents) are not adapter configuration.
-        if (
-            file.name
-            == {
-                "linux": "linux.yaml",
-                "windows": "windows.yaml",
-                "database": "database.yaml",
-                "api": "api.yaml",
-                "k8s": "values.yaml",
-            }[family]
-        ):
-            validator = Draft202012Validator(json.loads(schema_path.read_text()))
-            errors.extend(
-                f"{file}: {e.message}" for e in validator.iter_errors(load_yaml(file))
-            )
+    schema_path = (
+        root / "charts/k8s-app/values.schema.json"
+        if family == "k8s"
+        else root / "schemas" / family / f"{adapter or family}.schema.json"
+    )
+    validator = Draft202012Validator(json.loads(schema_path.read_text()))
+    errors.extend(f"{file}: {e.message}" for e in validator.iter_errors(config))
     return errors
 
 
@@ -104,7 +94,7 @@ def validate(root: Path = ROOT) -> list[str]:
         for role in leaves(table):
             if not (root / "roles" / role).is_dir():
                 errors.append(f"{name}: missing role {role}")
-    for path in (root / "examples/deployments").glob("*/deployment/golden-path.yaml"):
+    for path in (root / "examples/deployments").glob("*/.deploy/golden-path.yaml"):
         text = path.read_text()
         if "{{" in text or "{%" in text:
             errors.append(f"{path}: Jinja forbidden")

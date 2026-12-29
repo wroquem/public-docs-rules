@@ -1,0 +1,13 @@
+---
+api:
+  definition: openapi.yaml
+  route: /orders
+  policy: standard
+  rate_limit: 100
+  authentication: jwt
+target_ref: gateway-prod
+healthcheck:
+  url: https://gateway-dev.example.com/health
+  status_codes:
+  - 200
+  timeout: 30

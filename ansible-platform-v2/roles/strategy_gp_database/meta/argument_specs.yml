@@ -3,11 +3,68 @@ argument_specs:
   main:
     short_description: Orquesta el despliegue de la familia database
     options:
-      gp_context: {type: dict, required: true}
-      gp_adapter:
+      strategy_gp_database_context:
+        type: dict
+        required: true
+      strategy_gp_database_adapter:
         type: str
         required: true
-        choices: [oracle, postgresql, teradata, mongodb]
-      gp_config: {type: dict, required: true}
-      gp_targets: {type: dict, required: true}
-      gp_credentials: {type: dict, required: true, no_log: true}
+        choices:
+        - oracle
+        - postgresql
+        - teradata
+        - mongodb
+      strategy_gp_database_config:
+        type: dict
+        required: true
+        options:
+          database_type:
+            type: str
+            required: true
+          engine:
+            type: str
+            required: true
+          execution:
+            type: dict
+            required: true
+            options:
+              command:
+                type: str
+                required: true
+              history:
+                type: str
+                required: true
+          migration:
+            type: dict
+            required: true
+            options:
+              changelog:
+                type: str
+                required: false
+              contexts:
+                type: list
+                required: false
+                elements: str
+              scripts:
+                type: list
+                required: false
+                elements: str
+              tool:
+                type: str
+                required: true
+          rollback_policy:
+            type: str
+            required: true
+          target_ref:
+            type: str
+            required: true
+      strategy_gp_database_resources:
+        type: dict
+        required: true
+      strategy_gp_database_targets:
+        type: dict
+        required: true
+      strategy_gp_database_credentials:
+        type: dict
+        required: true
+        no_log: true

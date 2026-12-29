@@ -2,15 +2,36 @@
 - name: Linux | Validar adaptador y host
   ansible.builtin.assert:
     that:
-      - gp_adapter in strategy_gp_linux_dispatch
-      - gp_context.family == 'linux'
-      - inventory_hostname in gp_targets.hosts
+      - strategy_gp_linux_adapter in strategy_gp_linux_dispatch
+      - strategy_gp_linux_context.family == 'linux'
+      - inventory_hostname in strategy_gp_linux_targets.hosts
     quiet: true
 
 - name: Linux | Preparar parámetros internos
   ansible.builtin.set_fact:
-    __gp_context: "{{ gp_context }}"
-    __gp_credentials: "{{ gp_credentials }}"
+    __gp_context: "{{ strategy_gp_linux_context }}"
+    __gp_linux_config: >-
+      {{ strategy_gp_linux_config[strategy_gp_linux_adapter] | combine({'artifact': strategy_gp_linux_config.common.artifact,
+      'service': strategy_gp_linux_config.common.service,
+      'runtime': strategy_gp_linux_config[strategy_gp_linux_adapter].runtime | combine({'port': strategy_gp_linux_config.common.ports.application})}) }}
+    __gp_credentials: "{{ strategy_gp_linux_credentials }}"
+  no_log: true
+
+- name: Linux | Validar referencias de secretos autorizadas
+  ansible.builtin.assert:
+    that:
+      - item.value in strategy_gp_linux_targets.authorized_secret_refs
+      - item.value in strategy_gp_linux_credentials
+    quiet: true
+  loop: "{{ (__gp_linux_config.secret_refs | default({})) | dict2items }}"
+  no_log: true
+
+- name: Linux | Agregar valores de secretos resueltos al entorno
+  ansible.builtin.set_fact:
+    __gp_linux_config: >-
+      {{ __gp_linux_config | combine({'env': (__gp_linux_config.env | default({}))
+      | combine({item.key: strategy_gp_linux_credentials[item.value]})}) }}
+  loop: "{{ (__gp_linux_config.secret_refs | default({})) | dict2items }}"
   no_log: true
 
 - name: Linux | Desplegar en el host destino
@@ -20,31 +41,31 @@
         name: deploy_config_ops
         tasks_from: check_role
       vars:
-        deploy_config_ops_role: "{{ strategy_gp_linux_dispatch[gp_adapter] }}"
+        deploy_config_ops_role: "{{ strategy_gp_linux_dispatch[strategy_gp_linux_adapter] }}"
 
     - name: Linux | Verificar conectividad y prerrequisitos
       ansible.builtin.include_role:
         name: artifact_ops
         tasks_from: preflight
       vars:
-        artifact_ops_artifact: "{{ gp_config.artifact }}"
+        artifact_ops_artifact: "{{ strategy_gp_linux_config.common.artifact }}"
 
     - name: Linux | Guardar versión actual
       ansible.builtin.include_role:
         name: artifact_ops
         tasks_from: snapshot
       vars:
-        artifact_ops_target: "{{ gp_targets.linux_adapter_targets[gp_adapter] }}"
-        artifact_ops_app: "{{ gp_context.project }}"
+        artifact_ops_target: "{{ strategy_gp_linux_targets.linux_adapter_targets[strategy_gp_linux_adapter] }}"
+        artifact_ops_app: "{{ strategy_gp_linux_config.common.service.name }}"
 
     - name: Linux | Ejecutar adaptador
       ansible.builtin.include_role:
-        name: "{{ strategy_gp_linux_dispatch[gp_adapter] }}"
+        name: "{{ strategy_gp_linux_dispatch[strategy_gp_linux_adapter] }}"
         rolespec_validate: true
       vars:
         gp_context: "{{ __gp_context }}"
-        linux_config: "{{ gp_config }}"
-        linux_target: "{{ gp_targets.linux_adapter_targets[gp_adapter] }}"
+        linux_config: "{{ __gp_linux_config }}"
+        linux_target: "{{ strategy_gp_linux_targets.linux_adapter_targets[strategy_gp_linux_adapter] }}"
         gp_credentials: "{{ __gp_credentials }}"
       no_log: true
 
@@ -52,28 +73,30 @@
       ansible.builtin.include_role:
         name: healthcheck_ops
       vars:
-        healthcheck_ops_url: "{{ gp_targets.healthcheck_url }}"
+        healthcheck_ops_url: "{{ strategy_gp_linux_config.common.healthcheck.url }}"
+        healthcheck_ops_status_codes: "{{ strategy_gp_linux_config.common.healthcheck.status_codes }}"
+        healthcheck_ops_timeout: "{{ strategy_gp_linux_config.common.healthcheck.timeout }}"
   rescue:
     - name: Linux | Restaurar versión anterior mediante el mismo adaptador
       ansible.builtin.include_role:
-        name: "{{ strategy_gp_linux_dispatch[gp_adapter] }}"
+        name: "{{ strategy_gp_linux_dispatch[strategy_gp_linux_adapter] }}"
         tasks_from: rollback
         rolespec_validate: true
       when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
       vars:
         gp_context: "{{ __gp_context }}"
-        linux_config: "{{ gp_config }}"
-        linux_target: "{{ gp_targets.linux_adapter_targets[gp_adapter] }}"
+        linux_config: "{{ __gp_linux_config }}"
+        linux_target: "{{ strategy_gp_linux_targets.linux_adapter_targets[strategy_gp_linux_adapter] }}"
         gp_credentials: "{{ __gp_credentials }}"
       no_log: true
 
     - name: Linux | Terminar con error
       ansible.builtin.fail:
-        msg: "Falló el despliegue Linux de {{ gp_context.project }}"
+        msg: "Falló el despliegue Linux de {{ strategy_gp_linux_context.project }}"
   always:
     - name: Linux | Limpiar archivos temporales del host
       ansible.builtin.include_role:
         name: artifact_ops
         tasks_from: cleanup
       vars:
-        artifact_ops_request_id: "{{ gp_context.request_id }}"
+        artifact_ops_request_id: "{{ strategy_gp_linux_context.request_id }}"

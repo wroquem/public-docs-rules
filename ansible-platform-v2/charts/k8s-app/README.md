@@ -8,5 +8,5 @@ identifican secretos de Kubernetes con la clave `value`. No incluir valores sens
 
 ```sh
 helm lint charts/k8s-app
-helm template orders charts/k8s-app -f deployment/values.yaml
+helm template orders charts/k8s-app -f .deploy/values.yaml
 ```

@@ -3,11 +3,56 @@ argument_specs:
   main:
     short_description: Orquesta el despliegue de la familia api
     options:
-      gp_context: {type: dict, required: true}
-      gp_adapter:
-        type: str
+      strategy_gp_api_context:
+        type: dict
         required: true
-        choices: [gateway]
-      gp_config: {type: dict, required: true}
-      gp_targets: {type: dict, required: true}
-      gp_credentials: {type: dict, required: true, no_log: true}
+      strategy_gp_api_config:
+        type: dict
+        required: true
+        options:
+          api:
+            type: dict
+            required: true
+            options:
+              authentication:
+                type: str
+                required: true
+              definition:
+                type: str
+                required: true
+              policy:
+                type: str
+                required: true
+              rate_limit:
+                type: int
+                required: true
+              route:
+                type: str
+                required: true
+          healthcheck:
+            type: dict
+            required: true
+            options:
+              status_codes:
+                type: list
+                required: true
+                elements: int
+              timeout:
+                type: int
+                required: true
+              url:
+                type: str
+                required: true
+          target_ref:
+            type: str
+            required: false
+      strategy_gp_api_resources:
+        type: dict
+        required: true
+      strategy_gp_api_targets:
+        type: dict
+        required: true
+      strategy_gp_api_credentials:
+        type: dict
+        required: true
+        no_log: true

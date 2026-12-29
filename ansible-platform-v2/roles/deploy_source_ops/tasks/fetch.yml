@@ -21,7 +21,7 @@
 - name: Fuente | Validar parámetros
   ansible.builtin.assert:
     that:
-    - deploy_source_ops_path == 'deployment'
+    - deploy_source_ops_path == '.deploy'
     - deploy_source_ops_repository is match('^https://[^/@]+(/[^@]*)?$')
     - deploy_source_ops_ref is match('^[A-Za-z0-9][A-Za-z0-9._/-]*$')
     quiet: true
@@ -35,14 +35,18 @@
     GP_GIT_TOKEN: "{{ deploy_source_ops_token }}"
     GIT_TERMINAL_PROMPT: '0'
   no_log: true
-- name: Fuente | Seleccionar deployment
+- name: Fuente | Seleccionar .deploy
   ansible.builtin.command:
-    argv: [git, sparse-checkout, set, deployment]
+    argv: [git, sparse-checkout, set, --no-cone, /.deploy/]
     chdir: "{{ __gp_source_tmp.path }}/repo"
   changed_when: true
 - name: Fuente | Fijar revisión
   ansible.builtin.command:
-    argv: [git, checkout, '--detach', "{{ deploy_source_ops_ref }}"]
+    argv:
+    - git
+    - checkout
+    - --detach
+    - "{{ deploy_source_ops_ref if deploy_source_ops_ref is match('^[0-9a-f]{40}$') else 'refs/tags/' ~ deploy_source_ops_ref }}"
     chdir: "{{ __gp_source_tmp.path }}/repo"
   changed_when: true
   environment:
@@ -55,7 +59,7 @@
     argv:
     - python3
     - "{{ role_path }}/files/check_links.py"
-    - "{{ __gp_source_tmp.path }}/repo/deployment"
+    - "{{ __gp_source_tmp.path }}/repo/.deploy"
   changed_when: false
 - name: Fuente | Resolver commit
   ansible.builtin.command:
@@ -66,6 +70,6 @@
 - name: Fuente | Publicar fuente
   ansible.builtin.set_fact:
     __gp_source:
-      directory: "{{ __gp_source_tmp.path }}/repo/deployment"
+      directory: "{{ __gp_source_tmp.path }}/repo/.deploy"
       commit: "{{ __gp_source_commit.stdout }}"
       workdir: "{{ __gp_source_tmp.path }}"

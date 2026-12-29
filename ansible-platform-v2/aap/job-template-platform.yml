@@ -24,6 +24,11 @@ survey_spec:
       api
 
       database'
+  - variable: gp_adapter
+    question_name: Adaptador (solo Linux y database)
+    type: text
+    required: false
+    max: 32
   - variable: gp_project
     question_name: Proyecto
     type: text

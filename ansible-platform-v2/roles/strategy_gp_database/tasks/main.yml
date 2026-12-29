@@ -1,25 +1,26 @@
 ---
 - name: Base de datos | Preparar contexto
   ansible.builtin.set_fact:
-    __gp_context: "{{ gp_context }}"
-    __gp_credentials: "{{ gp_credentials }}"
+    __gp_context: "{{ strategy_gp_database_context }}"
+    __gp_credentials: "{{ strategy_gp_database_credentials }}"
   no_log: true
   run_once: true
 
 - name: Base de datos | Validar grupo y motor
   ansible.builtin.assert:
     that:
-      - gp_context.family == 'database'
-      - gp_config.database_type in strategy_gp_database_dispatch
-      - gp_context.database_type == gp_config.database_type
-      - gp_adapter == gp_config.engine
+      - strategy_gp_database_context.family == 'database'
+      - strategy_gp_database_config.database_type in strategy_gp_database_dispatch
+      - strategy_gp_database_context.database_type == strategy_gp_database_config.database_type
+      - strategy_gp_database_adapter == strategy_gp_database_config.engine
+      - strategy_gp_database_config.rollback_policy == 'manual'
     quiet: true
   run_once: true
 
 - name: Base de datos | Validar motor del grupo
   ansible.builtin.assert:
     that:
-      - gp_adapter in strategy_gp_database_dispatch[gp_config.database_type]
+      - strategy_gp_database_adapter in strategy_gp_database_dispatch[strategy_gp_database_config.database_type]
     quiet: true
   run_once: true
 
@@ -31,15 +32,15 @@
         name: deploy_config_ops
         tasks_from: check_role
       vars:
-        deploy_config_ops_role: "{{ strategy_gp_database_dispatch[gp_config.database_type][gp_adapter] }}"
+        deploy_config_ops_role: "{{ strategy_gp_database_dispatch[strategy_gp_database_config.database_type][strategy_gp_database_adapter] }}"
     - name: Base de datos | Migrar una vez
       ansible.builtin.include_role:
-        name: "{{ strategy_gp_database_dispatch[gp_config.database_type][gp_adapter] }}"
+        name: "{{ strategy_gp_database_dispatch[strategy_gp_database_config.database_type][strategy_gp_database_adapter] }}"
         rolespec_validate: true
       vars:
         gp_context: "{{ __gp_context }}"
-        database_config: "{{ gp_config }}"
-        database_target: "{{ gp_targets.database_targets[gp_config.target_ref] }}"
+        database_config: "{{ strategy_gp_database_config | combine({'migration': strategy_gp_database_resources.migration}) }}"
+        database_target: "{{ strategy_gp_database_targets.database_targets[strategy_gp_database_config.target_ref] }}"
         gp_credentials: "{{ __gp_credentials }}"
       no_log: true
   rescue:
@@ -52,4 +53,4 @@
         name: artifact_ops
         tasks_from: cleanup
       vars:
-        artifact_ops_request_id: "{{ gp_context.request_id }}"
+        artifact_ops_request_id: "{{ strategy_gp_database_context.request_id }}"

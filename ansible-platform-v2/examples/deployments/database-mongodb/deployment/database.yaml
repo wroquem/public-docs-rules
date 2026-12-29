@@ -1,8 +1,0 @@
----
-database_type: nonrelational
-engine: mongodb
-migration:
-  tool: native
-  scripts:
-  - migrations/001-create-index.js
-target_ref: orders-document

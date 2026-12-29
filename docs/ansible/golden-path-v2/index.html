@@ -10,11 +10,11 @@
 .tw{overflow-x:auto}
 </style></head><body><header class="top"><div class="wrap"><h1>Golden Path v2: una entrada para todas las familias</h1></div></header><main class="wrap">
 <blockquote class="note">
-<p><strong>Estado: diseño propuesto (v2), pendiente de implementación. La versión implementada vigente es la v1</strong>: consulta el <a href="../v1/index.html">archivo de versiones</a>, la <a href="../v1/golden-path-deploy-k8s/index.html">guía v1</a>, la <a href="../golden-path-deploy-k8s/index.html">guía vigente de despliegue</a> y la <a href="../estrategia-credenciales-secretos/index.html">estrategia vigente de credenciales y secretos</a>.</p>
+<p><strong>Estado: implementación v2</strong>: consulta el <a href="../v1/index.html">archivo de versiones</a>, la <a href="../v1/golden-path-deploy-k8s/index.html">guía v1</a>, la <a href="../golden-path-deploy-k8s/index.html">guía vigente de despliegue</a> y la <a href="../estrategia-credenciales-secretos/index.html">estrategia vigente de credenciales y secretos</a>.</p>
 </blockquote>
 <p><a href="../../../index.html">Inicio</a> · <a href="ejemplos/index.html">Ejemplos completos</a> · <a href="adaptadores/index.html">Catálogo de adaptadores</a> · <a href="index.html">Versión HTML</a></p>
 <h2 id="contexto-y-problema">Contexto y problema</h2>
-<p>Una plataforma de desarrolladores (IDP) solo se comunica con Ansible Automation Platform (AAP) por API. Necesita un contrato JSON genérico para seis familias con atributos distintos: Kubernetes, Linux, Windows, API, base de datos y mobile. Mobile es candidata, aún sin confirmar: normalmente un pipeline de CI firma y publica la aplicación en las tiendas; no figura en las opciones del contrato. Cada proyecto conserva su configuración en <code>deployment/</code>. Un solo playbook de interfaz recibe la solicitud y delega la ejecución.</p>
+<p>Una plataforma de desarrolladores (IDP) solo se comunica con Ansible Automation Platform (AAP) por API. Usa un contrato JSON para cuatro familias: Kubernetes, Linux, API y base de datos. Windows es un track aparte, por definir. Cada proyecto conserva su configuración en <code>.deploy/</code>. Un solo playbook de interfaz recibe la solicitud y delega la ejecución.</p>
 <h2 id="decisiones">Decisiones</h2>
 <div class="tw"><table>
 <thead>
@@ -30,7 +30,7 @@
 </tr>
 <tr>
 <td>Configuración</td>
-<td>Índice y archivos nativos bajo <code>deployment/</code>, descargados en una revisión fija.</td>
+<td>Índice y archivos nativos bajo <code>.deploy/</code>, descargados en una revisión fija.</td>
 </tr>
 <tr>
 <td>Ejecución</td>
@@ -44,27 +44,24 @@
 <td>API</td>
 <td>Publica en el gateway; el backend tiene su propio despliegue y prueba de salud.</td>
 </tr>
-<tr>
-<td>Mobile</td>
-<td>Candidata, fuera de las opciones hasta su confirmación.</td>
-</tr>
+
 </tbody>
 </table></div>
 <h2 id="arquitectura">Arquitectura</h2>
 <figure tabindex="0"><div class="vbar"><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: Arquitectura Golden Path">Ampliar / Zoom</button></div>
 <svg role="img" aria-labelledby="architecture-title architecture-desc" viewBox="0 0 1200 620" xmlns="http://www.w3.org/2000/svg">
 <title id="architecture-title">Arquitectura Golden Path</title>
-<desc id="architecture-desc">La IDP pasa por la API de AAP y el job template al entorno de ejecución, el playbook, la estrategia, la familia, el adaptador y los roles atómicos. La estrategia y la familia usan roles comunes. El plano externo proporciona credenciales al entorno mediante un playbook propio o credenciales de AAP.</desc>
+<desc id="architecture-desc">La IDP pasa por la API de AAP y el job template al entorno de ejecución, el playbook, la estrategia, la familia y los roles atómicos, directamente o mediante un adaptador. La estrategia y la familia usan roles comunes. El plano externo proporciona credenciales al entorno mediante un playbook propio o credenciales de AAP.</desc>
 <defs><marker id="arrow-gp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#244f99"></path></marker></defs>
 <rect width="1200" height="620" fill="#eef3fb"></rect>
 <g fill="none" stroke="#244f99" stroke-width="3" marker-end="url(#arrow-gp)">
 <path d="M 140 80 H 180"></path><path d="M 320 80 H 360"></path><path d="M 530 80 H 570"></path><path d="M 760 80 H 800"></path><path d="M 980 80 H 1030 V 210 H 980"></path>
-<path d="M 800 210 H 760"></path><path d="M 570 210 H 530"></path><path d="M 360 210 H 320"></path>
+<path d="M 665 180 V 155 H 210 V 180"></path><path d="M 800 210 H 760"></path><path d="M 570 210 H 530"></path><path d="M 360 210 H 320"></path>
 <path d="M 890 240 V 337 H 825"></path><path d="M 665 240 V 300"></path>
 <path d="M 200 445 H 260"></path><path d="M 110 475 V 545 H 260"></path><path d="M 375 415 V 390 H 340 V 140 H 665 V 115"></path><path d="M 490 545 H 1115 V 30 H 665 V 45"></path>
 </g>
 <g fill="#fff" stroke="#244f99" stroke-width="2"><rect x="20" y="55" width="120" height="50"></rect><rect x="180" y="55" width="140" height="50"></rect><rect x="360" y="45" width="170" height="70"></rect><rect x="570" y="45" width="190" height="70"></rect><rect x="800" y="45" width="180" height="70"></rect><rect x="800" y="180" width="180" height="60"></rect><rect x="570" y="180" width="190" height="60"></rect><rect x="360" y="180" width="170" height="60"></rect><rect x="100" y="180" width="220" height="60"></rect><rect x="475" y="300" width="350" height="75"></rect><rect x="20" y="415" width="180" height="60"></rect><rect x="260" y="415" width="230" height="60"></rect><rect x="260" y="515" width="230" height="60"></rect></g>
-<g fill="#1f2430" font-family="sans-serif" font-size="16" text-anchor="middle"><text x="80" y="86">IDP</text><text x="250" y="86">API de AAP</text><text x="445" y="73"><tspan x="445">Job template</tspan><tspan x="445" dy="21">o workflow</tspan></text><text x="665" y="73"><tspan x="665">Execution</tspan><tspan x="665" dy="21">Environment</tspan></text><text x="890" y="73"><tspan x="890">Playbook de</tspan><tspan x="890" dy="21">interfaz</tspan></text><text x="890" y="205"><tspan x="890">strategy_</tspan><tspan x="890" dy="21">golden_path</tspan></text><text x="665" y="205"><tspan x="665">strategy_gp_</tspan><tspan x="665" dy="21">familia</tspan></text><text x="445" y="205"><tspan x="445">familia_adapter_</tspan><tspan x="445" dy="21">tecnologia</tspan></text><text x="210" y="216">Roles atómicos _ops</text><text x="650" y="326"><tspan x="650">Atómicos comunes: inventario, fuente,</tspan><tspan x="650" dy="21">configuración, lock y registro</tspan></text><text x="110" y="440"><tspan x="110">Plano externo de</tspan><tspan x="110" dy="21">credenciales</tspan></text><text x="375" y="440"><tspan x="375">Playbook propio</tspan><tspan x="375" dy="21">de secretos</tspan></text><text x="375" y="551">Credenciales de AAP</text></g>
+<g fill="#1f2430" font-family="sans-serif" font-size="16" text-anchor="middle"><text x="80" y="86">IDP</text><text x="250" y="86">API de AAP</text><text x="445" y="73"><tspan x="445">Job template</tspan></text><text x="665" y="73"><tspan x="665">Execution</tspan><tspan x="665" dy="21">Environment</tspan></text><text x="890" y="73"><tspan x="890">Playbook de</tspan><tspan x="890" dy="21">interfaz</tspan></text><text x="890" y="205"><tspan x="890">strategy_gp_</tspan><tspan x="890" dy="21">dispatcher</tspan></text><text x="665" y="205"><tspan x="665">strategy_gp_</tspan><tspan x="665" dy="21">familia</tspan></text><text x="445" y="205"><tspan x="445">familia_adapter_</tspan><tspan x="445" dy="21">tecnologia</tspan></text><text x="210" y="216">Roles atómicos _ops</text><text x="650" y="326"><tspan x="650">Atómicos comunes: inventario, fuente,</tspan><tspan x="650" dy="21">configuración, lock y registro</tspan></text><text x="110" y="440"><tspan x="110">Plano externo de</tspan><tspan x="110" dy="21">credenciales</tspan></text><text x="375" y="440"><tspan x="375">Playbook propio</tspan><tspan x="375" dy="21">de secretos</tspan></text><text x="375" y="551">Credenciales de AAP</text></g>
 </svg><figcaption>La entrada y la familia coordinan roles atómicos comunes; el adaptador usa roles atómicos de tecnología. Las credenciales llegan resueltas desde el plano externo.</figcaption></figure>
 
 <p>El EE es el entorno de ejecución, no una capa. La entrada descarga y valida el proyecto; la familia controla el ciclo y la recuperación; el adaptador traduce la configuración tecnológica a operaciones. Los fallos atómicos suben a la familia.</p>
@@ -85,7 +82,7 @@
 </tr>
 <tr>
 <td>2</td>
-<td><code>strategy_golden_path</code>, <code>strategy_gp_&lt;familia&gt;</code>, adaptadores</td>
+<td><code>strategy_gp_dispatcher</code>, <code>strategy_gp_&lt;familia&gt;</code>, adaptadores</td>
 <td>Despacho y orquestación; la familia aplica preflight, <code>block</code>, <code>rescue</code> y <code>always</code>, incluido rollback cuando sea posible.</td>
 </tr>
 <tr>
@@ -95,32 +92,29 @@
 </tr>
 </tbody>
 </table></div>
-<p>Las variables operativas obligatorias se declaran con <code>required: true</code> en <code>meta/argument_specs.yml</code>, nunca en <code>defaults/</code>. Los puntos de entrada alternativos con <code>tasks_from</code> tienen su propia especificación. El checker actual reconoce la capa 2 por <code>strategy_*</code>; queda abierta la decisión de aceptar <code>*_adapter_*</code> o nombrar los adaptadores <code>strategy_&lt;familia&gt;_adapter_&lt;tecnología&gt;</code>.</p>
+<p>Las variables operativas obligatorias se declaran con <code>required: true</code> en <code>meta/argument_specs.yml</code>, nunca en <code>defaults/</code>. Los puntos de entrada alternativos con <code>tasks_from</code> tienen su propia especificación. Solo Linux y base de datos tienen adaptadores. Kubernetes y API llaman directamente a roles atómicos. <code>vars/</code> solo admite tablas de despacho cerradas o constantes internas declaradas explícitamente en la lista permitida del checker; los valores operativos, de entorno o de cliente vienen desde afuera y son obligatorios en el argument spec.</p>
 <p>El playbook propuesto conserva el patrón de guardia de inventario:</p>
 <pre><code class="language-yaml">---
 - name: Golden Path
   hosts: localhost,all
   gather_facts: false
   roles:
-    - strategy_golden_path
+    - strategy_gp_dispatcher
 </code></pre>
 <p><code>hosts: localhost,all</code> garantiza que el play corra aunque falte el destino. <code>inventory_guard_ops</code> valida inventario, límite y ambiente antes de conectar y excluye hosts que no sean destino. La conexión proviene del inventario.</p>
 <h2 id="arbol-de-la-coleccion">Árbol de la colección</h2>
-<p>Este árbol es <strong>propuesto y todavía no existe</strong>; los nombres y esquemas requieren implementación y revisión.</p>
-<pre><code class="language-text">ansible-platform/
+<p>Este árbol refleja la implementación v2. El catálogo contiene 27 roles y 12 esquemas JSON en <code>schemas/</code>, además del esquema de valores del chart.</p>
+<pre><code class="language-text">ansible-platform-v2/
 ├── playbooks/golden-path.yml
-├── execution-environments/{platform,windows}/execution-environment.yml
+├── execution-environments/platform/execution-environment.yml
 ├── roles/
-│   ├── strategy_golden_path/{meta,tasks,vars}/
-│   ├── strategy_gp_{k8s,linux,windows,api,database}/
-│   ├── k8s_adapter_helm/
+│   ├── strategy_gp_dispatcher/{meta,tasks,vars}/
+│   ├── strategy_gp_{k8s,linux,api,database}/
 │   ├── linux_adapter_{nodejs,python,websphere,weblogic}/
-│   ├── windows_adapter_{iis,service}/
-│   ├── api_adapter_gateway/
 │   ├── database_adapter_{oracle,postgresql,teradata,mongodb}/
-│   └── {inventory_guard,deploy_source,deploy_config,lock,deploy_record,artifact,credentials,healthcheck,k8s,iis,windows_service,api_gateway,db_migration,weblogic}_ops/
+│   └── {inventory_guard,deploy_source,deploy_config,lock,deploy_record,artifact,credentials,healthcheck,k8s,linux_service,websphere,weblogic,api_gateway,db_migration}_ops/
 ├── schemas/{request,golden-path}.schema.json
-├── schemas/{linux,windows,api,database}/
+├── schemas/{linux,api,database}/
 └── charts/k8s-app/{Chart.yaml,values.yaml,values.schema.json,templates/}
 </code></pre>
 <h2 id="contrato-json-y-survey">Contrato JSON y survey</h2>
@@ -128,6 +122,7 @@
 <pre><code class="language-json">{
   &quot;extra_vars&quot;: {
     &quot;gp_family&quot;: &quot;linux&quot;,
+    &quot;gp_adapter&quot;: &quot;nodejs&quot;,
     &quot;gp_project&quot;: &quot;orders&quot;,
     &quot;gp_ref&quot;: &quot;4f2a9c7d1e8b6035a4c2d9e7f1b3086a5c4d2e10&quot;,
     &quot;gp_environment&quot;: &quot;prod&quot;,
@@ -136,12 +131,13 @@
   &quot;inventory&quot;: 12
 }
 </code></pre>
-<p><code>gp_ref</code> es un SHA completo o un tag, no una rama. Se recomienda exigir SHA en producción porque un tag puede moverse; se registra siempre el commit resuelto y se verifica su pertenencia a una rama protegida en producción. El survey contiene solo estas cinco variables, con opciones cerradas para familia y ambiente; los campos de texto tienen formato y longitud validados, sin variables libres. Se desactiva <code>ask_variables_on_launch</code> y se habilita <code>ask_inventory_on_launch</code>; credencial, límite y EE no se pueden elegir al lanzar. El rol valida de nuevo el contrato y la autorización mediante un JSON Schema cerrado. Las variables adicionales tienen precedencia máxima: no se acepta Jinja ni variables internas, de conexión o credenciales.</p>
+<p><code>gp_ref</code> es un SHA completo o un tag, no una rama. Se recomienda exigir SHA en producción porque un tag puede moverse; se registra siempre el commit resuelto. El survey contiene solo estas seis variables, con opciones cerradas para familia y ambiente; los campos de texto tienen formato y longitud validados, sin variables libres. Se desactiva <code>ask_variables_on_launch</code> y se habilita <code>ask_inventory_on_launch</code>; credencial, límite y EE no se pueden elegir al lanzar. El rol valida de nuevo el contrato y la autorización mediante un JSON Schema cerrado. Las variables adicionales tienen precedencia máxima: no se acepta Jinja ni variables internas, de conexión o credenciales.</p>
 <pre><code class="language-yaml"># Fragmento propuesto de meta/argument_specs.yml
 argument_specs:
   main:
     options:
-      gp_family: {type: str, required: true, choices: [k8s, linux, windows, api, database]}
+      gp_family: {type: str, required: true, choices: [k8s, linux, api, database]}
+      gp_adapter: {type: str, required: false}
       gp_project: {type: str, required: true}
       gp_ref: {type: str, required: true}
       gp_environment: {type: str, required: true, choices: [dev, staging, prod]}
@@ -149,7 +145,7 @@ argument_specs:
       gp_platform: {type: dict, required: true}
 </code></pre>
 <p><code>gp_platform</code> procede del inventario y contiene catálogo y destinos permitidos; los valores sensibles llegan por separado desde el plano externo, no desde la solicitud. Las tablas de despacho se mantienen en <code>vars/main.yml</code> revisado con el código.</p>
-<p>La siguiente representación declarativa es propuesta; el survey de cada track debe restringir sus familias y el workflow único puede aceptar las cinco.</p>
+<p>El survey del job template acepta las cuatro familias.</p>
 <pre><code class="language-yaml"># Representación declarativa como código del job template
 job_template:
   name: golden-path
@@ -165,15 +161,16 @@ job_template:
 survey_spec:
   name: Solicitud Golden Path
   spec:
-    - {variable: gp_family, question_name: Familia, type: multiplechoice, choices: &quot;k8s\nlinux\nwindows\napi\ndatabase&quot;, required: true}
+    - {variable: gp_family, question_name: Familia, type: multiplechoice, choices: &quot;k8s\nlinux\napi\ndatabase&quot;, required: true}
+    - {variable: gp_adapter, question_name: Adaptador, type: text, required: false}
     - {variable: gp_project, question_name: Proyecto, type: text, min: 1, max: 100, required: true}
     - {variable: gp_ref, question_name: Commit o tag, type: text, min: 1, max: 128, required: true}
     - {variable: gp_environment, question_name: Ambiente, type: multiplechoice, choices: &quot;dev\nstaging\nprod&quot;, required: true}
     - {variable: gp_request_id, question_name: ID de solicitud, type: text, min: 36, max: 36, required: true}
 </code></pre>
-<h2 id="deployment-e-indice">deployment/ e índice</h2>
-<p>Tras validar el contrato de la solicitud, la primera precondición sobre los datos del proyecto es descargar <strong>solo</strong> <code>deployment/</code> en el ref fijado con <code>deploy_source_ops</code> y un token de solo lectura ya resuelto externamente, sin ponerlo en URL ni argumentos; se registra el commit resuelto incluso ante fallo. Puede usarse sparse checkout o un archive del proveedor Git, con límites de tamaño y verificación del SHA.</p>
-<pre><code class="language-yaml"># deployment/golden-path.yaml
+<h2 id="deployment-e-indice">.deploy/ e índice</h2>
+<p>Tras validar el contrato de la solicitud, la primera precondición sobre los datos del proyecto es descargar <strong>solo</strong> <code>.deploy/</code> en el ref fijado con <code>deploy_source_ops</code> y un token de solo lectura ya resuelto externamente, sin ponerlo en URL ni argumentos; se registra el commit resuelto al iniciar el despliegue. Se usa sparse checkout y el token debe tener permisos de solo lectura.</p>
+<pre><code class="language-yaml"># .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
 kind: GoldenPathDeployment
 metadata:
@@ -181,10 +178,9 @@ metadata:
 spec:
   family: linux
   adapter: nodejs
-  files: [linux.yaml]
 </code></pre>
-<p>El índice debe coincidir con proyecto y familia. Para varias familias se admite <code>deployment/&lt;familia&gt;/golden-path.yaml</code>; se rechaza la ambigüedad si también aplica el índice raíz. Cada archivo usa formato nativo de su tecnología: <code>values.yaml</code> para Helm y YAML propio para Linux, Windows, API o BD. Helm valida los valores sin modificarlos con <code>values.schema.json</code> del chart; el índice y cada familia/adaptador usan JSON Schema con <code>additionalProperties: false</code>. La lectura no usa <code>include_vars</code>: se conserva en una estructura acotada, sin volcar claves al espacio global.</p>
-<p>Se rechazan rutas fuera de <code>deployment/</code>, enlaces simbólicos, Jinja y claves desconocidas; también se verifican las inclusiones transitivas de archivos. Los YAML no pueden pisar conexión ni credenciales. Los secretos aparecen solo como referencias autorizadas: un proceso externo entrega los valores ya resueltos, y el despliegue no consulta el gestor de secretos. Consulta los <a href="ejemplos/index.html">ejemplos completos</a>.</p>
+<p>El índice debe coincidir con proyecto, familia y adaptador de la solicitud. Se leen exactamente dos archivos de configuración: <code>.deploy/golden-path.yaml</code> y <code>values.yaml</code>, <code>linux.yaml</code>, <code>database.yaml</code> o <code>api.yaml</code>. OpenAPI y las migraciones son recursos referenciados y sus rutas deben permanecer dentro de <code>.deploy/</code>. Cada archivo usa formato nativo de su tecnología: <code>values.yaml</code> para Helm y YAML propio para Linux, API o BD. Helm valida los valores sin modificarlos con <code>values.schema.json</code> del chart; el índice y cada familia/adaptador usan JSON Schema con <code>additionalProperties: false</code>. La lectura no usa <code>include_vars</code>: se conserva en una estructura acotada, sin volcar claves al espacio global.</p>
+<p>Se rechazan rutas fuera de <code>.deploy/</code>, enlaces simbólicos, Jinja y claves desconocidas; también se verifican las inclusiones transitivas de archivos. Los YAML no pueden pisar conexión ni credenciales. Los secretos aparecen solo como referencias autorizadas: un proceso externo entrega los valores ya resueltos, y el despliegue no consulta el gestor de secretos. Consulta los <a href="ejemplos/index.html">ejemplos completos</a>.</p>
 <h2 id="enlace-dinamico">Enlace dinámico</h2>
 <p><code>import_playbook</code> es estático, se resuelve al parsear y solo se admite en el nivel superior; no existe <code>include_playbook</code>. En cambio <code>include_role</code> es dinámico y su <code>name</code> acepta una variable. El despacho sigue esta secuencia:</p>
 <ol>
@@ -194,22 +190,21 @@ spec:
 <li>Invocarlo con <code>rolespec_validate: true</code> y argumentos completos.</li>
 </ol>
 <pre><code class="language-yaml"># Tabla de despacho propuesta para la entrada
-strategy_golden_path_dispatch:
+strategy_gp_dispatcher_dispatch:
   k8s: strategy_gp_k8s
   linux: strategy_gp_linux
-  windows: strategy_gp_windows
   api: strategy_gp_api
   database: strategy_gp_database
 # Invocación tras validar y comprobar existencia
 # ansible.builtin.include_role:
-#   name: &quot;{{ strategy_golden_path_dispatch[gp_family] }}&quot;
+#   name: &quot;{{ strategy_gp_dispatcher_dispatch[gp_family] }}&quot;
 #   rolespec_validate: true
 </code></pre>
 <p>Ansible valida <code>argument_specs</code> antes de las tasks, pero las dependencias de <code>meta/main.yml</code> corren antes incluso de esa validación. Solo la entrada declara <code>inventory_guard_ops</code> como dependencia, y este valida por sí mismo lo mínimo sin resolver secretos. Familias y adaptadores no declaran dependencias: reciben valores completos después de la validación. Las claves permitidas se cierran en JSON Schema, ya que los argument specs no cierran todas las variables globales.</p>
-<h2 id="ejemplos-de-roles-propuestos">Ejemplos de roles propuestos</h2>
-<p>Los siguientes contratos son ilustrativos y todavía no están implementados. Los atómicos devuelven facts internos <code>__gp_</code>; cada entrada alternativa requiere su propio argument spec. Los valores sensibles se pasan desde fuera. Las tareas de limpieza deben ser idempotentes y los fallos de auditoría o liberación requieren tratamiento y pruebas de implementación.</p>
-<h3 id="strategy_golden_path">strategy_golden_path</h3>
-<p><code>roles/strategy_golden_path/meta/argument_specs.yml</code></p>
+<h2 id="ejemplos-de-roles-propuestos">Roles implementados</h2>
+<p>Los siguientes fragmentos describen los roles implementados. Los atómicos devuelven facts internos <code>__gp_</code>; cada entrada alternativa requiere su propio argument spec. Los valores sensibles se pasan desde fuera. Las tareas de limpieza deben ser idempotentes y los fallos de auditoría o liberación requieren tratamiento y pruebas de implementación.</p>
+<h3 id="strategy_gp_dispatcher">strategy_gp_dispatcher</h3>
+<p><code>roles/strategy_gp_dispatcher/meta/argument_specs.yml</code></p>
 <pre><code class="language-yaml">---
 argument_specs:
   main:
@@ -218,7 +213,10 @@ argument_specs:
       gp_family:
         type: str
         required: true
-        choices: [k8s, linux, windows, api, database]
+        choices: [k8s, linux, api, database]
+      gp_adapter:
+        type: str
+        required: false
       gp_project:
         type: str
         required: true
@@ -240,26 +238,24 @@ argument_specs:
         type: dict
         required: true
         no_log: true
-        description: Valores resueltos por el plano externo
-</code></pre>
+        description: Valores resueltos por el plano externo</code></pre>
 <p><code>gp_platform</code> viene del inventario; <code>gp_credentials</code> contiene valores ya resueltos fuera del Golden Path. Las tablas de despacho viven en <code>vars/main.yml</code> de cada rol, revisadas con el código. No se usan <code>defaults/</code> para variables operativas.</p>
 <pre><code class="language-yaml">---
-# strategy_golden_path/vars/main.yml
-strategy_golden_path_dispatch:
+# strategy_gp_dispatcher/vars/main.yml
+strategy_gp_dispatcher_dispatch:
   k8s: strategy_gp_k8s
   linux: strategy_gp_linux
-  windows: strategy_gp_windows
   api: strategy_gp_api
   database: strategy_gp_database
 </code></pre>
-<p><code>roles/strategy_golden_path/tasks/main.yml</code></p>
+<p><code>roles/strategy_gp_dispatcher/tasks/main.yml</code></p>
 <pre><code class="language-yaml">---
 - name: Entrada | Inicializar estado
   ansible.builtin.set_fact:
-    __gp_status: failed
-    __gp_locked: false
+    __gp_dispatcher_status: failed
+    __gp_dispatcher_locked: false
     __gp_source: {}
-    __gp_credentials: &quot;{{ gp_credentials }}&quot;
+    __gp_dispatcher_credentials: &quot;{{ gp_credentials }}&quot;
   no_log: true
 
 - name: Entrada | Ejecución auditada
@@ -270,64 +266,73 @@ strategy_golden_path_dispatch:
         tasks_from: request
       vars:
         deploy_config_ops_request:
-          family: &quot;{{ gp_family }}&quot;
-          project: &quot;{{ gp_project }}&quot;
-          ref: &quot;{{ gp_ref }}&quot;
-          environment: &quot;{{ gp_environment }}&quot;
-          requestId: &quot;{{ gp_request_id }}&quot;
+          gp_family: &quot;{{ gp_family }}&quot;
+          gp_project: &quot;{{ gp_project }}&quot;
+          gp_adapter: &quot;{{ gp_adapter | default(omit, true) }}&quot;
+          gp_ref: &quot;{{ gp_ref }}&quot;
+          gp_environment: &quot;{{ gp_environment }}&quot;
+          gp_request_id: &quot;{{ gp_request_id }}&quot;
         deploy_config_ops_platform: &quot;{{ gp_platform }}&quot;
 
-    - name: Entrada | Descargar deployment/ en una revisión fija
+    - name: Entrada | Descargar solo .deploy/ con sparse checkout de SHA o tag y token de lectura
       ansible.builtin.include_role:
         name: deploy_source_ops
         tasks_from: fetch
-        apply:
-          no_log: true
       vars:
         deploy_source_ops_repository: &quot;{{ __gp_request.repository }}&quot;
         deploy_source_ops_ref: &quot;{{ gp_ref }}&quot;
-        deploy_source_ops_path: deployment
+        deploy_source_ops_path: .deploy
         deploy_source_ops_family: &quot;{{ gp_family }}&quot;
         deploy_source_ops_token: &quot;{{ gp_credentials.git_token }}&quot;
       run_once: true
       no_log: true
 
-    - name: Entrada | Cargar índice y validar archivos
+    - name: Entrada | Leer golden-path.yaml y archivo nativo, validar esquemas y extraer variables
       ansible.builtin.include_role:
         name: deploy_config_ops
         tasks_from: load
       vars:
         deploy_config_ops_directory: &quot;{{ __gp_source.directory }}&quot;
         deploy_config_ops_family: &quot;{{ gp_family }}&quot;
+        deploy_config_ops_adapter: &quot;{{ gp_adapter | default(none, true) }}&quot;
         deploy_config_ops_project: &quot;{{ gp_project }}&quot;
         deploy_config_ops_environment: &quot;{{ gp_environment }}&quot;
-        deploy_config_ops_dispatch: &quot;{{ strategy_golden_path_dispatch }}&quot;
+        deploy_config_ops_platform: &quot;{{ gp_platform }}&quot;
+        deploy_config_ops_dispatch: &quot;{{ strategy_gp_dispatcher_dispatch }}&quot;
+      run_once: true
+
+    - name: Entrada | Exigir al menos un host Linux autorizado seleccionado
+      ansible.builtin.assert:
+        that:
+          - __gp_targets.hosts | intersect(ansible_play_hosts_all) | length &gt; 0
+        quiet: true
+      when: gp_family == &#x27;linux&#x27;
       run_once: true
 
     - name: Entrada | Resolver clave del lock
       ansible.builtin.set_fact:
-        __gp_lock_key: &quot;{{ __gp_targets.database_lock_key if gp_family == 'database' else [gp_environment, gp_project, gp_family] | join('/') }}&quot;
+        __gp_dispatcher_lock_key: &quot;{{ __gp_targets.database_lock_key if gp_family == &#x27;database&#x27; else [gp_environment, gp_project, gp_family] | join(&#x27;/&#x27;) }}&quot;
 
     - name: Entrada | Tomar lock con la clave resuelta
       ansible.builtin.include_role:
         name: lock_ops
         tasks_from: acquire
       vars:
-        lock_ops_key: &quot;{{ __gp_lock_key }}&quot;
+        lock_ops_key: &quot;{{ __gp_dispatcher_lock_key }}&quot;
         lock_ops_owner: &quot;{{ gp_request_id }}&quot;
         lock_ops_backend: &quot;{{ gp_platform.lock_backend }}&quot;
       run_once: true
 
     - name: Entrada | Marcar lock adquirido
       ansible.builtin.set_fact:
-        __gp_locked: true
+        __gp_dispatcher_locked: true
 
     - name: Entrada | Comprobar que la ruta existe
       ansible.builtin.include_role:
         name: deploy_config_ops
         tasks_from: check_role
       vars:
-        deploy_config_ops_role: &quot;{{ strategy_golden_path_dispatch[gp_family] }}&quot;
+        deploy_config_ops_role: &quot;{{ strategy_gp_dispatcher_dispatch[gp_family] }}&quot;
 
     - name: Entrada | Registrar inicio
       ansible.builtin.include_role:
@@ -338,75 +343,160 @@ strategy_golden_path_dispatch:
         deploy_record_ops_commit: &quot;{{ __gp_source.commit }}&quot;
       run_once: true
 
-    - name: Entrada | Enrutar a la familia
+    - name: Entrada | Ejecutar familia k8s
       ansible.builtin.include_role:
-        name: &quot;{{ strategy_golden_path_dispatch[gp_family] }}&quot;
-        apply:
-          no_log: true
+        name: strategy_gp_k8s
         rolespec_validate: true
+      run_once: true
+      when: gp_family == &#x27;k8s&#x27; and strategy_gp_dispatcher_dispatch[gp_family] == &#x27;strategy_gp_k8s&#x27;
       vars:
-        gp_context:
+        strategy_gp_k8s_context:
           request_id: &quot;{{ gp_request_id }}&quot;
           project: &quot;{{ gp_project }}&quot;
           environment: &quot;{{ gp_environment }}&quot;
           family: &quot;{{ gp_family }}&quot;
           commit: &quot;{{ __gp_source.commit }}&quot;
           directory: &quot;{{ __gp_source.directory }}&quot;
-          database_type: &quot;{{ __gp_index.spec.database_type | default('') }}&quot;
-        gp_adapter: &quot;{{ __gp_index.spec.adapter }}&quot;
-        gp_config: &quot;{{ __gp_config }}&quot;
-        gp_targets: &quot;{{ __gp_targets }}&quot;
-        gp_credentials: &quot;{{ __gp_credentials }}&quot;
+        strategy_gp_k8s_config: &quot;{{ __gp_family_vars.strategy_gp_k8s_config }}&quot;
+        strategy_gp_k8s_resources: &quot;{{ __gp_family_vars.strategy_gp_k8s_resources }}&quot;
+        strategy_gp_k8s_targets: &quot;{{ __gp_family_vars.strategy_gp_k8s_targets }}&quot;
+        strategy_gp_k8s_credentials: &quot;{{ __gp_dispatcher_credentials }}&quot;
+      no_log: true
+
+    - name: Entrada | Ejecutar familia linux
+      ansible.builtin.include_role:
+        name: strategy_gp_linux
+        rolespec_validate: true
+      when:
+        - gp_family == &#x27;linux&#x27;
+        - strategy_gp_dispatcher_dispatch[gp_family] == &#x27;strategy_gp_linux&#x27;
+        - inventory_hostname in __gp_targets.hosts
+      vars:
+        strategy_gp_linux_context:
+          request_id: &quot;{{ gp_request_id }}&quot;
+          project: &quot;{{ gp_project }}&quot;
+          environment: &quot;{{ gp_environment }}&quot;
+          family: &quot;{{ gp_family }}&quot;
+          commit: &quot;{{ __gp_source.commit }}&quot;
+          directory: &quot;{{ __gp_source.directory }}&quot;
+        strategy_gp_linux_config: &quot;{{ __gp_family_vars.strategy_gp_linux_config }}&quot;
+        strategy_gp_linux_targets: &quot;{{ __gp_family_vars.strategy_gp_linux_targets }}&quot;
+        strategy_gp_linux_credentials: &quot;{{ __gp_dispatcher_credentials }}&quot;
+        strategy_gp_linux_adapter: &quot;{{ __gp_family_vars.strategy_gp_linux_adapter }}&quot;
+      no_log: true
+
+    - name: Entrada | Ejecutar familia database
+      ansible.builtin.include_role:
+        name: strategy_gp_database
+        rolespec_validate: true
+      run_once: true
+      when: gp_family == &#x27;database&#x27; and strategy_gp_dispatcher_dispatch[gp_family] == &#x27;strategy_gp_database&#x27;
+      vars:
+        strategy_gp_database_context:
+          request_id: &quot;{{ gp_request_id }}&quot;
+          project: &quot;{{ gp_project }}&quot;
+          environment: &quot;{{ gp_environment }}&quot;
+          family: &quot;{{ gp_family }}&quot;
+          commit: &quot;{{ __gp_source.commit }}&quot;
+          directory: &quot;{{ __gp_source.directory }}&quot;
+          database_type: &quot;{{ __gp_config.database_type }}&quot;
+        strategy_gp_database_config: &quot;{{ __gp_family_vars.strategy_gp_database_config }}&quot;
+        strategy_gp_database_resources: &quot;{{ __gp_family_vars.strategy_gp_database_resources }}&quot;
+        strategy_gp_database_targets: &quot;{{ __gp_family_vars.strategy_gp_database_targets }}&quot;
+        strategy_gp_database_credentials: &quot;{{ __gp_dispatcher_credentials }}&quot;
+        strategy_gp_database_adapter: &quot;{{ __gp_family_vars.strategy_gp_database_adapter }}&quot;
+      no_log: true
+
+    - name: Entrada | Ejecutar familia api
+      ansible.builtin.include_role:
+        name: strategy_gp_api
+        rolespec_validate: true
+      run_once: true
+      when: gp_family == &#x27;api&#x27; and strategy_gp_dispatcher_dispatch[gp_family] == &#x27;strategy_gp_api&#x27;
+      vars:
+        strategy_gp_api_context:
+          request_id: &quot;{{ gp_request_id }}&quot;
+          project: &quot;{{ gp_project }}&quot;
+          environment: &quot;{{ gp_environment }}&quot;
+          family: &quot;{{ gp_family }}&quot;
+          commit: &quot;{{ __gp_source.commit }}&quot;
+          directory: &quot;{{ __gp_source.directory }}&quot;
+        strategy_gp_api_config: &quot;{{ __gp_family_vars.strategy_gp_api_config }}&quot;
+        strategy_gp_api_resources: &quot;{{ __gp_family_vars.strategy_gp_api_resources }}&quot;
+        strategy_gp_api_targets: &quot;{{ __gp_family_vars.strategy_gp_api_targets }}&quot;
+        strategy_gp_api_credentials: &quot;{{ __gp_dispatcher_credentials }}&quot;
       no_log: true
 
     - name: Entrada | Marcar éxito
       ansible.builtin.set_fact:
-        __gp_status: succeeded
+        __gp_dispatcher_status: succeeded
   rescue:
     - name: Entrada | Conservar el error
       ansible.builtin.set_fact:
-        __gp_status: failed
-        __gp_error: &quot;{{ ansible_failed_task.name | default('desconocida') }}&quot;
+        __gp_dispatcher_status: failed
+        __gp_dispatcher_error: &quot;{{ ansible_failed_task.name | default(&#x27;desconocida&#x27;) }}&quot;
 
     - name: Entrada | Propagar el error
       ansible.builtin.fail:
-        msg: &quot;Falló el Golden Path en: {{ __gp_error }}&quot;
+        msg: &quot;Falló el Golden Path en: {{ __gp_dispatcher_error }}&quot;
   always:
-    - name: Entrada | Publicar resultado
-      ansible.builtin.include_role:
-        name: deploy_record_ops
-        tasks_from: finish
-      vars:
-        deploy_record_ops_request_id: &quot;{{ gp_request_id }}&quot;
-        deploy_record_ops_status: &quot;{{ __gp_status }}&quot;
-      run_once: true
-
-    - name: Entrada | Liberar lock si pertenece a esta solicitud
-      ansible.builtin.include_role:
-        name: lock_ops
-        tasks_from: release
-      vars:
-        lock_ops_key: &quot;{{ __gp_lock_key }}&quot;
-        lock_ops_owner: &quot;{{ gp_request_id }}&quot;
-        lock_ops_backend: &quot;{{ gp_platform.lock_backend }}&quot;
-      run_once: true
-      when: __gp_locked | default(false)
-
-    - name: Entrada | Eliminar temporales
-      ansible.builtin.include_role:
-        name: deploy_source_ops
-        tasks_from: cleanup
-      run_once: true
-</code></pre>
-<p><code>deploy_config_ops</code> con <code>tasks_from: request</code> publica <code>__gp_request</code> con el repositorio resuelto desde el catálogo y la referencia de credencial Git. <code>deploy_source_ops</code> publica <code>__gp_source</code> con directorio y commit; <code>deploy_config_ops</code> con <code>tasks_from: load</code> publica <code>__gp_index</code>, <code>__gp_config</code> y <code>__gp_targets</code> tras validar índice, configuración y destinos autorizados. Para BD, <code>__gp_targets.database_lock_key</code> identifica la base destino de forma estable y autorizada. La plataforma relaciona la referencia Git con el token resuelto.</p>
+    - name: Entrada | Inicializar errores de cierre
+      ansible.builtin.set_fact:
+        __gp_dispatcher_cleanup_failed: false
+    - name: Entrada | Publicar resultado de forma independiente
+      block:
+        - name: Entrada | Publicar resultado
+          ansible.builtin.include_role:
+            name: deploy_record_ops
+            tasks_from: finish
+          vars:
+            deploy_record_ops_request_id: &quot;{{ gp_request_id }}&quot;
+            deploy_record_ops_status: &quot;{{ __gp_dispatcher_status }}&quot;
+          run_once: true
+      rescue:
+        - name: Entrada | Registrar fallo de publicación
+          ansible.builtin.set_fact:
+            __gp_dispatcher_cleanup_failed: true
+    - name: Entrada | Liberar lock de forma independiente
+      block:
+        - name: Entrada | Liberar lock propio
+          ansible.builtin.include_role:
+            name: lock_ops
+            tasks_from: release
+          vars:
+            lock_ops_key: &quot;{{ __gp_dispatcher_lock_key }}&quot;
+            lock_ops_owner: &quot;{{ gp_request_id }}&quot;
+            lock_ops_backend: &quot;{{ gp_platform.lock_backend }}&quot;
+          run_once: true
+          when: __gp_dispatcher_locked | default(false)
+      rescue:
+        - name: Entrada | Registrar fallo de liberación
+          ansible.builtin.set_fact:
+            __gp_dispatcher_cleanup_failed: true
+    - name: Entrada | Limpiar fuente de forma independiente
+      block:
+        - name: Entrada | Eliminar temporales
+          ansible.builtin.include_role:
+            name: deploy_source_ops
+            tasks_from: cleanup
+          run_once: true
+      rescue:
+        - name: Entrada | Registrar fallo de limpieza
+          ansible.builtin.set_fact:
+            __gp_dispatcher_cleanup_failed: true
+    - name: Entrada | Informar errores de cierre
+      ansible.builtin.fail:
+        msg: Falló la publicación, liberación o limpieza del Golden Path
+      when: __gp_dispatcher_cleanup_failed</code></pre>
+<p><code>deploy_config_ops</code> con <code>tasks_from: request</code> publica <code>__gp_request</code> con el repositorio resuelto desde el catálogo y la referencia de credencial Git. <code>deploy_source_ops</code> publica <code>__gp_source</code> con directorio y commit; <code>deploy_config_ops</code> con <code>tasks_from: load</code> publica <code>__gp_index</code>, <code>__gp_config</code>, <code>__gp_targets</code> y <code>__gp_family_vars</code> tras validar índice, configuración y destinos autorizados. Para BD, <code>__gp_targets.database_lock_key</code> identifica la base destino de forma estable y autorizada. La plataforma relaciona la referencia Git con el token resuelto.</p>
 <p>La dependencia se ejecuta antes de la validación del rol y comprueba por sí sola el inventario, sin resolver secretos.</p>
-<pre><code class="language-yaml"># strategy_golden_path/meta/main.yml
+<pre><code class="language-yaml"># strategy_gp_dispatcher/meta/main.yml
 dependencies:
   - role: inventory_guard_ops
 </code></pre>
 <p>La entrada valida la solicitud, obtiene y valida la fuente, resuelve y adquiere el lock, comprueba la ruta, registra el inicio y despacha. Ante error conserva solo el nombre seguro de la fase; en <code>always</code> publica el resultado, libera el lock propio y limpia. El registro final debe tolerar un inicio incompleto; la implementación debe garantizar que un fallo en una tarea de <code>always</code> no impida las demás. Para BD la clave de lock debe ser la base destino, resuelta antes de adquirirlo.</p>
 <h3 id="strategy_gp_linux">strategy_gp_linux</h3>
-<p><code>strategy_gp_linux</code> declara en su argument spec <code>gp_context</code>, <code>gp_adapter</code>, <code>gp_config</code>, <code>gp_targets</code> y <code>gp_credentials</code> como obligatorios; <code>gp_credentials</code> lleva <code>no_log: true</code>, con <code>choices: [nodejs, python, websphere, weblogic]</code> para <code>gp_adapter</code>.</p>
+<p><code>strategy_gp_linux</code> declara en su argument spec <code>strategy_gp_linux_context</code>, <code>strategy_gp_linux_adapter</code>, <code>strategy_gp_linux_config</code>, <code>strategy_gp_linux_targets</code> y <code>strategy_gp_linux_credentials</code> como obligatorios; <code>strategy_gp_linux_credentials</code> lleva <code>no_log: true</code>, con <code>choices: [nodejs, python, websphere, weblogic]</code> para <code>strategy_gp_linux_adapter</code>.</p>
 <pre><code class="language-yaml">---
 # strategy_gp_linux/vars/main.yml
 strategy_gp_linux_dispatch:
@@ -420,15 +510,36 @@ strategy_gp_linux_dispatch:
 - name: Linux | Validar adaptador y host
   ansible.builtin.assert:
     that:
-      - gp_adapter in strategy_gp_linux_dispatch
-      - gp_context.family == 'linux'
-      - inventory_hostname in gp_targets.hosts
+      - strategy_gp_linux_adapter in strategy_gp_linux_dispatch
+      - strategy_gp_linux_context.family == &#x27;linux&#x27;
+      - inventory_hostname in strategy_gp_linux_targets.hosts
     quiet: true
 
 - name: Linux | Preparar parámetros internos
   ansible.builtin.set_fact:
-    __gp_context: &quot;{{ gp_context }}&quot;
-    __gp_credentials: &quot;{{ gp_credentials }}&quot;
+    __gp_context: &quot;{{ strategy_gp_linux_context }}&quot;
+    __gp_linux_config: &gt;-
+      {{ strategy_gp_linux_config[strategy_gp_linux_adapter] | combine({&#x27;artifact&#x27;: strategy_gp_linux_config.common.artifact,
+      &#x27;service&#x27;: strategy_gp_linux_config.common.service,
+      &#x27;runtime&#x27;: strategy_gp_linux_config[strategy_gp_linux_adapter].runtime | combine({&#x27;port&#x27;: strategy_gp_linux_config.common.ports.application})}) }}
+    __gp_credentials: &quot;{{ strategy_gp_linux_credentials }}&quot;
+  no_log: true
+
+- name: Linux | Validar referencias de secretos autorizadas
+  ansible.builtin.assert:
+    that:
+      - item.value in strategy_gp_linux_targets.authorized_secret_refs
+      - item.value in strategy_gp_linux_credentials
+    quiet: true
+  loop: &quot;{{ (__gp_linux_config.secret_refs | default({})) | dict2items }}&quot;
+  no_log: true
+
+- name: Linux | Agregar valores de secretos resueltos al entorno
+  ansible.builtin.set_fact:
+    __gp_linux_config: &gt;-
+      {{ __gp_linux_config | combine({&#x27;env&#x27;: (__gp_linux_config.env | default({}))
+      | combine({item.key: strategy_gp_linux_credentials[item.value]})}) }}
+  loop: &quot;{{ (__gp_linux_config.secret_refs | default({})) | dict2items }}&quot;
   no_log: true
 
 - name: Linux | Desplegar en el host destino
@@ -438,36 +549,31 @@ strategy_gp_linux_dispatch:
         name: deploy_config_ops
         tasks_from: check_role
       vars:
-        deploy_config_ops_role: &quot;{{ strategy_gp_linux_dispatch[gp_adapter] }}&quot;
+        deploy_config_ops_role: &quot;{{ strategy_gp_linux_dispatch[strategy_gp_linux_adapter] }}&quot;
 
     - name: Linux | Verificar conectividad y prerrequisitos
       ansible.builtin.include_role:
         name: artifact_ops
         tasks_from: preflight
       vars:
-        artifact_ops_artifact: &quot;{{ gp_config.artifact }}&quot;
+        artifact_ops_artifact: &quot;{{ strategy_gp_linux_config.common.artifact }}&quot;
 
     - name: Linux | Guardar versión actual
       ansible.builtin.include_role:
         name: artifact_ops
         tasks_from: snapshot
-        apply:
-          no_log: true
-      no_log: true
       vars:
-        artifact_ops_target: &quot;{{ gp_targets.linux_adapter_targets[gp_adapter] }}&quot;
-        artifact_ops_app: &quot;{{ gp_context.project }}&quot;
+        artifact_ops_target: &quot;{{ strategy_gp_linux_targets.linux_adapter_targets[strategy_gp_linux_adapter] }}&quot;
+        artifact_ops_app: &quot;{{ strategy_gp_linux_config.common.service.name }}&quot;
 
     - name: Linux | Ejecutar adaptador
       ansible.builtin.include_role:
-        name: &quot;{{ strategy_gp_linux_dispatch[gp_adapter] }}&quot;
-        apply:
-          no_log: true
+        name: &quot;{{ strategy_gp_linux_dispatch[strategy_gp_linux_adapter] }}&quot;
         rolespec_validate: true
       vars:
         gp_context: &quot;{{ __gp_context }}&quot;
-        linux_config: &quot;{{ gp_config }}&quot;
-        linux_target: &quot;{{ gp_targets.linux_adapter_targets[gp_adapter] }}&quot;
+        linux_config: &quot;{{ __gp_linux_config }}&quot;
+        linux_target: &quot;{{ strategy_gp_linux_targets.linux_adapter_targets[strategy_gp_linux_adapter] }}&quot;
         gp_credentials: &quot;{{ __gp_credentials }}&quot;
       no_log: true
 
@@ -475,43 +581,43 @@ strategy_gp_linux_dispatch:
       ansible.builtin.include_role:
         name: healthcheck_ops
       vars:
-        healthcheck_ops_url: &quot;{{ gp_targets.healthcheck_url }}&quot;
+        healthcheck_ops_url: &quot;{{ strategy_gp_linux_config.common.healthcheck.url }}&quot;
+        healthcheck_ops_status_codes: &quot;{{ strategy_gp_linux_config.common.healthcheck.status_codes }}&quot;
+        healthcheck_ops_timeout: &quot;{{ strategy_gp_linux_config.common.healthcheck.timeout }}&quot;
   rescue:
     - name: Linux | Restaurar versión anterior mediante el mismo adaptador
       ansible.builtin.include_role:
-        name: &quot;{{ strategy_gp_linux_dispatch[gp_adapter] }}&quot;
-        apply:
-          no_log: true
+        name: &quot;{{ strategy_gp_linux_dispatch[strategy_gp_linux_adapter] }}&quot;
         tasks_from: rollback
         rolespec_validate: true
       when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
       vars:
         gp_context: &quot;{{ __gp_context }}&quot;
-        linux_config: &quot;{{ gp_config }}&quot;
-        linux_target: &quot;{{ gp_targets.linux_adapter_targets[gp_adapter] }}&quot;
+        linux_config: &quot;{{ __gp_linux_config }}&quot;
+        linux_target: &quot;{{ strategy_gp_linux_targets.linux_adapter_targets[strategy_gp_linux_adapter] }}&quot;
         gp_credentials: &quot;{{ __gp_credentials }}&quot;
       no_log: true
 
     - name: Linux | Terminar con error
       ansible.builtin.fail:
-        msg: &quot;Falló el despliegue Linux de {{ gp_context.project }}&quot;
+        msg: &quot;Falló el despliegue Linux de {{ strategy_gp_linux_context.project }}&quot;
   always:
     - name: Linux | Limpiar archivos temporales del host
       ansible.builtin.include_role:
         name: artifact_ops
         tasks_from: cleanup
       vars:
-        artifact_ops_request_id: &quot;{{ gp_context.request_id }}&quot;
-</code></pre>
+        artifact_ops_request_id: &quot;{{ strategy_gp_linux_context.request_id }}&quot;</code></pre>
 <p>La familia valida adaptador y destino antes de operar, verifica prerrequisitos, toma snapshot, ejecuta y comprueba salud. Su <code>rescue</code> llama al mismo adaptador para rollback si hay snapshot y <code>always</code> limpia temporales. <code>gp_credentials</code> es obligatorio y sensible en sus argument specs.</p>
 <h3 id="linux_adapter_weblogic">linux_adapter_weblogic</h3>
 <p><code>roles/linux_adapter_weblogic/tasks/main.yml</code></p>
 <pre><code class="language-yaml">---
-- name: WebLogic | Validar tipo de artefacto y destino
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+- name: WebLogic | Validar artefacto y destino
   ansible.builtin.assert:
     that:
-      - linux_config.artifact.type in ['ear', 'war']
-      - linux_target.server_type == 'weblogic'
+      - linux_config.artifact.type in [&#x27;ear&#x27;, &#x27;war&#x27;]
+      - linux_target.server_type == &#x27;weblogic&#x27;
     quiet: true
 
 - name: WebLogic | Aplicar despliegue
@@ -520,21 +626,21 @@ strategy_gp_linux_dispatch:
       ansible.builtin.include_role:
         name: artifact_ops
         tasks_from: fetch
-        apply:
-          no_log: true
-      no_log: true
       vars:
         artifact_ops_artifact: &quot;{{ linux_config.artifact }}&quot;
         artifact_ops_request_id: &quot;{{ gp_context.request_id }}&quot;
+        artifact_ops_signing_key: &quot;{{ linux_target.signing_key }}&quot;
 
     - name: WebLogic | Desplegar aplicación
       ansible.builtin.include_role:
         name: weblogic_ops
         tasks_from: deploy
-        apply:
-          no_log: true
       vars:
-        weblogic_ops_name: &quot;{{ gp_context.project }}&quot;
+        weblogic_ops_environment: &quot;{{ linux_config.env | default({}) }}&quot;
+        weblogic_ops_user: &quot;{{ linux_config.service.user }}&quot;
+        weblogic_ops_port: &quot;{{ linux_config.runtime.port }}&quot;
+        weblogic_ops_command: &quot;{{ linux_target.command }}&quot;
+        weblogic_ops_name: &quot;{{ linux_config.service.name }}&quot;
         weblogic_ops_artifact_path: &quot;{{ __gp_artifact.path }}&quot;
         weblogic_ops_artifact_type: &quot;{{ linux_config.artifact.type }}&quot;
         weblogic_ops_cluster: &quot;{{ linux_target.cluster }}&quot;
@@ -549,11 +655,11 @@ strategy_gp_linux_dispatch:
 
     - name: WebLogic | Devolver el fallo a strategy_gp_linux
       ansible.builtin.fail:
-        msg: &quot;Falló linux_adapter_weblogic&quot;
-</code></pre>
-<p>El adaptador devuelve el fallo a la familia, que es la única que ejecuta el rollback mediante <code>linux_adapter_weblogic/tasks/rollback.yml</code>. Para WebSphere o WebLogic, el snapshot captura el artefacto y el estado desplegado en el servidor; en la implementación, cada adaptador puede exponer su propio punto de entrada de snapshot.
+        msg: &quot;Falló linux_adapter_weblogic&quot;</code></pre>
+<p>El adaptador devuelve el fallo a la familia, que es la única que ejecuta el rollback mediante <code>linux_adapter_weblogic/tasks/rollback.yml</code>. Para WebSphere o WebLogic, la familia conserva una copia de la ruta autorizada y entrega su ubicación al comando de rollback.
 <code>roles/linux_adapter_weblogic/meta/argument_specs.yml</code></p>
 <pre><code class="language-yaml">---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
 argument_specs:
   main:
     short_description: Despliega un EAR o WAR en WebLogic
@@ -561,106 +667,116 @@ argument_specs:
       gp_context:
         type: dict
         required: true
-      linux_config:
-        type: dict
-        required: true
-        options:
-          artifact:
-            type: dict
-            required: true
-            options:
-              type: {type: str, required: true, choices: [ear, war]}
-              ref: {type: str, required: true}
-              digest: {type: str, required: true}
+      linux_config: {type: dict, required: true}
       gp_credentials: {type: dict, required: true, no_log: true}
-      linux_target:
-        type: dict
-        required: true
-        options:
-          server_type: {type: str, required: true, choices: [weblogic]}
-          admin_url: {type: str, required: true}
-          cluster: {type: str, required: true}
-          credential_ref: {type: str, required: true}
+      linux_target: {type: dict, required: true}
   rollback:
     short_description: Restaura la versión anterior de la aplicación
     options:
       gp_context: {type: dict, required: true}
       linux_config: {type: dict, required: true}
       linux_target: {type: dict, required: true}
-      gp_credentials: {type: dict, required: true, no_log: true}
-</code></pre>
+      gp_credentials: {type: dict, required: true, no_log: true}</code></pre>
 <p>El punto de entrada de recuperación usa la misma credencial ya entregada y restaura el snapshot; su contrato <code>rollback</code> aparece arriba.</p>
 <pre><code class="language-yaml"># linux_adapter_weblogic/tasks/rollback.yml
 ---
+# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
 - name: WebLogic | Restaurar snapshot
   ansible.builtin.include_role:
     name: weblogic_ops
     tasks_from: rollback
-    apply:
-      no_log: true
   vars:
-    weblogic_ops_name: &quot;{{ gp_context.project }}&quot;
-    weblogic_ops_snapshot: &quot;{{ __gp_snapshot }}&quot;
+    weblogic_ops_environment: &quot;{{ linux_config.env | default({}) }}&quot;
+    weblogic_ops_user: &quot;{{ linux_config.service.user }}&quot;
+    weblogic_ops_port: &quot;{{ linux_config.runtime.port }}&quot;
+    weblogic_ops_command: &quot;{{ linux_target.command }}&quot;
+    weblogic_ops_name: &quot;{{ linux_config.service.name }}&quot;
+    weblogic_ops_snapshot: &quot;{{ __gp_snapshot.path }}&quot;
     weblogic_ops_admin_url: &quot;{{ linux_target.admin_url }}&quot;
     weblogic_ops_username: &quot;{{ gp_credentials.weblogic_username }}&quot;
     weblogic_ops_password: &quot;{{ gp_credentials.weblogic_password }}&quot;
-  no_log: true
-</code></pre>
+  no_log: true</code></pre>
 <h3 id="strategy_gp_database">strategy_gp_database</h3>
-<p>Fragmento de despacho dentro del <code>block</code> de <code>strategy_gp_database/tasks/main.yml</code>. Antes del bloque, el rol copia <code>gp_context</code> a <code>__gp_context</code> con <code>set_fact</code>:</p>
+<p>Implementación de la familia:</p>
 <pre><code class="language-yaml">---
+- name: Base de datos | Preparar contexto
+  ansible.builtin.set_fact:
+    __gp_context: &quot;{{ strategy_gp_database_context }}&quot;
+    __gp_credentials: &quot;{{ strategy_gp_database_credentials }}&quot;
+  no_log: true
+  run_once: true
+
 - name: Base de datos | Validar grupo y motor
   ansible.builtin.assert:
     that:
-      - gp_config.database_type in strategy_gp_database_dispatch
-      - gp_context.database_type == gp_config.database_type
-      - gp_adapter == gp_config.engine
+      - strategy_gp_database_context.family == &#x27;database&#x27;
+      - strategy_gp_database_config.database_type in strategy_gp_database_dispatch
+      - strategy_gp_database_context.database_type == strategy_gp_database_config.database_type
+      - strategy_gp_database_adapter == strategy_gp_database_config.engine
+      - strategy_gp_database_config.rollback_policy == &#x27;manual&#x27;
     quiet: true
+  run_once: true
 
-- name: Base de datos | Validar que el motor pertenece al grupo
+- name: Base de datos | Validar motor del grupo
   ansible.builtin.assert:
     that:
-      - gp_adapter in strategy_gp_database_dispatch[gp_config.database_type]
+      - strategy_gp_database_adapter in strategy_gp_database_dispatch[strategy_gp_database_config.database_type]
     quiet: true
-
-- name: Base de datos | Ejecutar migración una sola vez
-  ansible.builtin.include_role:
-    name: &quot;{{ strategy_gp_database_dispatch[gp_config.database_type][gp_adapter] }}&quot;
-    apply:
-      no_log: true
-    rolespec_validate: true
-  vars:
-    gp_context: &quot;{{ __gp_context }}&quot;
-    database_config: &quot;{{ gp_config }}&quot;
-    database_target: &quot;{{ gp_targets.database_targets[gp_config.target_ref] }}&quot;
   run_once: true
-  no_log: true
+
+- name: Base de datos | Ejecutar migración
+  run_once: true
+  block:
+    - name: Base de datos | Verificar adaptador
+      ansible.builtin.include_role:
+        name: deploy_config_ops
+        tasks_from: check_role
+      vars:
+        deploy_config_ops_role: &quot;{{ strategy_gp_database_dispatch[strategy_gp_database_config.database_type][strategy_gp_database_adapter] }}&quot;
+    - name: Base de datos | Migrar una vez
+      ansible.builtin.include_role:
+        name: &quot;{{ strategy_gp_database_dispatch[strategy_gp_database_config.database_type][strategy_gp_database_adapter] }}&quot;
+        rolespec_validate: true
+      vars:
+        gp_context: &quot;{{ __gp_context }}&quot;
+        database_config: &quot;{{ strategy_gp_database_config | combine({&#x27;migration&#x27;: strategy_gp_database_resources.migration}) }}&quot;
+        database_target: &quot;{{ strategy_gp_database_targets.database_targets[strategy_gp_database_config.target_ref] }}&quot;
+        gp_credentials: &quot;{{ __gp_credentials }}&quot;
+      no_log: true
+  rescue:
+    - name: Base de datos | Detener para corrección aprobada
+      ansible.builtin.fail:
+        msg: Falló la migración; requiere revisión sin rollback automático
+  always:
+    - name: Base de datos | Limpiar temporales
+      ansible.builtin.include_role:
+        name: artifact_ops
+        tasks_from: cleanup
+      vars:
+        artifact_ops_request_id: &quot;{{ strategy_gp_database_context.request_id }}&quot;
 </code></pre>
 <p>El grupo y motor deben concordar antes del despacho; <code>run_once</code> evita migrar una vez por host. El destino y las credenciales proceden de la plataforma externa.</p>
-<h2 id="adaptadores-por-familia">Adaptadores por familia</h2>
+<h2 id="adaptadores-por-familia">Roles y adaptadores por familia</h2>
 <div class="tw"><table>
 <thead>
 <tr>
 <th>Familia</th>
-<th>Adaptadores y alcance</th>
+<th>Roles, adaptadores y alcance</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Kubernetes</td>
-<td><code>k8s_adapter_helm</code>: chart y valores nativos.</td>
+<td>Sin adaptador; <code>k8s_ops</code> usa Helm internamente con chart y valores nativos.</td>
 </tr>
 <tr>
 <td>Linux</td>
-<td><code>linux_adapter_nodejs</code> (tgz, systemd o PM2), <code>linux_adapter_python</code> (wheel o venv), <code>linux_adapter_websphere</code> y <code>linux_adapter_weblogic</code>. WebSphere y WebLogic son licenciados; Open Liberty y WildFly son alternativas open source que necesitarían adaptadores propios. EAR, WAR y JAR son formatos, no adaptadores.</td>
+<td><code>linux_adapter_nodejs</code> (tgz, systemd o PM2), <code>linux_adapter_python</code> (wheel), <code>linux_adapter_websphere</code> y <code>linux_adapter_weblogic</code>. WebSphere y WebLogic son licenciados; Open Liberty y WildFly son alternativas open source que necesitarían adaptadores propios. EAR, WAR y JAR son formatos, no adaptadores.</td>
 </tr>
-<tr>
-<td>Windows</td>
-<td><code>windows_adapter_iis</code> y <code>windows_adapter_service</code>: sitio IIS o servicio Windows.</td>
-</tr>
+
 <tr>
 <td>API</td>
-<td><code>api_adapter_gateway</code>: definición OpenAPI, rutas y políticas en el gateway.</td>
+<td>Sin adaptador; <code>api_gateway_ops</code> gestiona la definición OpenAPI, rutas y políticas en el gateway.</td>
 </tr>
 <tr>
 <td>Base de datos</td>
@@ -668,31 +784,75 @@ argument_specs:
 </tr>
 </tbody>
 </table></div>
-<p>Ejemplos resumidos de configuración por familia (son contratos ilustrativos, no esquemas implementados):</p>
+<p>Ejemplos resumidos de configuración por familia:</p>
 <pre><code class="language-yaml"># Kubernetes
 replicaCount: 3
-image: {repository: registry.example.com/apps/orders, digest: &quot;sha256:3333333333333333333333333333333333333333333333333333333333333333&quot;}
+image:
+  repository: registry.example.com/apps/orders
+  digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+service:
+  port: 8080
+secretRefs:
+  DATABASE_URL: orders/database
 </code></pre>
 <pre><code class="language-yaml"># Linux
-artifact: {type: tgz, ref: &quot;oci://registry.example.com/apps/orders:1.0&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
-runtime: {process_manager: pm2, entrypoint: server.js, port: 8080}
-</code></pre>
-<pre><code class="language-yaml"># Windows
-artifact: {type: zip, ref: &quot;oci://registry.example.com/apps/orders:1.0&quot;, digest: &quot;sha256:1111111111111111111111111111111111111111111111111111111111111111&quot;}
-site: {name: orders, application_pool: orders, port: 8080}
-target_ref: orders-iis
+common:
+  artifact:
+    type: tgz
+    ref: oci://registry.example.com/apps/orders@sha256:1111111111111111111111111111111111111111111111111111111111111111
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  target_ref: orders-nodejs
+  service:
+    name: orders
+    user: appsvc
+  ports:
+    application: 8080
+  healthcheck:
+    url: https://nodejs-dev.example.com/health
+    status_codes:
+    - 200
+    timeout: 30
+  paths:
+    deploy: /opt/orders/nodejs
+nodejs:
+  runtime:
+    process_manager: pm2
+    entrypoint: server.js
+  env:
+    NODE_ENV: production
+  secret_refs:
+    DATABASE_URL: orders/database
 </code></pre>
 <pre><code class="language-yaml"># API
-api: {definition: openapi.yaml, route: /orders, policy: standard}
+api:
+  definition: openapi.yaml
+  route: /orders
+  policy: standard
+  rate_limit: 100
+  authentication: jwt
+target_ref: gateway-prod
+healthcheck:
+  url: https://gateway-dev.example.com/health
+  status_codes:
+  - 200
+  timeout: 30
 </code></pre>
 <pre><code class="language-yaml"># Base de datos
 database_type: relational
 engine: postgresql
-migration: {tool: liquibase, changelog: changelog/db.changelog-master.yaml}
+migration:
+  tool: liquibase
+  changelog: changelog/db.changelog-master.yaml
+  contexts:
+  - prod
 target_ref: orders-primary
+rollback_policy: manual
+execution:
+  command: /usr/local/bin/db-migrate
+  history: orders_migration_history
 </code></pre>
 <p><code>migration.tool</code> es ilustrativo y depende de la decisión abierta sobre herramientas.</p>
-<p>La familia API solo publica en el gateway; el backend se despliega con K8s, Linux o Windows. La IDP encadena primero el despliegue del backend, después su prueba de salud y finalmente la publicación de la API. La familia Linux realiza preflight, guarda una versión anterior y, ante fallo, solicita rollback al mismo adaptador; limpia temporales en <code>always</code>. Por ejemplo, el adaptador WebLogic valida EAR/WAR y destino, recibe una credencial ya resuelta, verifica firma y digest, llama a <code>weblogic_ops</code> y propaga el fallo; la familia decide la recuperación.</p>
+<p>La familia API solo publica en el gateway; el backend se despliega con K8s o Linux. La IDP encadena primero el despliegue del backend, después su prueba de salud y finalmente la publicación de la API. La familia Linux realiza preflight, guarda una versión anterior y, ante fallo, solicita rollback al mismo adaptador; limpia temporales en <code>always</code>. Por ejemplo, el adaptador WebLogic valida EAR/WAR y destino, recibe una credencial ya resuelta, verifica firma y digest, llama a <code>weblogic_ops</code> y propaga el fallo; la familia decide la recuperación.</p>
 <h3 id="migraciones-de-base-de-datos">Migraciones de base de datos</h3>
 <p>La familia cambia esquemas y datos en motores existentes, no instala bases. Despacha en dos niveles, sin otra capa de roles:</p>
 <pre><code class="language-yaml">strategy_gp_database_dispatch:
@@ -737,7 +897,7 @@ target_ref: orders-primary
 </table></div>
 <p>La lista de Community 5.0 sí incluye Teradata Database; el soporte efectivo con Community 5.x y la compatibilidad de la extensión deben validarse con una prueba. Los drivers y clientes administrativos requieren revisión de licencia antes de incluirlos en el EE. No se elige una herramienta en este diseño.</p>
 <h2 id="credenciales-resueltas-fuera-del-golden-path">Credenciales resueltas fuera del Golden Path</h2>
-<p>Un plano externo resuelve usuarios, contraseñas y tokens antes de la ejecución y entrega valores listos para usar. Golden Path no consulta gestores de secretos ni ejecuta su ciclo de vida. <code>deployment/</code> contiene únicamente referencias autorizadas, nunca valores; la correspondencia entre referencia, destino y valor la controla la plataforma. El token Git también llega resuelto con alcance de solo lectura.</p>
+<p>Un plano externo resuelve usuarios, contraseñas y tokens antes de la ejecución y entrega valores listos para usar. Golden Path no consulta gestores de secretos ni ejecuta su ciclo de vida. <code>.deploy/</code> contiene únicamente referencias autorizadas, nunca valores; la correspondencia entre referencia, destino y valor la controla la plataforma. El token Git también llega resuelto con alcance de solo lectura.</p>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -788,7 +948,7 @@ target_ref: orders-primary
 <p>La validación debe limitar longitud y tipo de entradas, resolver rutas reales y rechazar symlinks antes de leer, así como validar inclusiones transitivas y tamaño total. No ejecutar plantillas del repositorio; aplicar esquemas cerrados y revisar las fuentes de roles y charts. Limitar acceso a inventarios, credenciales y destinos, usar TLS, rotación y caducidad, y ensayar que errores y depuración no filtren valores.</p>
 <h2 id="inventario-por-ambiente-y-execution-environments">Inventario por ambiente y Execution Environments</h2>
 <p>Un job template puede recibir el inventario por ambiente desde la IDP mediante <code>ask_inventory_on_launch</code>; cada inventario permite RBAC y credenciales separadas. La guardia compara su ambiente declarado con <code>gp_environment</code> antes de conectar. Un inventario construido también es posible, pero reúne ambientes bajo un mismo control y depende más del filtrado.</p>
-<p>Se recomienda separar dos job templates y dos EE por dependencias: plataforma para K8s, Linux, API y BD; Windows con <code>pywinrm</code>, <code>pypsrp</code>, <code>krb5</code>/Kerberos y <code>ansible.windows</code>. Ansible corre en Linux y administra Windows por WinRM, PSRP o SSH. Como alternativa queda un EE único versionado cuidadosamente, con imagen mayor y parches compartidos. Si se exige un solo endpoint, un workflow job template puede estar delante; sus nodos ramifican por éxito, fallo o siempre, por lo que una opción es que cada track termine sin cambios para familias ajenas. Esto añade lanzamientos y exige probar la transferencia del inventario. La elección sigue abierta; cada survey interno debe limitarse a su track.</p>
+<p>La v2 usa un job template y un entorno de ejecución de plataforma para las cuatro familias.</p>
 <h2 id="concurrencia-y-locks">Concurrencia y locks</h2>
 <p>Permitir concurrencia entre proyectos distintos y adquirir un lock distribuido por ambiente, proyecto y familia; en BD, por base destino. Usar lease con expiración, liberar solo el lock propio y rechazar un <code>gp_request_id</code> repetido. Una cancelación forzada puede impedir <code>always</code>: un proceso de reconciliación expira locks y marca registros abiertos como interrumpidos.</p>
 <p>El backend del lock debe ofrecer adquisición atómica y lease renovable durante ejecuciones largas. La clave y el dueño se verifican al liberar; un lease vencido no autoriza a un job antiguo a liberar el lock de otro. Las solicitudes repetidas requieren una política idempotente persistente, incluso después de terminar el job.</p>
@@ -827,7 +987,7 @@ target_ref: orders-primary
 </tbody>
 </table></div>
 <h2 id="decisiones-abiertas">Decisiones abiertas</h2>
-<p>Decidir entre playbook externo de secretos e inyección de credenciales de AAP y verificar la entrega segura entre ejecuciones; confirmar mobile; elegir el nombre de adaptadores y la adaptación del checker; decidir uno o dos EE y la entrada de workflow; seleccionar herramientas de migración por motor; definir backend de locks, registro append-only, política de firmas y prueba de transferencia del inventario. La selección requiere prototipos y revisión de seguridad y licencias.</p>
+<p>Queda por validar la entrega de credenciales, las herramientas de migración, el backend de locks, el registro y la política de firmas.</p>
 <h2 id="plan-docs-as-code">Plan Docs-as-Code</h2>
 <ol>
 <li>Actualizar el estándar y el reconocimiento de nombres acordado.</li>
@@ -847,7 +1007,7 @@ target_ref: orders-primary
 <li>
 <p><a href="https://backstage.io/docs/features/software-catalog/descriptor-format/">Descriptor de catálogo de Backstage</a>, <a href="https://helm.sh/docs/topics/charts/">charts y values.schema.json de Helm</a> y <a href="https://git-scm.com/docs/partial-clone">partial clone de Git</a>.</p>
 </li>
-<li><a href="https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.4/html/automation_controller_user_guide/controller-job-templates">Surveys de AAP</a>, <a href="https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.4/html/automation_controller_user_guide/controller-job-templates">variables de job templates</a>, <a href="https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.4/html/automation_controller_user_guide/controller-workflows">workflows de AAP</a> y <a href="https://docs.ansible.com/projects/awx/en/24.6.1/userguide/credential_types.html">tipos de credencial personalizados</a>.</li>
+<li><a href="https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.4/html/automation_controller_user_guide/controller-job-templates">Surveys de AAP</a>, <a href="https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.4/html/automation_controller_user_guide/controller-job-templates">variables de job templates</a> y <a href="https://docs.ansible.com/projects/awx/en/24.6.1/userguide/credential_types.html">tipos de credencial personalizados</a>.</li>
 </ul>
 </main><dialog class="zoom-dialog" aria-label="Visor de diagramas"><div class="zoom-toolbar"><strong class="zoom-name"></strong><button type="button" data-action="in" aria-label="Acercar">+</button><button type="button" data-action="out" aria-label="Alejar">−</button><button type="button" data-action="reset">100%</button><button type="button" data-action="fit">Ajustar</button><button type="button" data-action="close">Cerrar</button></div><div class="zoom-stage"></div></dialog>
 <script>

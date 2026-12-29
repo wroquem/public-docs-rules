@@ -1,3 +1,0 @@
----
-strategy_gp_api_dispatch:
-  gateway: api_adapter_gateway

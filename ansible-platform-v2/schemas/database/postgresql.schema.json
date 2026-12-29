@@ -42,12 +42,35 @@
       "minLength": 1,
       "maxLength": 512,
       "pattern": "^(?!/)(?!.*\\.\\.)(?!.*\\{\\{)[A-Za-z0-9][A-Za-z0-9._/-]*$"
+    },
+    "rollback_policy": {
+      "const": "manual"
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string",
+          "pattern": "^/[^\\n]+$"
+        },
+        "history": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_]+$"
+        }
+      },
+      "required": [
+        "command",
+        "history"
+      ]
     }
   },
   "required": [
     "database_type",
     "engine",
     "migration",
-    "target_ref"
+    "target_ref",
+    "rollback_policy",
+    "execution"
   ]
 }

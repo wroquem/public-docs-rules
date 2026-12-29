@@ -7,7 +7,6 @@ gp_platform:
       repository: https://git.example.com/projects/orders.git
       git_secret_ref: orders/git
   lock_backend:
-    # Decisión abierta: backend distribuido de locks
     type: file_lease
     path: /tmp/golden-path-locks/prod
   allowed_secret_refs:
@@ -15,105 +14,128 @@ gp_platform:
   - orders/database
   - orders/k8s
   - orders/linux
-  - orders/windows
   - orders/api
   targets:
     k8s:
-      helm:
-        orders-k8s:
-          namespace: orders-prod
-          credential_ref: orders/k8s
-          authorized_refs: [orders/k8s]
+      orders-k8s:
+        namespace: orders-prod
+        credential_ref: orders/k8s
+        authorized_refs:
+        - orders/k8s
     linux:
       nodejs:
         orders-nodejs:
-          server_type: nodejs
-          command: /usr/local/bin/nodejs-deploy
-          cluster: orders
-          admin_url: https://nodejs-prod.example.com
-          deploy_path: /opt/orders/nodejs
-          credential_ref: orders/linux
-          healthcheck_url: https://nodejs-prod.example.com/health
           hosts:
           - linux-01
+          allowed_commands:
+          - /usr/local/bin/nodejs-deploy
+          allowed_clusters:
+          - orders
+          allowed_admin_urls:
+          - https://nodejs-prod.example.com
+          allowed_deploy_paths:
+          - /opt/orders/nodejs
+          allowed_healthcheck_urls:
+          - https://nodejs-prod.example.com/health
+          allowed_users:
+          - appsvc
+          allowed_services:
+          - orders
       python:
         orders-python:
-          server_type: python
-          command: /usr/local/bin/python-deploy
-          cluster: orders
-          admin_url: https://python-prod.example.com
-          deploy_path: /opt/orders/python
-          credential_ref: orders/linux
-          healthcheck_url: https://python-prod.example.com/health
           hosts:
           - linux-01
+          allowed_commands:
+          - /usr/local/bin/python-deploy
+          allowed_clusters:
+          - orders
+          allowed_admin_urls:
+          - https://python-prod.example.com
+          allowed_deploy_paths:
+          - /opt/orders/python
+          allowed_healthcheck_urls:
+          - https://python-prod.example.com/health
+          allowed_users:
+          - appsvc
+          allowed_services:
+          - orders
       websphere:
         orders-websphere:
-          server_type: websphere
-          command: /usr/local/bin/websphere-deploy
-          cluster: orders
-          admin_url: https://websphere-prod.example.com
-          deploy_path: /opt/orders/websphere
-          credential_ref: orders/linux
-          healthcheck_url: https://websphere-prod.example.com/health
           hosts:
           - linux-01
+          allowed_commands:
+          - /usr/local/bin/websphere-deploy
+          allowed_clusters:
+          - orders
+          allowed_admin_urls:
+          - https://websphere-prod.example.com
+          allowed_deploy_paths:
+          - /opt/orders/websphere
+          allowed_healthcheck_urls:
+          - https://websphere-prod.example.com/health
+          allowed_users:
+          - appsvc
+          allowed_services:
+          - orders
       weblogic:
         orders-cluster:
-          server_type: weblogic
-          command: /usr/local/bin/weblogic-deploy
-          cluster: orders
-          admin_url: https://weblogic-prod.example.com
-          deploy_path: /opt/orders/weblogic
-          credential_ref: orders/linux
-          healthcheck_url: https://weblogic-prod.example.com/health
           hosts:
           - linux-01
-    windows:
-      iis:
-        orders-iis:
-          credential_ref: orders/windows
-          healthcheck_url: https://windows-prod.example.com/health
-          hosts:
-          - windows-01
-      service:
-        orders-service:
-          credential_ref: orders/windows
-          healthcheck_url: https://windows-prod.example.com/health
-          hosts:
-          - windows-01
+          allowed_commands:
+          - /usr/local/bin/weblogic-deploy
+          allowed_clusters:
+          - orders
+          allowed_admin_urls:
+          - https://weblogic-prod.example.com
+          allowed_deploy_paths:
+          - /opt/orders/weblogic
+          allowed_healthcheck_urls:
+          - https://weblogic-prod.example.com/health
+          allowed_users:
+          - appsvc
+          allowed_services:
+          - orders
     api:
-      gateway:
-        gateway-prod:
-          base_url: https://gateway-prod.example.com
-          credential_ref: orders/api
-          healthcheck_url: https://gateway-prod.example.com/health
+      gateway-prod:
+        base_url: https://gateway-prod.example.com
+        credential_ref: orders/api
+        allowed_healthcheck_urls:
+        - https://gateway-prod.example.com/health
     database:
       oracle:
         orders-oracle:
-          command: /usr/local/bin/db-migrate
-          history: orders_migration_history
           credential_ref: orders/database
           database_lock_key: prod/orders-oracle
           endpoint: orders-oracle-prod.example.com
+          allowed_commands:
+          - /usr/local/bin/db-migrate
+          allowed_histories:
+          - orders_migration_history
       postgresql:
         orders-primary:
-          command: /usr/local/bin/db-migrate
-          history: orders_migration_history
           credential_ref: orders/database
           database_lock_key: prod/orders-primary
           endpoint: orders-primary-prod.example.com
+          allowed_commands:
+          - /usr/local/bin/db-migrate
+          allowed_histories:
+          - orders_migration_history
       teradata:
         orders-warehouse:
-          command: /usr/local/bin/db-migrate
-          history: orders_migration_history
           credential_ref: orders/database
           database_lock_key: prod/orders-warehouse
           endpoint: orders-warehouse-prod.example.com
+          allowed_commands:
+          - /usr/local/bin/db-migrate
+          allowed_histories:
+          - orders_migration_history
       mongodb:
         orders-document:
-          command: /usr/local/bin/db-migrate
-          history: orders_migration_history
           credential_ref: orders/database
           database_lock_key: prod/orders-document
           endpoint: orders-document-prod.example.com
+          allowed_commands:
+          - /usr/local/bin/db-migrate
+          allowed_histories:
+          - orders_migration_history
+  trusted_artifact_signing_key: /etc/golden-path/artifact-signing.pub

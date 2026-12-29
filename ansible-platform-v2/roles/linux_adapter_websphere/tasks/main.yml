@@ -16,14 +16,18 @@
       vars:
         artifact_ops_artifact: "{{ linux_config.artifact }}"
         artifact_ops_request_id: "{{ gp_context.request_id }}"
+        artifact_ops_signing_key: "{{ linux_target.signing_key }}"
 
     - name: WebSphere | Desplegar aplicación
       ansible.builtin.include_role:
         name: websphere_ops
         tasks_from: deploy
       vars:
+        websphere_ops_environment: "{{ linux_config.env | default({}) }}"
+        websphere_ops_user: "{{ linux_config.service.user }}"
+        websphere_ops_port: "{{ linux_config.runtime.port }}"
         websphere_ops_command: "{{ linux_target.command }}"
-        websphere_ops_name: "{{ gp_context.project }}"
+        websphere_ops_name: "{{ linux_config.service.name }}"
         websphere_ops_artifact_path: "{{ __gp_artifact.path }}"
         websphere_ops_artifact_type: "{{ linux_config.artifact.type }}"
         websphere_ops_cluster: "{{ linux_target.cluster }}"

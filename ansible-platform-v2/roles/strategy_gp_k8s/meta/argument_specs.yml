@@ -3,11 +3,43 @@ argument_specs:
   main:
     short_description: Orquesta el despliegue de la familia k8s
     options:
-      gp_context: {type: dict, required: true}
-      gp_adapter:
-        type: str
+      strategy_gp_k8s_context:
+        type: dict
         required: true
-        choices: [helm]
-      gp_config: {type: dict, required: true}
-      gp_targets: {type: dict, required: true}
-      gp_credentials: {type: dict, required: true, no_log: true}
+      strategy_gp_k8s_config:
+        type: dict
+        required: true
+        options:
+          image:
+            type: dict
+            required: true
+            options:
+              digest:
+                type: str
+                required: true
+              repository:
+                type: str
+                required: true
+          replicaCount:
+            type: int
+            required: true
+          secretRefs:
+            type: dict
+            required: true
+          service:
+            type: dict
+            required: true
+            options:
+              port:
+                type: int
+                required: true
+      strategy_gp_k8s_resources:
+        type: dict
+        required: true
+      strategy_gp_k8s_targets:
+        type: dict
+        required: true
+      strategy_gp_k8s_credentials:
+        type: dict
+        required: true
+        no_log: true

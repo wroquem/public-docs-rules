@@ -1,9 +1,0 @@
----
-database_type: relational
-engine: oracle
-migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - prod
-target_ref: orders-oracle

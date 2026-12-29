@@ -15,13 +15,14 @@
       vars:
         artifact_ops_artifact: "{{ linux_config.artifact }}"
         artifact_ops_request_id: "{{ gp_context.request_id }}"
+        artifact_ops_signing_key: "{{ linux_target.signing_key }}"
 
     - name: Python | Desplegar aplicación
       ansible.builtin.include_role:
         name: linux_service_ops
         tasks_from: deploy
       vars:
-        linux_service_ops_name: "{{ gp_context.project }}"
+        linux_service_ops_name: "{{ linux_config.service.name }}"
         linux_service_ops_artifact_path: "{{ __gp_artifact.path }}"
         linux_service_ops_config: "{{ linux_config }}"
         linux_service_ops_target: "{{ linux_target }}"

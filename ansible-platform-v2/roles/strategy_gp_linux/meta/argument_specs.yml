@@ -3,11 +3,169 @@ argument_specs:
   main:
     short_description: Orquesta el despliegue de la familia linux
     options:
-      gp_context: {type: dict, required: true}
-      gp_adapter:
+      strategy_gp_linux_context:
+        type: dict
+        required: true
+      strategy_gp_linux_adapter:
         type: str
         required: true
-        choices: [nodejs, python, websphere, weblogic]
-      gp_config: {type: dict, required: true}
-      gp_targets: {type: dict, required: true}
-      gp_credentials: {type: dict, required: true, no_log: true}
+        choices:
+        - nodejs
+        - python
+        - websphere
+        - weblogic
+      strategy_gp_linux_config:
+        type: dict
+        required: true
+        options:
+          common:
+            type: dict
+            required: true
+            options:
+              artifact:
+                type: dict
+                required: true
+                options:
+                  digest:
+                    type: str
+                    required: true
+                  ref:
+                    type: str
+                    required: true
+                  type:
+                    type: str
+                    required: true
+              healthcheck:
+                type: dict
+                required: true
+                options:
+                  status_codes:
+                    type: list
+                    required: true
+                    elements: int
+                  timeout:
+                    type: int
+                    required: true
+                  url:
+                    type: str
+                    required: true
+              paths:
+                type: dict
+                required: true
+                options:
+                  deploy:
+                    type: str
+                    required: true
+              ports:
+                type: dict
+                required: true
+                options:
+                  application:
+                    type: int
+                    required: true
+              service:
+                type: dict
+                required: true
+                options:
+                  name:
+                    type: str
+                    required: true
+                  user:
+                    type: str
+                    required: true
+              target_ref:
+                type: str
+                required: true
+          nodejs:
+            type: dict
+            required: false
+            options:
+              env:
+                type: dict
+                required: false
+              runtime:
+                type: dict
+                required: true
+                options:
+                  entrypoint:
+                    type: str
+                    required: true
+                  process_manager:
+                    type: str
+                    required: true
+              secret_refs:
+                type: dict
+                required: false
+          python:
+            type: dict
+            required: false
+            options:
+              env:
+                type: dict
+                required: false
+              runtime:
+                type: dict
+                required: true
+                options:
+                  entrypoint:
+                    type: str
+                    required: true
+                  server:
+                    type: str
+                    required: true
+              secret_refs:
+                type: dict
+                required: false
+          weblogic:
+            type: dict
+            required: false
+            options:
+              runtime:
+                type: dict
+                required: true
+                options:
+                  admin_url:
+                    type: str
+                    required: true
+                  cluster:
+                    type: str
+                    required: true
+                  command:
+                    type: str
+                    required: true
+                  type:
+                    type: str
+                    required: true
+              secret_refs:
+                type: dict
+                required: false
+          websphere:
+            type: dict
+            required: false
+            options:
+              runtime:
+                type: dict
+                required: true
+                options:
+                  admin_url:
+                    type: str
+                    required: true
+                  cluster:
+                    type: str
+                    required: true
+                  command:
+                    type: str
+                    required: true
+                  type:
+                    type: str
+                    required: true
+              secret_refs:
+                type: dict
+                required: false
+      strategy_gp_linux_targets:
+        type: dict
+        required: true
+      strategy_gp_linux_credentials:
+        type: dict
+        required: true
+        no_log: true

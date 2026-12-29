@@ -11,5 +11,8 @@
       - "{{ weblogic_ops_cluster }}"
     stdin: "{{ {'username': weblogic_ops_username, 'password': weblogic_ops_password} | to_json }}"
     stdin_add_newline: true
+  become: true
+  become_user: "{{ weblogic_ops_user }}"
+  environment: "{{ weblogic_ops_environment | combine({'GP_APPLICATION_PORT': weblogic_ops_port | string}) }}"
   changed_when: true
   no_log: true

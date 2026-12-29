@@ -1,6 +1,0 @@
----
-artifact:
-  type: war
-  ref: oci://registry.example.com/apps/orders:1.0.0
-  digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
-target_ref: orders-websphere

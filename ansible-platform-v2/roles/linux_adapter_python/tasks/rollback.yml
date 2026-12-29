@@ -5,7 +5,7 @@
     name: linux_service_ops
     tasks_from: rollback
   vars:
-    linux_service_ops_name: "{{ gp_context.project }}"
+    linux_service_ops_name: "{{ linux_config.service.name }}"
     linux_service_ops_snapshot: "{{ __gp_snapshot }}"
     linux_service_ops_config: "{{ linux_config }}"
     linux_service_ops_target: "{{ linux_target }}"

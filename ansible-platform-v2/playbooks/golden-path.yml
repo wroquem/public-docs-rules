@@ -3,4 +3,4 @@
   hosts: localhost,all
   gather_facts: false
   roles:
-    - strategy_golden_path
+    - strategy_gp_dispatcher

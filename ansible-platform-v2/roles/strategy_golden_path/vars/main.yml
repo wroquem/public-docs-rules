@@ -1,8 +1,0 @@
----
-# mobile queda fuera como candidata sin confirmar.
-strategy_golden_path_dispatch:
-  k8s: strategy_gp_k8s
-  linux: strategy_gp_linux
-  windows: strategy_gp_windows
-  api: strategy_gp_api
-  database: strategy_gp_database
