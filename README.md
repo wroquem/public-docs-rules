@@ -12,3 +12,5 @@ Referencia para desplegar en OpenShift con `oc` mediante la API, aplicar objetos
 La portada es `index.html`, los documentos están en `docs/` y la plantilla de inventario acompaña al golden path. Abre `index.html` con doble clic para consultar el conjunto sin servidor ni internet. Los enlaces externos requieren conexión.
 
 Responsable: equipo de plataforma. Última revisión: 2026-12-17. Licencia: [CC BY 4.0](LICENSE).
+
+[Versiones anteriores: v1](docs/ansible/v1/README.md)

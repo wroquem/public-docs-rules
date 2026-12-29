@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="es-PE"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Estrategia de credenciales y secretos en Ansible Core</title><style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1f2430;--mut:#505966;--line:#c9ced8;--acc:#244f99;--warn:#805800;--warnbg:#fff7e0;--code:#f2f4f7;--alt:#eef3fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header.top{background:var(--card);border-bottom:1px solid var(--line);padding:28px 20px 18px}.wrap{max-width:1120px;margin:0 auto;padding:0 20px}main.wrap{padding-bottom:60px}h1{font-size:28px}h2{font-size:23px;margin-top:46px;border-bottom:2px solid var(--acc)}h3{font-size:18px;margin-top:28px}h4{font-size:16px}a{color:var(--acc)}nav.toc,.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:14px 0}.note{background:var(--warnbg);border-left:4px solid var(--warn);padding:10px 14px}.info{background:var(--alt);border-left:4px solid var(--acc);padding:10px 14px}table{border-collapse:collapse;width:100%;background:var(--card);margin:12px 0}th,td{border:1px solid var(--line);padding:7px;text-align:left;vertical-align:top}th{background:#eef1f6}caption{text-align:left;font-weight:bold;padding:8px}code{background:var(--code);font-family:monospace}pre{background:#1f2430;color:#fff;padding:14px;overflow:auto}pre code{background:none;color:inherit}.wide,figure{overflow:auto}figure svg{display:block;min-width:760px;width:100%;height:auto}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.badge{display:inline-block;padding:3px 7px}footer{color:var(--mut);text-align:center}a:focus-visible,[tabindex]:focus-visible{outline:3px solid #111;outline-offset:2px}
+</style></head><body><header class="top"><div class="wrap"><h1>Estrategia de Credenciales y Secretos en Ansible Core — Arquitectura de 3 Planos y Guía del Proveedor Central</h1></div></header><main class="wrap"><p><strong>Versión archivada v1 (congelada). La versión vigente está en <a href="../../estrategia-credenciales-secretos/index.html">esta página</a>.</strong></p><p>La referencia histórica a la rama <code>main</code> corresponde en este archivo al tag <code>golden-path-v1.0.0</code>.</p><nav aria-label="Documentos relacionados"><a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/index.html">Inicio</a> · <a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/docs/openshift/buenas-practicas-despliegue-oc-api/index.html">OpenShift y API</a> · <a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/docs/kubernetes/buenas-practicas-objetos-yaml/index.html">Objetos YAML</a> · <a href="../golden-path-deploy-k8s/index.html">Golden path Ansible</a> · <a href="index.md">Versión Markdown</a></nav>
+<p><strong>Repositorio de referencia:</strong> este repositorio (<code>public-docs-rules</code>, rama <code>main</code>) <strong>Directorio base:</strong> <code>ansible-platform/</code> <strong>Alcance:</strong> Gestión de credenciales y ciclo de vida de secretos en Ansible Core puro (sin servidores adicionales), lista para operar hoy con un proveedor central de credenciales, un gestor de secretos compatible con KV v2 y variables de entorno, y portable sin cambios a AAP u otro orquestador. La ejecución ocurre siempre dentro del Execution Environment descrito en la <a href="../golden-path-deploy-k8s/index.html#plano-ejecucion">guía golden path</a>.</p>
+<hr>
+<h2>1. Resumen ejecutivo: qué problema resuelve y por qué es el estándar de la industria</h2>
+<p>Un Golden Path de despliegue (hoy <code>roles/strategy_deploy_k8s</code>, mañana los equivalentes para VMs o bases de datos) debe tener una única responsabilidad: <strong>desplegar de forma idempotente y segura</strong>. Si un rol de despliegue incorpora lógica de conexión a un proveedor central de credenciales, renovación de tokens o evaluación de fechas de vencimiento, el acoplamiento rompe la plataforma:</p>
+<ul>
+<li>Cada gestor de secretos nuevo que entre en la organización obliga a modificar, probar y volver a certificar todos los roles de despliegue.  </li>
+<li>Un fallo en una API administrativa de rotación bloquea despliegues operativos que solo necesitaban leer una credencial vigente.  </li>
+<li>Los permisos mínimos de despliegue (solo lectura de credenciales) se mezclan con permisos privilegiados de escritura y rotación.</li>
+</ul>
+<h3>Cero servidores ni licencias nuevas que instalar</h3>
+<p>Toda la estrategia corre en <strong>Ansible Core puro</strong> con código propio versionado dentro de <code>ansible-platform/</code>. No requiere desplegar agentes, proxies ni servidores adicionales. El día en que se adopte Red Hat AAP u otro orquestador, el contrato de entrada del Golden Path (<code>deploy_k8s_credentials</code>) permanece idéntico sin tocar una sola línea de <code>roles/strategy_deploy_k8s</code>.</p>
+<hr>
+<h2>2. La Arquitectura de 3 Planos Desacoplados</h2>
+<p>La plataforma separa de forma estricta <strong>usar</strong> una credencial, <strong>inyectarla</strong> en memoria y <strong>gestionar su ciclo de vida</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Plano</th>
+<th>Componentes en el repo</th>
+<th>Responsabilidad única</th>
+<th>Cuándo se ejecuta</th>
+<th>Conocimiento de gestores de secretos</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Plano 1 — Despliegue</strong></td>
+<td><code>roles/strategy_deploy_k8s</code>, <code>roles/file_ops</code>, <code>roles/k8s_ops</code>, <code>playbooks/deploy-k8s.yml</code></td>
+<td>Desplegar artefactos y manifiestos usando credenciales ya resueltas en memoria.</td>
+<td>En cada despliegue (CI/CD o manual).</td>
+<td><strong>0 % (ciego).</strong> Solo conoce el mapa <code>deploy_k8s_credentials</code>.</td>
+</tr>
+<tr>
+<td><strong>Plano 2 — Inyección en el borde</strong></td>
+<td><code>plugins/lookup/secret.py</code>, <code>vars/deploy-k8s/*.yml</code></td>
+<td>Resolver cada credencial en memoria desde 1 o N gestores al evaluar las variables de entrada.</td>
+<td>En el contenedor del Execution Environment justo antes de iniciar el rol.</td>
+<td><strong>Solo lectura.</strong> Conoce adaptadores registrados en <code>ADAPTERS</code>.</td>
+</tr>
+<tr>
+<td><strong>Plano 3 — Ciclo de vida y rotación</strong></td>
+<td><code>roles/secrets_ops</code>, <code>roles/strategy_secrets_lifecycle</code>, <code>playbooks/secrets-lifecycle.yml</code></td>
+<td>Auditar fechas de vencimiento y ejecutar o disparar rotaciones sobre N secretos en N gestores.</td>
+<td>Por cron, pipeline programado o bajo demanda.</td>
+<td><strong>Lectura, escritura y rotación</strong> encapsuladas por backend en <code>secrets_ops</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Consulta también la <a href="../golden-path-deploy-k8s/index.html">guía golden path</a> y el código de <a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/ansible-platform/plugins/lookup/secret.py">lookup de secretos</a>, <a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/ansible-platform/roles/secrets_ops/README.md">operaciones de secretos</a>, <a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/ansible-platform/roles/strategy_secrets_lifecycle/README.md">ciclo de vida</a> y los ejemplos del <a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/ansible-platform/vars/deploy-k8s/example-central-provider.yml">proveedor central</a>, <a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/ansible-platform/vars/deploy-k8s/example-multivault.yml">múltiples gestores</a> y <a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/ansible-platform/vars/secrets-lifecycle/example-multivault.yml">ciclo de vida</a>.</p>
+<h3>Backends y nombres</h3>
+<p>Los backends se nombran por categoría, no por producto. Son los mismos identificadores en el lookup (<code>ANSIBLE_SECRET_BACKEND</code> o <code>backend=</code>) y en <code>secrets_ops</code> (<code>tasks/backends/&lt;backend&gt;.yml</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>Qué es</th>
+<th>Plano 2 (lectura)</th>
+<th>Plano 3 (lectura, escritura, rotación)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>central_provider</code></td>
+<td>Proveedor central de credenciales</td>
+<td>Sí</td>
+<td>Lectura, escritura y rotación</td>
+</tr>
+<tr>
+<td><code>kv_v2</code></td>
+<td>Gestor de secretos compatible con KV v2</td>
+<td>Sí</td>
+<td>Lectura y escritura</td>
+</tr>
+<tr>
+<td><code>env</code></td>
+<td>Variables de entorno</td>
+<td>Sí</td>
+<td>Lectura</td>
+</tr>
+</tbody>
+</table>
+<p>Los gestores compatibles con KV v2 comparten un solo backend porque comparten el protocolo. No hay alias con nombres anteriores.</p>
+<h3>Rutas genéricas y traducción nativa</h3>
+<p>El término del lookup y el <code>path</code> de cada secreto son siempre rutas genéricas: <code>&lt;ámbito&gt;/&lt;objeto&gt;</code> o <code>&lt;ámbito&gt;/&lt;entorno&gt;/&lt;nombre&gt;</code>, en minúsculas, con segmentos no vacíos formados por letras, dígitos y los separadores <code>.</code>, <code>_</code> y <code>-</code>, y sin espacios ni <code>;</code>, <code>+</code>, <code>&amp;</code> o <code>%</code>. Ejemplos: <code>cluster/ocp-dev/sa-deploy-app-demo</code>, <code>artifacts/repo-user</code>, <code>artifacts/repo-password</code>. La única excepción es el backend <code>env</code>, cuyo término es el nombre de la variable de entorno.</p>
+<p>Cada adaptador traduce la ruta a su sintaxis nativa por dentro y rechaza los términos que ya vengan en sintaxis nativa:</p>
+<ul>
+<li><strong><code>kv_v2</code>:</strong> la ruta es relativa al mount (<code>/v1/&lt;mount&gt;/data/&lt;ruta&gt;</code>).</li>
+<li><strong><code>central_provider</code>:</strong> regla determinista. El último segmento es el objeto; el penúltimo es el contenedor y se pasa a mayúsculas; un primer segmento adicional (el ámbito) solo clasifica la ruta. Se admiten dos o tres segmentos. Así, <code>cluster/ocp-dev/sa-deploy-app-demo</code> consulta el contenedor <code>OCP-DEV</code> y el objeto <code>sa-deploy-app-demo</code>, y <code>artifacts/repo-user</code> consulta <code>ARTIFACTS</code> y <code>repo-user</code>.</li>
+</ul>
+<p>La misma regla vive en <code>plugins/lookup/secret.py</code> (Plano 2) y en los filtros <code>secret_path_valid</code>, <code>central_parts</code> y <code>central_query</code> de <code>roles/secrets_ops/filter_plugins/secrets_metadata.py</code> (Plano 3), con pruebas para la traducción en ambos.</p>
+<h3>Detalle del Plano 1 — Despliegue (<code>roles/strategy_deploy_k8s</code>)</h3>
+<p><code>roles/strategy_deploy_k8s</code> es completamente ciego al proveedor central de credenciales, al gestor compatible con KV v2 y a las variables de entorno. Su único contrato de entrada para autenticación consiste en:</p>
+<ul>
+<li><code>deploy_k8s_credentials</code> (diccionario obligatorio, <code>required: true</code>, <code>no_log: true</code>): mapa nombrado donde cada clave representa una credencial resuelta.  </li>
+<li><code>deploy_k8s_cluster.credential_ref</code> (referencia al mapa para autenticar contra la API del clúster).  </li>
+<li><code>deploy_k8s_artifact_credential_ref</code> (opcional; referencia al mapa cuando el repositorio de artefactos, por ejemplo un servidor HTTPS interno, requiere autenticación).</li>
+</ul>
+<p><strong>Tipos de credencial soportados en <code>deploy_k8s_credentials</code>:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Tipo (<code>type</code>)</th>
+<th>Campos esperados</th>
+<th>Comportamiento técnico relevante</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bearer</code></td>
+<td><code>token</code></td>
+<td>En descarga de artefactos, <code>roles/file_ops/tasks/download_auth.yml</code> valida ausencia de <code>\r\n</code>, envía <code>Authorization: Bearer &lt;token&gt;</code>, configura <code>unredirected_headers: [Authorization]</code> para no filtrar el token en redirecciones y desactiva <code>use_netrc: false</code>.</td>
+</tr>
+<tr>
+<td><code>basic</code></td>
+<td><code>username</code>, <code>password</code></td>
+<td>Autenticación HTTP básica con <code>force_basic_auth: true</code> y verificación SHA-256 obligatoria del artefacto.</td>
+</tr>
+<tr>
+<td><code>mtls</code></td>
+<td><code>client_cert</code>, <code>client_key</code></td>
+<td>Certificado y llave cliente para autenticación del clúster; la descarga de artefactos admite solo <code>basic</code> y <code>bearer</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Política de fallo rápido de autenticación:</strong> si el servidor de artefactos responde <code>401</code> o <code>403</code> durante la descarga autenticada, la ejecución falla con <code>ERR_AUTH_REJECTED</code> sin reintentar la descarga. No reintenta con la misma credencial para evitar bloqueos de cuenta en directorios corporativos o ruido en alertas de seguridad.</p>
+<h3>Detalle del Plano 2 — Inyección en el borde en memoria (<code>plugins/lookup/secret.py</code>)</h3>
+<p>El lookup plugin <code>secret</code> se ejecuta dentro del contenedor del Execution Environment (habilitado vía <code>lookup_plugins = ./plugins/lookup</code> en <code>ansible-platform/ansible.cfg</code>) al evaluar el YAML de entrada (<code>vars/deploy-k8s/*.yml</code>). En plataformas como AAP o CI/CD, este mismo plano puede sustituirse por un External Credential Plugin o un pre-paso CLI sin cambiar <code>strategy_deploy_k8s</code>.</p>
+<ul>
+<li><strong>Registro extensible:</strong> mantiene un diccionario global <code>ADAPTERS</code> y la función <code>register_adapter(name, handler)</code>.  </li>
+<li><strong>Tres adaptadores incluidos de serie:</strong> <code>central_provider</code>, <code>kv_v2</code> y <code>env</code>.  </li>
+<li><strong>Multi-gestor en una sola corrida:</strong> cada invocación de <code>lookup('secret', ...)</code> acepta el argumento <code>backend='...'</code>, lo que permite traer el token del clúster desde el proveedor central y las credenciales del repositorio de artefactos desde un gestor compatible con KV v2 en el mismo despliegue.  </li>
+<li><strong>Protección de memoria y logs:</strong> cuando está disponible <code>register_secret</code> registra cada valor resuelto mediante <code>ansible.module_utils.secrets.register_secret</code> para redacción automática en salidas; en versiones anteriores se combina con <code>no_log: true</code>. Los errores nunca imprimen el valor del secreto.</li>
+</ul>
+<h3>Detalle del Plano 3 — Ciclo de Vida y Rotación (<code>secrets_ops</code> + <code>strategy_secrets_lifecycle</code>)</h3>
+<p>Corre desacoplado de cualquier despliegue mediante <code>playbooks/secrets-lifecycle.yml</code>:</p>
+<ul>
+<li><strong><code>mode: audit</code>:</strong> consulta cada secreto listado en <code>strategy_secrets_lifecycle_items</code>, evalúa su metadato de vencimiento contra <code>warn_before_days</code>, clasifica el estado (<code>valid</code>, <code>expiring</code>, <code>expired</code>, <code>expiry_unknown</code>) y emite un reporte sanitizado (<code>strategy_secrets_lifecycle_report</code>).  </li>
+<li><strong><code>mode: rotate</code>:</strong> sobre los secretos vencidos (<code>expired</code>), por vencer (<code>expiring</code>) o marcados con <code>force_rotate: true</code>, ejecuta la estrategia configurada (<code>vault_managed</code> o <code>renew_and_write</code>); <code>none</code> omite la rotación. <code>vault_managed</code> está implementada para el proveedor central de credenciales.</li>
+</ul>
+<hr>
+<h2>3. Reglas del estándar de ingeniería (arquitectura Ansible Core de 3 capas)</h2>
+<p>Todo el código de <code>ansible-platform/</code> respeta una arquitectura estricta de tres capas para evitar lógica duplicada y asegurar auditabilidad:</p>
+<h3>Capa 1 — Roles atómicos (<code>roles/secrets_ops</code>)</h3>
+<ul>
+<li><strong>Una capacidad por entrypoint:</strong> <code>tasks/read.yml</code>, <code>tasks/write.yml</code> y <code>tasks/rotate.yml</code>, cada uno con su contrato declarado en <code>roles/secrets_ops/meta/argument_specs.yml</code>.  </li>
+<li><strong>Sin bloques <code>rescue</code>:</strong> los roles atómicos no ocultan ni compensan errores de negocio; fallan de forma explícita y delegan la recuperación o reporte a la Capa 2.  </li>
+<li><strong>Fallback real y seguro en <code>read</code>:</strong> permite una cadena ordenada (<code>secrets_ops_backend</code> + <code>secrets_ops_fallback</code>). Un <code>404</code> (secreto no encontrado) pasa al siguiente gestor de la lista; un <code>401</code>, <code>403</code> o <code>500</code> falla de inmediato sin saltar al respaldo.  </li>
+<li><strong>Escritura no destructiva en KV v2 (<code>tasks/backends/write_kv_v2.yml</code>):</strong> antes de escribir, lee el objeto existente y fusiona la clave nueva para no borrar claves hermanas almacenadas en la misma ruta.</li>
+</ul>
+<h3>Capa 2 — Roles estratégicos (<code>roles/strategy_secrets_lifecycle</code>)</h3>
+<ul>
+<li><strong>Estructura uniforme:</strong> <code>preflight</code> (<code>tasks/validate.yml</code>) → <code>block</code> → <code>rescue</code> → <code>always</code>.  </li>
+<li><strong>100 % desacoplada de nombres concretos de gestores:</strong> no contiene condicionales del tipo <code>if backend == '&lt;nombre&gt;'</code>. Valida únicamente que el formato del nombre <code>backend</code> sea válido y que exista su entrada correspondiente en <code>strategy_secrets_lifecycle_backend_options</code>.  </li>
+<li><strong>Reporte sanitizado garantizado en <code>always</code>:</strong> ante fallos durante el procesamiento (<code>ERR_SECRETS_LIFECYCLE</code>; la validación inicial ocurre antes del bloque), limpia variables temporales (<code>__lifecycle_secret</code>, <code>__lifecycle_renewed</code>) y publica <code>strategy_secrets_lifecycle_report</code> únicamente con metadatos seguros (<code>id</code>, <code>backend</code>, <code>status</code>, <code>expiry</code>, <code>days_remaining</code>, <code>rotation_strategy</code>, <code>action</code>, <code>changed</code>, <code>error</code>).</li>
+</ul>
+<h3>Capa 3 — Playbooks delgados (<code>playbooks/deploy-k8s.yml</code>, <code>playbooks/secrets-lifecycle.yml</code>)</h3>
+<ul>
+<li>Cada playbook invoca <strong>un solo rol estratégico</strong>, con <code>gather_facts: false</code> cuando no se requieren facts del sistema. No contienen tareas sueltas ni lógica condicional.</li>
+</ul>
+<h3>Variables operativas y seguridad transversal</h3>
+<ul>
+<li><strong>Contratos estrictos:</strong> las variables operativas obligatorias se declaran con <code>required: true</code> en <code>meta/argument_specs.yml</code> y se suministran desde archivos YAML externos (<code>vars/</code>). Nunca se colocan valores de cliente o entorno en <code>defaults/main.yml</code>.  </li>
+<li><strong>Validación estricta de esquema URL:</strong> tanto <code>plugins/lookup/secret.py</code> como <code>roles/secrets_ops</code> exigen <code>^(https://|http://127\.0\.0\.1(:[0-9]+)?(/|$))</code>. Se rechaza HTTP en texto plano hacia cualquier host remoto.  </li>
+<li><strong>Limpieza y cierre de sesión de administración garantizado:</strong> las operaciones contra la API de administración del proveedor central envuelven el flujo en <code>block</code> / <code>always</code> para cerrar la sesión (<code>POST /PasswordVault/API/Auth/Logoff</code>) y vaciar en memoria <code>secrets_ops_admin_login</code>, <code>secrets_ops_admin_search</code>, <code>__secrets_ops_values</code>, <code>__central_results</code> y <code>__kv_results</code>.  </li>
+<li><strong>Cero secretos en logs:</strong> <code>no_log: true</code> en todas las tareas que tocan credenciales, <code>register_secret</code> en el lookup plugin y mensajes de error sanitizados.</li>
+</ul>
+<hr>
+<h2>4. Guía práctica paso a paso: cómo integrar el proveedor central de credenciales hoy</h2>
+<h3>Distinción crítica en el proveedor central (banca / enterprise)</h3>
+<p>En un proveedor central de credenciales existen dos superficies API distintas con modelos de permisos y propósitos diferentes. Confundirlas suele trabar aprobaciones con el equipo de Seguridad:</p>
+<table>
+<thead>
+<tr>
+<th>Superficie</th>
+<th>Endpoint(s) utilizados en el repo</th>
+<th>Autenticación</th>
+<th>Plano donde se usa</th>
+<th>Propósito</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Lectura del proveedor central</strong></td>
+<td><code>GET &lt;url&gt;/AIMWebService/api/Accounts?AppID=...&amp;Query=...</code> (<code>&amp;Reason=...</code> opcional)</td>
+<td>Identidad de aplicación (<code>app_id</code>); mTLS opcional (<code>client_cert</code>, <code>client_key</code>) y CA configurable</td>
+<td><strong>Plano 2</strong> (lookup <code>secret.py</code>) y <strong>Plano 3</strong> (<code>secrets_ops</code> en lectura/auditoría)</td>
+<td><strong>Solo lectura al vuelo.</strong> Recupera credenciales vigentes en memoria sin abrir sesión interactiva. La consulta nativa se arma desde la ruta genérica.</td>
+</tr>
+<tr>
+<td><strong>API de administración del gestor</strong></td>
+<td><code>POST &lt;api_url&gt;/PasswordVault/API/Auth/&lt;método&gt;/Logon</code> <code>GET &lt;api_url&gt;/PasswordVault/api/Accounts?filter=safeName eq ...&amp;search=...</code> <code>POST &lt;api_url&gt;/PasswordVault/API/Accounts/{id}/Change</code> <code>POST &lt;api_url&gt;/PasswordVault/API/Accounts/{id}/Password/Update</code> <code>POST &lt;api_url&gt;/PasswordVault/API/Auth/Logoff</code></td>
+<td>Usuario y contraseña de administración desde variables de entorno (<code>username_env</code>, <code>password_env</code>)</td>
+<td><strong>Exclusivamente Plano 3</strong> (<code>secrets_ops</code> en <code>rotate</code> y <code>write</code>)</td>
+<td><strong>Solo ciclo de vida.</strong> Solicita la rotación gestionada por el propio gestor (<code>/Change</code>, con <code>ChangeEntireGroup</code> opcional) o actualiza una credencial renovada externamente (<code>/Password/Update</code>). Siempre exige coincidencia exacta de cuenta única (<code>name</code> y <code>safeName</code>, derivados de la ruta) y cierra sesión en <code>always</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>En la API de administración, <code>auth_type</code> es el método de inicio de sesión que admita el gestor (por ejemplo <code>ldap</code> o <code>radius</code>); se usa como segmento <code>&lt;método&gt;</code> de la ruta de <code>Logon</code>. Los valores <code>ldap</code> y <code>radius</code> se normalizan a <code>LDAP</code> y <code>RADIUS</code> (sin distinguir mayúsculas) tanto al escribir como al rotar; cualquier otro método se envía tal cual.</p>
+<hr>
+<h3>Escenario A — Inyectar credenciales del proveedor central a <code>strategy_deploy_k8s</code></h3>
+<h4>1. Exportar variables de entorno exactas del lookup plugin (<code>plugins/lookup/secret.py</code>)</h4>
+<pre tabindex="0"><code class="language-sh">export ANSIBLE_SECRET_BACKEND=central_provider
+export ANSIBLE_SECRET_CENTRAL_URL=https://central.example.com
+export ANSIBLE_SECRET_CENTRAL_APP_ID=app-ansible-deploy
+export ANSIBLE_SECRET_CENTRAL_CLIENT_CERT=/run/secrets/client.crt
+export ANSIBLE_SECRET_CENTRAL_CLIENT_KEY=/run/secrets/client.key
+export ANSIBLE_SECRET_CENTRAL_CA_CERT=/etc/pki/ca-trust/corporate-ca.pem
+export ANSIBLE_SECRET_CENTRAL_VERIFY_SSL=true
+export ANSIBLE_SECRET_CENTRAL_TIMEOUT=15
+# Opcional si tu política exige un motivo de auditoría:
+# export ANSIBLE_SECRET_CENTRAL_REASON=&quot;Despliegue OCP app-demo&quot;
+</code></pre>
+<p>Las rutas del certificado, la clave y la CA son las del contenedor: <code>ansible-navigator.yml</code> monta en solo lectura <code>/run/secrets/client.crt</code>, <code>/run/secrets/client.key</code> y la CA corporativa. Todas las variables <code>ANSIBLE_SECRET_*</code> llegan al contenedor por <code>environment-variables.pass</code> de <code>ansible-navigator.yml</code>: el archivo del repositorio lista <code>ANSIBLE_SECRET_BACKEND</code>, <code>ANSIBLE_SECRET_FIELD</code> y las <code>ANSIBLE_SECRET_KV_*</code> comunes; agrega allí las <code>ANSIBLE_SECRET_CENTRAL_*</code> del backend elegido. Consulta <a href="../golden-path-deploy-k8s/index.html#ee-configuracion">En el repositorio: <code>ansible.cfg</code> y <code>ansible-navigator.yml</code></a>.</p>
+<blockquote class="note">
+<p><strong>Nota:</strong> Las opciones específicas del adaptador pueden pasarse como argumentos explícitos en <code>lookup('secret', ..., url=..., app_id=...)</code>. Si no se indica <code>field</code>, el adaptador <code>central_provider</code> devuelve <code>Content</code>; si se indica un campo ausente en la respuesta y <code>Content</code> contiene un objeto JSON, busca allí la clave pedida.</p>
+</blockquote>
+<h4>2. Archivo de variables de entrada — solo proveedor central (<code>ansible-platform/vars/deploy-k8s/example-central-provider.yml</code>)</h4>
+<pre tabindex="0"><code>---
+# Playbook
+# Despliegue
+deploy_k8s_app_name: app-demo
+deploy_k8s_environment: dev
+deploy_k8s_stack: deploy-k8s
+deploy_k8s_strategy: rolling
+deploy_k8s_artifact_url: https://artifacts.example.com/app-demo.tar.gz
+deploy_k8s_artifact_sha256: &#x27;0000000000000000000000000000000000000000000000000000000000000000&#x27;
+deploy_k8s_manifest_kinds:
+  - Deployment
+deploy_k8s_render_manifests: false
+deploy_k8s_restart_after_config: false
+deploy_k8s_restart_targets: []
+deploy_k8s_work_dir: /tmp
+deploy_k8s_wait_timeout: 600
+deploy_k8s_connectivity_timeout: 30
+# Lock
+deploy_k8s_lock:
+  backend: lease
+  name: app-demo-deploy
+  lease_duration_seconds: 900
+  holder: &quot;job-{{ awx_job_id | default(&#x27;manual&#x27;) }}&quot;
+# Registro
+deploy_k8s_record:
+  backend: configmap
+</code></pre>
+<h4>3. Variante multi-gestor en la misma corrida (<code>ansible-platform/vars/deploy-k8s/example-multivault.yml</code>)</h4>
+<p>En group_vars del inventario, cuando el token del clúster vive en el proveedor central y las credenciales del repositorio de artefactos viven en un gestor compatible con KV v2, indica <code>backend</code> por campo:</p>
+<pre tabindex="0"><code class="language-yaml">deploy_k8s_credentials:
+  cluster:
+    type: bearer
+    token: &quot;{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}&quot;
+  artifacts:
+    type: basic
+    username: &quot;{{ lookup('secret', 'artifacts/repo-user', backend='kv_v2') }}&quot;
+    password: &quot;{{ lookup('secret', 'artifacts/repo-password', backend='kv_v2') }}&quot;
+# Define deploy_k8s_artifact_credential_ref: artifacts en las variables de aplicación.
+</code></pre>
+<p>Para el adaptador <code>kv_v2</code> en esa misma corrida se exportan <code>ANSIBLE_SECRET_KV_ADDR</code> y <code>ANSIBLE_SECRET_KV_TOKEN</code>, y opcionalmente <code>ANSIBLE_SECRET_KV_NAMESPACE</code>, <code>ANSIBLE_SECRET_KV_MOUNT</code> (por defecto <code>secret</code>), <code>ANSIBLE_SECRET_KV_CA_CERT</code>, <code>ANSIBLE_SECRET_KV_VERIFY_SSL=true</code> y <code>ANSIBLE_SECRET_KV_TIMEOUT=30</code>. Cuando una ruta guarda varias claves, <code>field</code> (o <code>ANSIBLE_SECRET_FIELD</code>) selecciona una.</p>
+<h4>4. Comando exacto de ejecución</h4>
+<p>Ejecutar siempre desde <code>ansible-platform/</code>, que <code>ansible-navigator</code> monta en el contenedor para que <code>ansible.cfg</code> cargue <code>lookup_plugins = ./plugins/lookup</code>. La imagen por digest, el motor y las variables que se pasan salen de <code>ansible-navigator.yml</code>:</p>
+<pre tabindex="0"><code class="language-sh">cd ansible-platform
+ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml \
+  --extra-vars @vars/deploy-k8s/example-central-provider.yml
+</code></pre>
+<hr>
+<h3>Escenario B — Auditar vencimientos y rotar secretos con <code>playbooks/secrets-lifecycle.yml</code></h3>
+<h4>1. Variables de entorno requeridas para la API de administración y KV v2</h4>
+<pre tabindex="0"><code class="language-sh"># Requeridas solo si el archivo incluye rotación o escritura con la API de administración
+# (son los nombres que declaran username_env y password_env):
+export SECRETS_ADMIN_USERNAME=usuario-ficticio
+export SECRETS_ADMIN_PASSWORD='...'
+
+# Requerida si hay ítems en un gestor compatible con KV v2 (nombre declarado en token_env):
+export SECRETS_KV_TOKEN='...'
+
+# Requerida solo para ítems con rotation_strategy: renew_and_write:
+export APP_RENEWED_TOKEN='...'
+</code></pre>
+<p>Estas variables no van en el YAML, en el JSON ni en la imagen: el nodo de control las pasa al contenedor con <code>--penv</code>, y en AAP llegan por la credencial del Job Template.</p>
+<h4>2. Archivo de entrada (<code>ansible-platform/vars/secrets-lifecycle/example-multivault.yml</code>)</h4>
+<pre tabindex="0"><code class="language-yaml">---
+# Playbook
+strategy_secrets_lifecycle_mode: audit
+strategy_secrets_lifecycle_warn_before_days: 30
+strategy_secrets_lifecycle_fail_on_expired: true
+strategy_secrets_lifecycle_backend_options:
+  central_provider:
+    # Lectura: URL e identidad de la aplicación. Para mTLS, define client_cert y client_key
+    # (ambos con ruta absoluta). Escritura y rotación: API de administración y sus credenciales,
+    # que llegan por variables de entorno.
+    url: https://central.example.com
+    app_id: platform
+    api_url: https://admin.example.com
+    username_env: SECRETS_ADMIN_USERNAME
+    password_env: SECRETS_ADMIN_PASSWORD
+    auth_type: ldap  # Método de inicio de sesión: ldap o radius (se normalizan a LDAP y RADIUS) u otro que admita el gestor.
+    concurrent_session: false
+    validate_certs: true
+    timeout: 30
+  kv_v2:
+    addr: https://kv.example.com
+    mount: secret
+    token_env: SECRETS_KV_TOKEN
+    validate_certs: true
+    timeout: 30
+  env: {}
+strategy_secrets_lifecycle_items:
+  - id: cluster
+    backend: central_provider
+    path: cluster/ocp-dev/sa-deploy-app-demo
+    rotation_strategy: vault_managed  # Solicita al gestor el cambio de la credencial.
+    # change_entire_group: false      # Opcional para cuentas que pertenecen a un grupo.
+  - id: app
+    backend: kv_v2
+    path: apps/demo/deploy
+    rotation_strategy: renew_and_write  # Lee renew_env y escribe el valor en el gestor.
+    renew_env: APP_RENEWED_TOKEN
+  - id: service
+    backend: env
+    path: SERVICE_TOKEN  # En el backend env, el nombre de la variable de entorno.
+    rotation_strategy: none  # Solo auditoría, nunca rota.
+</code></pre>
+<h4>3. Ejecutar en <code>mode: audit</code> (compatible con <code>--check</code>)</h4>
+<pre tabindex="0"><code class="language-sh">cd ansible-platform
+ansible-navigator run playbooks/secrets-lifecycle.yml -i inventories/dev/hosts.yml \
+  --extra-vars @vars/secrets-lifecycle/example-multivault.yml \
+  --extra-vars strategy_secrets_lifecycle_mode=audit \
+  --penv SECRETS_ADMIN_USERNAME \
+  --penv SECRETS_ADMIN_PASSWORD \
+  --penv SECRETS_KV_TOKEN \
+  --check
+</code></pre>
+<p><strong>Qué devuelve <code>strategy_secrets_lifecycle_report</code>:</strong></p>
+<ul>
+<li><code>mode</code>: <code>audit</code> o <code>rotate</code>.  </li>
+<li><code>status</code>: <code>ok</code> o <code>error</code>.  </li>
+<li><code>summary</code>: contadores sanitizados (<code>total</code>, <code>valid</code>, <code>expiring</code>, <code>expired</code>, <code>expiry_unknown</code>, <code>rotated</code>, <code>rotation_requested</code>, <code>skipped</code>, <code>failed</code>).  </li>
+<li><code>items</code>: lista por secreto con <code>id</code>, <code>backend</code>, <code>status</code> (<code>valid</code>, <code>expiring</code>, <code>expired</code>, <code>expiry_unknown</code>), <code>expiry</code>, <code>days_remaining</code>, <code>rotation_strategy</code>, <code>action</code> (<code>audited</code>, <code>skipped</code>, <code>rotation_requested</code>, <code>rotated</code>, <code>failed</code>), <code>changed</code> y <code>error</code>. <strong>Nunca incluye valores secretos.</strong>  </li>
+<li>Si <code>strategy_secrets_lifecycle_fail_on_expired: true</code> en <code>mode: audit</code>, procesa todos los ítems primero y falla al final si existe al menos un secreto con <code>status == 'expired'</code>.</li>
+</ul>
+<h4>4. Ejecutar en <code>mode: rotate</code></h4>
+<pre tabindex="0"><code class="language-sh">cd ansible-platform
+ansible-navigator run playbooks/secrets-lifecycle.yml -i inventories/dev/hosts.yml \
+  --extra-vars @vars/secrets-lifecycle/example-multivault.yml \
+  --extra-vars strategy_secrets_lifecycle_mode=rotate \
+  --penv SECRETS_ADMIN_USERNAME \
+  --penv SECRETS_ADMIN_PASSWORD \
+  --penv SECRETS_KV_TOKEN \
+  --penv APP_RENEWED_TOKEN
+</code></pre>
+<p><strong>Comportamiento según estrategia:</strong></p>
+<ul>
+<li><code>vault_managed</code> (rotación gestionada por el gestor): solicita el cambio inmediato vía <code>POST /PasswordVault/API/Accounts/{id}/Change</code> (con <code>ChangeEntireGroup</code> según configuración). Como el gestor ejecuta la rotación de forma asíncrona, el reporte marca <code>action: rotation_requested</code> y <code>changed: true</code>.  </li>
+<li><code>renew_and_write</code>: lee el nuevo secreto desde la variable de entorno indicada en <code>renew_env</code>, verifica que no esté vacío, lo escribe en el gestor (<code>POST .../Password/Update</code> en la API de administración o fusión KV v2) y marca <code>action: rotated</code> y <code>changed: true</code>.  </li>
+<li>En modo <code>--check</code>, ninguna operación de escritura/rotación modifica el gestor y los ítems quedan con <code>action: skipped</code> y <code>changed: false</code>; <code>renew_and_write</code> aún exige que <code>renew_env</code> contenga un valor no vacío.</li>
+</ul>
+<hr>
+<h2>5. Cómo conectar cualquier otro gestor mañana (Patrón Adaptador en 3 pasos)</h2>
+<p>Si mañana la empresa incorpora un gestor de secretos de una nube pública u otro gestor interno, <strong>nunca se modifica <code>roles/strategy_deploy_k8s</code> ni <code>roles/strategy_secrets_lifecycle</code></strong>. Solo se extienden los adaptadores:</p>
+<ol>
+<li><strong>Inyección en el borde (Plano 2):</strong> escribir una función adaptadora en <code>ansible-platform/plugins/lookup/secret.py</code> con firma <code>(term: str, kwargs: dict[str, Any]) -&gt; str</code>, que valide la ruta genérica con <code>secret_path</code>, la traduzca a la sintaxis nativa y la registre con <code>register_adapter("&lt;nuevo_backend&gt;", handler)</code>. Añadir sus pruebas unitarias, incluida la traducción, en <code>plugins/lookup/tests/test_secret.py</code>.  </li>
+<li><strong>Ciclo de vida (Plano 3, solo si requiere auditoría o rotación):</strong> crear <code>ansible-platform/roles/secrets_ops/tasks/backends/&lt;nuevo_backend&gt;.yml</code> (y, si aplica escritura o rotación, <code>write_&lt;nuevo_backend&gt;.yml</code> y <code>rotate_&lt;nuevo_backend&gt;.yml</code>), añadir <code>&lt;nuevo_backend&gt;</code> a <code>choices</code> en <code>roles/secrets_ops/meta/argument_specs.yml</code> y en el campo <code>backend</code> de <code>roles/strategy_secrets_lifecycle/meta/argument_specs.yml</code>.  </li>
+<li><strong>Configuración de entrada:</strong> declarar el bloque <code>strategy_secrets_lifecycle_backend_options.&lt;nuevo_backend&gt;</code> y referenciar <code>backend: &lt;nuevo_backend&gt;</code> en el archivo YAML bajo <code>vars/</code>. Agregar sus variables <code>ANSIBLE_SECRET_*</code> a <code>environment-variables.pass</code> de <code>ansible-navigator.yml</code>.</li>
+</ol>
+<hr>
+<h2>6. Checklist de revisión crítica para Seguridad y Operaciones</h2>
+<p>Preguntas concretas para validar y ajustar esta arquitectura:</p>
+<ol>
+<li><strong>Permisos de la identidad de aplicación y mTLS en el proveedor central:</strong> ¿La identidad asignada a Ansible tiene acceso restringido únicamente a los contenedores de credenciales de despliegue por entorno (DEV/QA/PROD), con validación por certificado cliente mTLS y restricción de IP/subnet del nodo de ejecución?  </li>
+<li><strong>Requisito de motivo de acceso en auditoría:</strong> ¿La política de la organización exige enviar un motivo (por ejemplo número de ticket o cambio) en cada consulta al proveedor central? Si es obligatorio, ya está soportado vía <code>ANSIBLE_SECRET_CENTRAL_REASON</code> o <code>secrets_ops_backend_options.central_provider.reason</code>.  </li>
+<li><strong>API de administración habilitada vs. rotación 100 % programada en el gestor:</strong> ¿El equipo de Seguridad autoriza una cuenta de servicio con acceso a la API de administración para disparar <code>/Change</code> bajo demanda desde Ansible, o prefiere dejar la rotación exclusivamente en la política programada del gestor y correr <code>playbooks/secrets-lifecycle.yml</code> solo en <code>mode: audit</code> para alertas preventivas?  </li>
+<li><strong>Cuentas agrupadas (<code>ChangeEntireGroup</code>):</strong> ¿Existen cuentas de servicio compartidas entre nodos o clústeres que pertenezcan a un grupo de cuentas en el gestor? Confirmar en qué ítems debe declararse <code>change_entire_group: true</code> para evitar desincronización al rotar.  </li>
+<li><strong>Política de <code>warn_before_days</code> y <code>fail_on_expired</code>:</strong> ¿Con cuántos días de anticipación quiere el equipo recibir alertas (por ejemplo 30 días en PROD, 15 en DEV) y en qué pipelines debe bloquear (<code>fail_on_expired: true</code>) frente a solo notificar (<code>false</code>)?  </li>
+<li><strong>Búsqueda exacta en la API de administración (contenedor y objeto):</strong> En <code>roles/secrets_ops</code>, la API de administración exige una coincidencia única exacta (<code>__admin_matches | length == 1</code>) por contenedor y objeto, derivados de la ruta genérica. Si coexisten objetos con el mismo nombre en un mismo contenedor, la operación falla en lugar de elegir uno: renombra el objeto o separa el contenedor.  </li>
+<li><strong>Versión de <code>ansible-core</code> en la imagen:</strong> Confirmar si la imagen del Execution Environment dispone de <code>ansible.module_utils.secrets.register_secret</code> para aprovecharlo en <code>plugins/lookup/secret.py</code>. En versiones anteriores, verificar que todo playbook/rol mantenga <code>no_log: true</code> y que el callback de logs no exponga variables de entrada.  </li>
+<li><strong>Estrategia <code>renew_and_write</code> para tokens no gestionados por el gestor:</strong> Para tokens de ServiceAccount de OpenShift/Kubernetes o credenciales de un repositorio de artefactos que el gestor no rota de forma nativa, definir qué paso del pipeline genera el token nuevo y lo inyecta temporalmente en la variable <code>renew_env</code> antes de invocar <code>playbooks/secrets-lifecycle.yml</code>.</li>
+</ol>
+<hr>
+<h2>7. Evolución reversible: Ansible Core y Red Hat AAP</h2>
+<h3>Fase 0 — Base cero en Ansible Core puro</h3>
+<p>Opere sin servidores ni licencias adicionales de automatización:</p>
+<ol>
+<li><strong>Plano 1:</strong> los Golden Paths agnósticos, incluido <code>roles/strategy_deploy_k8s</code>, reciben <code>deploy_k8s_credentials</code> ya resuelto y las referencias <code>deploy_k8s_cluster.credential_ref</code> y, si corresponde, <code>deploy_k8s_artifact_credential_ref</code>.</li>
+<li><strong>Plano 2:</strong> CI o el nodo de control exporta las variables <code>ANSIBLE_SECRET_*</code> y las credenciales de acceso que correspondan, y <code>ansible-navigator</code> las pasa al contenedor. El inventario del ambiente evalúa <code>lookup('secret', ...)</code> mediante <code>plugins/lookup/secret.py</code>. Ejecute <code>ansible-navigator run</code> desde <code>ansible-platform/</code>, como en el escenario A de la sección 4.</li>
+<li><strong>Plano 3:</strong> CI programado o cron ejecuta <code>playbooks/secrets-lifecycle.yml</code> en modo <code>audit</code> o <code>rotate</code>, con su propio archivo de variables y credenciales de mínimo privilegio; siga el escenario B de la sección 4.</li>
+</ol>
+<h3>Fase 1 — Transición a Red Hat AAP</h3>
+<p>El siguiente paso mantiene intactos los Golden Paths y los roles atómicos y estratégicos. Configure el proyecto de AAP con el mismo repositorio y revisión, y registre como Execution Environment la misma imagen, por digest, que usa <code>ansible-navigator</code>. La imagen se define en <code>ansible-platform/execution-environment.yml</code> (esquema <code>version: 3</code>, base por digest, <code>ansible-core</code>, <code>ansible-runner</code>, colecciones y bibliotecas con versión exacta) y se construye, firma y publica en el registro OCI privado desde el pipeline de CI, como describe la <a href="../golden-path-deploy-k8s/index.html#ee-imagen">guía golden path</a>. <code>requirements.yml</code> de <code>ansible-platform/</code> lista las mismas colecciones para validar el repositorio fuera de la imagen. El proyecto sincronizado aporta playbooks, roles, configuración y plugins propios en tiempo de ejecución; verifique que el directorio de trabajo y <code>ansible.cfg</code> permitan descubrir <code>plugins/lookup/secret.py</code> si usa ese lookup. No incluya secretos en la imagen. Consulte la <a href="https://ansible.readthedocs.io/projects/builder/en/stable/definition/">definición de EE de ansible-builder</a>.</p>
+<p>Configure en el inventario el lookup de las credenciales de conexión. Para AAP/AWX, siga la <a href="../golden-path-deploy-k8s/index.html#aap-con-credencial-externa">configuración completa del tipo de credencial y del entorno del job</a>: el inyector entrega <code>CLUSTER_TOKEN</code> y el inventario usa <code>lookup('secret', 'CLUSTER_TOKEN', backend='env')</code>. Las extra-vars del job solo contienen los datos de aplicación de <a href="https://github.com/wroquem/public-docs-rules/blob/golden-path-v1.0.0/ansible-platform/vars/deploy-k8s/example-aap.yml">example-aap.yml</a>; no inyecte <code>deploy_k8s_credentials</code> como extra-vars.</p>
+<p>Para el Plano 3, cree otro Job Template con <code>playbooks/secrets-lifecycle.yml</code>, el archivo de variables de ciclo de vida y un Schedule; configure el modo <code>audit</code> o <code>rotate</code> según la operación autorizada. Adjunte credenciales de mínimo privilegio que inyecten <code>SECRETS_ADMIN_USERNAME</code>, <code>SECRETS_ADMIN_PASSWORD</code> y <code>SECRETS_KV_TOKEN</code> mediante <code>injectors.env</code>, solo cuando correspondan. Por ejemplo, un tipo para la API de administración:</p>
+<pre><code class="language-yaml">inputs:
+  fields:
+    - id: admin_user
+      label: Usuario de administración
+      type: string
+    - id: admin_password
+      label: Contraseña de administración
+      type: string
+      secret: true
+  required:
+    - admin_user
+    - admin_password
+injectors:
+  env:
+    SECRETS_ADMIN_USERNAME: '{{ admin_user }}'
+    SECRETS_ADMIN_PASSWORD: '{{ admin_password }}'
+</code></pre>
+<p>Defina de igual forma un campo secreto vinculado a la fuente externa para <code>SECRETS_KV_TOKEN</code> cuando se use; proporcione <code>APP_RENEWED_TOKEN</code> por un mecanismo apropiado si la estrategia lo requiere. Restrinja mediante RBAC quién puede usar credenciales, lanzar o modificar plantillas y programaciones. Revise Activity Stream y el historial de jobs, sin exponer valores secretos.</p>
+<h3>Reversibilidad bidireccional</h3>
+<table>
+<thead>
+<tr>
+<th>Plano</th>
+<th>Ida: Core → AAP</th>
+<th>Vuelta: AAP → Core puro</th>
+<th>Verificación</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 — Despliegue</td>
+<td>Mantenga el mismo repositorio, playbooks, roles y contrato.</td>
+<td>Use la misma revisión y la misma imagen por digest en <code>ansible-navigator.yml</code>.</td>
+<td>Confirme referencias y ejecute una prueba de despliegue controlada.</td>
+</tr>
+<tr>
+<td>2 — Inyección</td>
+<td>Vincule la credencial externa al tipo personalizado y adjúntelo al Job Template; use las variables sin lookup.</td>
+<td>Restituya las variables de entorno y el archivo con lookup de la fase 0; ejecute desde <code>ansible-platform/</code>.</td>
+<td>Compruebe acceso al gestor y que el mapa y sus referencias coincidan sin imprimir secretos.</td>
+</tr>
+<tr>
+<td>3 — Ciclo de vida</td>
+<td>Traslade la programación de CI o cron al Schedule del Job Template y adjunte sus credenciales.</td>
+<td>Restablezca CI programado o cron y sus variables de entorno; desactive el Schedule anterior para evitar ejecuciones duplicadas.</td>
+<td>Ejecute <code>audit</code> y contraste el reporte sanitizado; pruebe <code>rotate</code> solo con autorización.</td>
+</tr>
+</tbody>
+</table>
+<p>Una instalación que ya usa AAP puede ejecutar el mismo repositorio en Core local, recuperación ante desastres o CI, o retirar AAP definitivamente en minutos si el nodo de control con <code>ansible-navigator</code>, la imagen, el acceso a los gestores y los permisos ya están preparados. Cambie únicamente el inyector del Plano 2 y el programador del Plano 3; valide ambos antes de retirar la programación anterior.</p>
+<p><strong>Regla de oro contra la dependencia de proveedor:</strong> no incorpore colecciones <code>awx.*</code> ni <code>ansible.controller.*</code>, ni lookups exclusivos de Controller, en playbooks de negocio o roles atómicos o estratégicos. Mantenga toda integración específica de AAP en la configuración del borde.</p>
+<p>La dependencia <code>inventory_guard_ops</code> valida el inventario, el límite y el ambiente antes de resolver credenciales. <code>strategy_deploy_k8s</code> repite las comprobaciones de un solo host y de ambiente al iniciar sus tareas, como segunda barrera para cuando el rol se invoca por otra vía.</p>
+</main></body></html>
