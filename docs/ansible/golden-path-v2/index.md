@@ -26,7 +26,7 @@ flowchart LR
   IDP --> API[API de AAP] --> JT[Job template o workflow]
   JT --> EE[Execution Environment] --> PB[Playbook de interfaz]
   PB --> GP[strategy_golden_path] --> F[strategy_gp_familia]
-  F --> A[familia_adapter_tecnologia] --> O[Roles atomicos _ops]
+  F --> A[familia_adapter_tecnologia] --> O[Roles atómicos _ops]
   GP --> C[Atomicos comunes: inventario, fuente, configuracion, lock y registro]
   F --> C
   EXT[Plano externo de credenciales] --> P[Playbook propio de secretos]
@@ -266,6 +266,8 @@ strategy_golden_path_dispatch:
       ansible.builtin.include_role:
         name: deploy_source_ops
         tasks_from: fetch
+        apply:
+          no_log: true
       vars:
         deploy_source_ops_repository: "{{ __gp_request.repository }}"
         deploy_source_ops_ref: "{{ gp_ref }}"
@@ -324,6 +326,8 @@ strategy_golden_path_dispatch:
     - name: Entrada | Enrutar a la familia
       ansible.builtin.include_role:
         name: "{{ strategy_golden_path_dispatch[gp_family] }}"
+        apply:
+          no_log: true
         rolespec_validate: true
       vars:
         gp_context:
@@ -442,6 +446,9 @@ strategy_gp_linux_dispatch:
       ansible.builtin.include_role:
         name: artifact_ops
         tasks_from: snapshot
+        apply:
+          no_log: true
+      no_log: true
       vars:
         artifact_ops_target: "{{ gp_targets.linux_adapter_targets[gp_adapter] }}"
         artifact_ops_app: "{{ gp_context.project }}"
@@ -449,6 +456,8 @@ strategy_gp_linux_dispatch:
     - name: Linux | Ejecutar adaptador
       ansible.builtin.include_role:
         name: "{{ strategy_gp_linux_dispatch[gp_adapter] }}"
+        apply:
+          no_log: true
         rolespec_validate: true
       vars:
         gp_context: "{{ __gp_context }}"
@@ -466,6 +475,8 @@ strategy_gp_linux_dispatch:
     - name: Linux | Restaurar versión anterior mediante el mismo adaptador
       ansible.builtin.include_role:
         name: "{{ strategy_gp_linux_dispatch[gp_adapter] }}"
+        apply:
+          no_log: true
         tasks_from: rollback
         rolespec_validate: true
       when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
@@ -509,6 +520,9 @@ La familia valida adaptador y destino antes de operar, verifica prerrequisitos, 
       ansible.builtin.include_role:
         name: artifact_ops
         tasks_from: fetch
+        apply:
+          no_log: true
+      no_log: true
       vars:
         artifact_ops_artifact: "{{ linux_config.artifact }}"
         artifact_ops_request_id: "{{ gp_context.request_id }}"
@@ -517,6 +531,8 @@ La familia valida adaptador y destino antes de operar, verifica prerrequisitos, 
       ansible.builtin.include_role:
         name: weblogic_ops
         tasks_from: deploy
+        apply:
+          no_log: true
       vars:
         weblogic_ops_name: "{{ gp_context.project }}"
         weblogic_ops_artifact_path: "{{ __gp_artifact.path }}"
@@ -587,6 +603,8 @@ El punto de entrada de recuperación usa la misma credencial ya entregada y rest
   ansible.builtin.include_role:
     name: weblogic_ops
     tasks_from: rollback
+    apply:
+      no_log: true
   vars:
     weblogic_ops_name: "{{ gp_context.project }}"
     weblogic_ops_snapshot: "{{ __gp_snapshot }}"
@@ -618,12 +636,15 @@ Fragmento de despacho dentro del `block` de `strategy_gp_database/tasks/main.yml
 - name: Base de datos | Ejecutar migración una sola vez
   ansible.builtin.include_role:
     name: "{{ strategy_gp_database_dispatch[gp_config.database_type][gp_adapter] }}"
+    apply:
+      no_log: true
     rolespec_validate: true
   vars:
     gp_context: "{{ __gp_context }}"
     database_config: "{{ gp_config }}"
     database_target: "{{ gp_targets.database_targets[gp_config.target_ref] }}"
   run_once: true
+  no_log: true
 ```
 
 El grupo y motor deben concordar antes del despacho; `run_once` evita migrar una vez por host. El destino y las credenciales proceden de la plataforma externa.
@@ -724,7 +745,23 @@ argument_specs:
         description: Credenciales resueltas externamente
 ```
 
-Además se aplica `no_log: true` a tareas que reciben o producen datos sensibles. No registrar credenciales en logs, `deploy_record_ops`, `set_stats` ni artefactos de auditoría; tampoco imprimirlas mediante depuración, pues `no_log` no protege toda salida de depuración. Consultar [registro y no_log](https://docs.ansible.com/ansible/latest/reference_appendices/logging.html) y [argumentos de roles](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse_roles.html#role-argument-validation).
+**Advertencia técnica:** `no_log: true` en la tarea `include_role` protege la inclusión, pero no se propaga por sí solo a las tareas internas. En cada rol, marcar con `no_log: true` cada tarea que recibe, utiliza o produce secretos, incluidos los puntos de entrada de recuperación y roles anidados. En las inclusiones sensibles de estos ejemplos se usa además `apply: {no_log: true}` dentro de `include_role` para transmitir la palabra clave a las tareas del rol incluido, y `no_log: true` fuera para proteger la propia inclusión. `apply` afecta a las tareas del rol incluido y es una protección adicional: una tarea o bloque más específico puede cambiar el valor heredado. No sustituye la protección propia de las tareas sensibles en roles anidados ni en handlers.
+
+Ejemplo ilustrativo de una tarea interna de `weblogic_ops` que usa una credencial y se protege por sí misma:
+
+```yaml
+# weblogic_ops/tasks/deploy.yml (fragmento ilustrativo)
+- name: WebLogic | Autenticar contra la administración
+  ansible.builtin.uri:
+    url: "{{ weblogic_ops_admin_url }}/management/health"
+    url_username: "{{ weblogic_ops_username }}"
+    url_password: "{{ weblogic_ops_password }}"
+    force_basic_auth: true
+    validate_certs: true
+  no_log: true
+```
+
+La marca `no_log` de una opción en `argument_specs` identifica el argumento sensible durante la validación del rol; no convierte la variable en secreta en todos sus usos ni sustituye `no_log` en las tareas. La validación solo ocurre si existe la especificación correspondiente y está habilitada. No registrar credenciales en `deploy_record_ops`, `set_stats` ni artefactos de auditoría; tampoco imprimirlas mediante depuración, pues `no_log` no protege toda salida de depuración. Consultar [include_role y apply](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/include_role_module.html), [precedencia de palabras clave](https://docs.ansible.com/ansible/latest/reference_appendices/general_precedence.html#playbook-keywords), [registro y no_log](https://docs.ansible.com/ansible/latest/reference_appendices/logging.html) y [validación de argumentos de roles](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_reuse_roles.html#role-argument-validation).
 
 ## Seguridad
 
