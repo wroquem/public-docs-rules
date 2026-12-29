@@ -5,7 +5,6 @@
 # Playbook
 # Despliegue
 deploy_k8s_app_name: clientes-web
-deploy_k8s_namespace: clientes-dev
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -21,27 +20,13 @@ deploy_k8s_restart_after_config: false
 deploy_k8s_restart_targets: []
 deploy_k8s_work_dir: /tmp/deploy-k8s/trabajo
 deploy_k8s_wait_timeout: 600
-# Clúster
-deploy_k8s_cluster:
-  name: ocp-dev
-  flavor: openshift
-  api_url: https://api.ocp-dev.example.com:6443
-  auth: token
-  credential_ref: cluster
-# Credenciales resueltas fuera del rol. Las rutas son genéricas; cada backend las traduce a su sintaxis (ver plugins/lookup/README.md)
 deploy_k8s_connectivity_timeout: 30
-deploy_k8s_credentials:
-  cluster:
-    type: bearer
-    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-clientes-web') }}"
 # Lock
 deploy_k8s_lock:
   backend: lease
   name: clientes-web-deploy
-  namespace: clientes-dev
   lease_duration_seconds: 900
   holder: "job-{{ awx_job_id | default('manual') }}"
 # Registro
 deploy_k8s_record:
   backend: configmap
-  namespace: clientes-dev

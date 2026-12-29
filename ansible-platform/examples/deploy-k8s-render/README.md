@@ -31,17 +31,17 @@ El Deployment siempre se renderiza, por eso aparece en todos los casos. `deploy_
 
 | Caso | Recursos | App y namespace | Entorno |
 | --- | --- | --- | --- |
-| `01-deployment` | Deployment | notificaciones-worker en clientes-dev | dev |
-| `02-deployment-service` | Deployment, Service | clientes-web en clientes-dev | dev |
-| `03-service-route` | Deployment, Service, Route (`pagos-api-dev.apps.example.com`) | pagos-api en pagos-dev | dev |
-| `04-configmap` | Deployment, ConfigMap | notificaciones-worker en clientes-dev | dev |
-| `05-secret` | Deployment, Secret | pagos-api en pagos-dev | dev |
-| `06-hpa` | Deployment, Service, HorizontalPodAutoscaler | clientes-web en clientes-dev | dev |
-| `07-pdb` | Deployment, PodDisruptionBudget | pagos-api en pagos-dev | dev |
-| `08-serviceaccount` | Deployment, ServiceAccount | notificaciones-worker en clientes-dev | dev |
-| `09-networkpolicy` | Deployment, Service, NetworkPolicy | clientes-web en clientes-dev | dev |
-| `10-pvc` | Deployment, PersistentVolumeClaim | notificaciones-worker en clientes-dev | dev |
-| `11-completo` | los diez tipos del chart, 4 réplicas (HPA de 4 a 10) | pagos-api en pagos-prod | prod |
+| `01-deployment` | Deployment | notificaciones-worker en demo | dev |
+| `02-deployment-service` | Deployment, Service | clientes-web en demo | dev |
+| `03-service-route` | Deployment, Service, Route (`pagos-api-dev.apps.example.com`) | pagos-api en demo | dev |
+| `04-configmap` | Deployment, ConfigMap | notificaciones-worker en demo | dev |
+| `05-secret` | Deployment, Secret | pagos-api en demo | dev |
+| `06-hpa` | Deployment, Service, HorizontalPodAutoscaler | clientes-web en demo | dev |
+| `07-pdb` | Deployment, PodDisruptionBudget | pagos-api en demo | dev |
+| `08-serviceaccount` | Deployment, ServiceAccount | notificaciones-worker en demo | dev |
+| `09-networkpolicy` | Deployment, Service, NetworkPolicy | clientes-web en demo | dev |
+| `10-pvc` | Deployment, PersistentVolumeClaim | notificaciones-worker en demo | dev |
+| `11-completo` | los diez tipos del chart, 4 réplicas (HPA de 4 a 10) | pagos-api en demo-prod | prod |
 
 Estructura:
 
@@ -61,6 +61,8 @@ examples/deploy-k8s-render/
 - **El chart y `helm` deben existir en el Execution Environment**, donde corre localmente el host lógico de `k8s_deploy_targets`. Allí también corren la descarga, extracción y clasificación.
 - **El PVC se crea, pero el chart no lo monta en el Deployment.** Los casos `10-pvc` y `11-completo` demuestran el render y la aplicación del PVC, no el consumo del volumen por el Pod.
 - **Recalcule el SHA-256 tras sustituir las referencias `secretref://`.** Al sustituirlas y volver a empaquetar cambia el contenido del `.tar.gz`: use en `deploy_k8s_artifact_sha256` el SHA-256 del artefacto definitivo, el que se carga, que `construir_paquetes.py --resolver` muestra y guarda en `<caso>.sha256`. El que trae `vars/` corresponde al paquete con las referencias sin sustituir.
+
+Los once casos usan el namespace definido en el inventario del ambiente seleccionado; ajusta ese inventario antes de ejecutar.
 
 ## Secretos
 
@@ -138,14 +140,4 @@ El caso `11-completo` es de prod: en un despliegue real use el inventario y las 
    ```
 
    `kubeconform` no trae el esquema de la Route de OpenShift: se omite con `-skip Route`.
-2. Descarga, extracción, render y clasificación sin clúster: sirva `artefactos/` por HTTP, apunte la URL del paquete y el API del clúster al mismo servidor local (el preflight solo comprueba que el puerto responda) y sustituya las credenciales por un valor ficticio. No toque el SHA-256:
-
-   ```sh
-   python3 -m http.server 8099 --bind 127.0.0.1 --directory examples/deploy-k8s-render/artefactos &
-   ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml \
-     -e @examples/deploy-k8s-render/vars/02-deployment-service.yml \
-     -e deploy_k8s_artifact_url=http://127.0.0.1:8099/02-deployment-service.tar.gz \
-     -e '{"deploy_k8s_cluster": {"name": "local", "flavor": "openshift", "api_url": "https://127.0.0.1:8099", "auth": "token", "credential_ref": "cluster"}, "deploy_k8s_credentials": {"cluster": {"type": "bearer", "token": "valor-ficticio"}}}'
-   ```
-
-   La URL debe ser `http://` o `https://` (`file://` no pasa la validación del rol). La corrida descarga, verifica el SHA-256, extrae, renderiza y clasifica, y falla al conectar con el clúster inexistente.
+2. Para probar la descarga y el render sin un clúster, usa un inventario de prueba separado con una API local y credenciales ficticias. La conexión se configura en sus `group_vars`; las extra-vars solo proporcionan los datos de aplicación. La ejecución fallará al conectar con una API inexistente.

@@ -4,6 +4,11 @@
   connection: local
   gather_facts: false
   tasks:
+    - name: Verificar el origen de la conexión
+      ansible.builtin.assert:
+        that: lookup('connection_origin', 'check') | bool
+        quiet: true
+      tags: always
     - name: Exigir exactamente un host en k8s_deploy_targets
       ansible.builtin.assert:
         that: groups.get('k8s_deploy_targets', []) | length == 1
@@ -33,6 +38,7 @@
       ansible.builtin.assert:
         that: lookup('connection_origin', 'check') | bool
         quiet: true
+      tags: always
     - name: Exigir exactamente un host en el inventario
       ansible.builtin.assert:
         that: groups.get('k8s_deploy_targets', []) | length == 1

@@ -47,3 +47,5 @@ repo_password: "{{ lookup('secret', 'artifacts/repo-password', backend='kv_v2') 
 Desde `ansible-platform`, ejecute `pytest -q plugins/lookup/tests` y `ruff check plugins/lookup && ruff format --check plugins/lookup`.
 
 El argumento `backend` puede elegirse independientemente en cada llamada para consultar varios gestores en una ejecución. Los adaptadores propios se registran mediante `register_adapter` y reciben la ruta genérica y las opciones.
+
+El lookup `connection_origin` comprueba las claves de extra-vars antes del despliegue. Rechaza las variables de conexión y las variables internas de los roles; si no puede consultar el contexto del controlador, falla de forma cerrada. El inventario contiene las referencias a secretos y la CA; los valores secretos se resuelven en tiempo de ejecución.

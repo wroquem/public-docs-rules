@@ -11,3 +11,7 @@ deploy_k8s_credentials:
   cluster:
     type: bearer
     token: "{{ lookup('secret', 'cluster/ocp-prod/sa-deploy-app-demo') }}"
+  artifacts:
+    type: basic
+    username: "{{ lookup('secret', 'artifacts/repository', field='username') }}"
+    password: "{{ lookup('secret', 'artifacts/repository', field='password') }}"
