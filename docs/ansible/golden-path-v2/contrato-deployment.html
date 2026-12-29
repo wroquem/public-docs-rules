@@ -12,7 +12,10 @@
 <p>El índice debe coincidir con proyecto, familia y adaptador de la solicitud. OpenAPI, changelogs y scripts de migración son recursos referenciados, no archivos de configuración adicionales. Sus rutas permanecen dentro de <code>.deploy/</code> y se rechazan enlaces simbólicos. Los esquemas JSON son la fuente de verdad.</p>
 <h2>Índice común: golden-path.yaml</h2>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>apiVersion</code></td><td>string</td><td>Obligatorio</td><td>Solo goldenpath.example.com/v2alpha1</td><td>Identifica la versión del contrato</td></tr>
 <tr><td><code>kind</code></td><td>string</td><td>Obligatorio</td><td>Solo GoldenPathDeployment</td><td>Identifica el tipo de documento</td></tr>
 <tr><td><code>metadata</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la identidad del proyecto</td></tr>
@@ -20,11 +23,15 @@
 <tr><td><code>spec</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Selecciona la familia y su adaptador</td></tr>
 <tr><td><code>spec.family</code></td><td>string</td><td>Obligatorio</td><td>Uno de: k8s, linux, api, database</td><td>Selecciona la familia solicitada</td></tr>
 <tr><td><code>spec.adapter</code></td><td>string</td><td>Obligatorio para linux y database; prohibido para k8s y api</td><td>Linux: nodejs, python, websphere o weblogic; database: oracle, postgresql, teradata o mongodb</td><td>Selecciona el adaptador solicitado</td></tr>
+</tbody>
 </table></div>
 <h2>api — api.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/api.yaml">Plantilla api</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>api</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración de publicación en el gateway</td></tr>
 <tr><td><code>api.definition</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el recurso OpenAPI dentro de .deploy/</td></tr>
 <tr><td><code>api.route</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/</code>; longitud máxima 512</td><td>Indica la ruta publicada en el gateway</td></tr>
@@ -36,11 +43,15 @@
 <tr><td><code>healthcheck.url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de salud del gateway</td></tr>
 <tr><td><code>healthcheck.status_codes</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos: mínimo 100; máximo 599</td><td>Enumera los códigos HTTP considerados saludables</td></tr>
 <tr><td><code>healthcheck.timeout</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1</td><td>Limita en segundos la espera de salud</td></tr>
+</tbody>
 </table></div>
 <h2>database / mongodb — database.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/database-mongodb.yaml">Plantilla database-mongodb</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo nonrelational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
 <tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo mongodb</td><td>Selecciona el motor de base de datos</td></tr>
 <tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
@@ -51,11 +62,15 @@
 <tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
 <tr><td><code>execution.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de migración</td></tr>
 <tr><td><code>execution.history</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_]+$</code></td><td>Identifica el historial de migraciones</td></tr>
+</tbody>
 </table></div>
 <h2>database / oracle — database.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/database-oracle.yaml">Plantilla database-oracle</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo relational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
 <tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo oracle</td><td>Selecciona el motor de base de datos</td></tr>
 <tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
@@ -67,11 +82,15 @@
 <tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
 <tr><td><code>execution.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de migración</td></tr>
 <tr><td><code>execution.history</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_]+$</code></td><td>Identifica el historial de migraciones</td></tr>
+</tbody>
 </table></div>
 <h2>database / postgresql — database.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/database-postgresql.yaml">Plantilla database-postgresql</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo relational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
 <tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo postgresql</td><td>Selecciona el motor de base de datos</td></tr>
 <tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
@@ -83,11 +102,15 @@
 <tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
 <tr><td><code>execution.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de migración</td></tr>
 <tr><td><code>execution.history</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_]+$</code></td><td>Identifica el historial de migraciones</td></tr>
+</tbody>
 </table></div>
 <h2>database / teradata — database.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/database-teradata.yaml">Plantilla database-teradata</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo relational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
 <tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo teradata</td><td>Selecciona el motor de base de datos</td></tr>
 <tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
@@ -98,11 +121,15 @@
 <tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
 <tr><td><code>execution.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de migración</td></tr>
 <tr><td><code>execution.history</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_]+$</code></td><td>Identifica el historial de migraciones</td></tr>
+</tbody>
 </table></div>
 <h2>k8s — values.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/k8s.yaml">Plantilla k8s</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>replicaCount</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1</td><td>Fija el número de réplicas</td></tr>
 <tr><td><code>image</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica la imagen del contenedor</td></tr>
 <tr><td><code>image.repository</code></td><td>string</td><td>Obligatorio</td><td>longitud mínima 1; longitud máxima 512</td><td>Indica el repositorio de la imagen</td></tr>
@@ -110,11 +137,15 @@
 <tr><td><code>service</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura el servicio de Kubernetes</td></tr>
 <tr><td><code>service.port</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1; máximo 65535</td><td>Indica el puerto del servicio</td></tr>
 <tr><td><code>secretRefs</code></td><td>object</td><td>Obligatorio</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
+</tbody>
 </table></div>
 <h2>linux / nodejs — linux.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/linux-nodejs.yaml">Plantilla linux-nodejs</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>common</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración compartida de Linux</td></tr>
 <tr><td><code>common.artifact</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica el artefacto a desplegar</td></tr>
 <tr><td><code>common.artifact.type</code></td><td>string</td><td>Obligatorio</td><td>Uno de: tgz</td><td>Indica el formato del artefacto</td></tr>
@@ -138,11 +169,15 @@
 <tr><td><code>nodejs.runtime.entrypoint</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Indica el punto de entrada de la aplicación</td></tr>
 <tr><td><code>nodejs.env</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: longitud máxima 4096</td><td>Define variables de entorno no secretas</td></tr>
 <tr><td><code>nodejs.secret_refs</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
+</tbody>
 </table></div>
 <h2>linux / python — linux.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/linux-python.yaml">Plantilla linux-python</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>common</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración compartida de Linux</td></tr>
 <tr><td><code>common.artifact</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica el artefacto a desplegar</td></tr>
 <tr><td><code>common.artifact.type</code></td><td>string</td><td>Obligatorio</td><td>Uno de: wheel</td><td>Indica el formato del artefacto</td></tr>
@@ -166,11 +201,15 @@
 <tr><td><code>python.runtime.entrypoint</code></td><td>string</td><td>Obligatorio</td><td>longitud mínima 1; longitud máxima 512</td><td>Indica el punto de entrada de la aplicación</td></tr>
 <tr><td><code>python.env</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: longitud máxima 4096</td><td>Define variables de entorno no secretas</td></tr>
 <tr><td><code>python.secret_refs</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
+</tbody>
 </table></div>
 <h2>linux / weblogic — linux.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/linux-weblogic.yaml">Plantilla linux-weblogic</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>common</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración compartida de Linux</td></tr>
 <tr><td><code>common.artifact</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica el artefacto a desplegar</td></tr>
 <tr><td><code>common.artifact.type</code></td><td>string</td><td>Obligatorio</td><td>Uno de: ear, war</td><td>Indica el formato del artefacto</td></tr>
@@ -195,11 +234,15 @@
 <tr><td><code>weblogic.runtime.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de despliegue</td></tr>
 <tr><td><code>weblogic.runtime.cluster</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Identifica el clúster de aplicación</td></tr>
 <tr><td><code>weblogic.runtime.admin_url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de administración del runtime</td></tr>
+</tbody>
 </table></div>
 <h2>linux / websphere — linux.yaml</h2>
 <p><a href="../../../ansible-platform-v2/vars/linux-websphere.yaml">Plantilla linux-websphere</a></p>
 <div class="tw"><table>
+<thead>
 <tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+</thead>
+<tbody>
 <tr><td><code>common</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración compartida de Linux</td></tr>
 <tr><td><code>common.artifact</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica el artefacto a desplegar</td></tr>
 <tr><td><code>common.artifact.type</code></td><td>string</td><td>Obligatorio</td><td>Uno de: ear, war</td><td>Indica el formato del artefacto</td></tr>
@@ -224,5 +267,6 @@
 <tr><td><code>websphere.runtime.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de despliegue</td></tr>
 <tr><td><code>websphere.runtime.cluster</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Identifica el clúster de aplicación</td></tr>
 <tr><td><code>websphere.runtime.admin_url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de administración del runtime</td></tr>
+</tbody>
 </table></div>
 </main></body></html>
