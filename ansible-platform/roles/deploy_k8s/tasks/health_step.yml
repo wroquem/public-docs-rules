@@ -1,0 +1,37 @@
+---
+# Un tramo de la verificación de salud. Los tramos intermedios toleran el fallo y renuevan el lock; el último llama a
+# postflight.health sin protección para conservar su mensaje de fallo.
+- name: Deploy_k8s | Verificar la salud en el último tramo
+  ansible.builtin.include_role:
+    name: postflight
+    tasks_from: health
+  vars:
+    postflight_url: "{{ deploy_k8s_health.url }}"
+    postflight_status_code: [200]
+    postflight_content: ''
+    postflight_retries: >-
+      {{ (deploy_k8s_health.retries | int) - (__step | int) * (__deploy_k8s_health_per_step | int) }}
+    postflight_delay: "{{ deploy_k8s_health.delay }}"
+    postflight_timeout: "{{ __deploy_k8s_health_timeout }}"
+  when: (__step | int) == (__deploy_k8s_health_steps | int) - 1
+
+- name: Deploy_k8s | Verificar la salud en un tramo intermedio
+  when: (__step | int) < (__deploy_k8s_health_steps | int) - 1
+  block:
+    - name: Deploy_k8s | Consultar la salud
+      ansible.builtin.include_role:
+        name: postflight
+        tasks_from: health
+      vars:
+        postflight_url: "{{ deploy_k8s_health.url }}"
+        postflight_status_code: [200]
+        postflight_content: ''
+        postflight_retries: "{{ (__deploy_k8s_health_per_step | int) - 1 }}"
+        postflight_delay: "{{ deploy_k8s_health.delay }}"
+        postflight_timeout: "{{ __deploy_k8s_health_timeout }}"
+    - name: Deploy_k8s | Anotar que la salud respondió
+      ansible.builtin.set_fact:
+        __deploy_k8s_health_done: true
+  rescue:
+    - name: Deploy_k8s | Renovar el lock al terminar el tramo de salud
+      ansible.builtin.include_tasks: renew_lock.yml

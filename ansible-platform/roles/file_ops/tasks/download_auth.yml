@@ -32,5 +32,6 @@
     group: "{{ file_ops_group | default(omit) }}"
     mode: "{{ file_ops_mode | default(omit) }}"
     timeout: "{{ file_ops_timeout | default(omit) }}"
+  timeout: "{{ file_ops_total_timeout | default(0) }}"
   register: file_ops_result
   no_log: true

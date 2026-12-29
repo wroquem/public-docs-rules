@@ -1,0 +1,14 @@
+---
+# Renueva el lease antes de un paso largo, solo en el host que lo tomó y solo si sigue siendo el dueño.
+- name: Deploy_k8s | Renovar el lock del despliegue
+  ansible.builtin.include_role:
+    name: lock_ops
+    tasks_from: renew
+  vars:
+    lock_ops_backend: "{{ __deploy_k8s_lock_backend }}"
+    lock_ops_name: "{{ deploy_k8s_lock.name }}"
+    lock_ops_namespace: "{{ __deploy_k8s_lock_namespace }}"
+    lock_ops_dir: "{{ __deploy_k8s_lock_dir }}"
+    lock_ops_holder: "{{ __deploy_k8s_lock_holder }}"
+    lock_ops_connection: "{{ k8s_ops_session }}"
+  when: inventory_hostname == __deploy_k8s_lock_first

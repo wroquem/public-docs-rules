@@ -1,0 +1,59 @@
+---
+# Comprueba un directorio de volumen persistente (lo incluyen lock y record, una vez por ruta en __preflight_volume_path).
+- name: Preflight | Exigir una ruta absoluta
+  ansible.builtin.assert:
+    that: __preflight_volume_path is match('^/')
+    fail_msg: "La ruta {{ __preflight_volume_path }} del {{ __preflight_volume_label }} debe ser absoluta (patrón ^/)."
+    quiet: true
+
+- name: Preflight | Leer la ruta
+  ansible.builtin.stat:
+    path: "{{ __preflight_volume_path }}"
+    follow: true
+  register: __preflight_volume_stat
+  check_mode: false
+
+- name: Preflight | Exigir que la ruta exista y sea un directorio
+  ansible.builtin.assert:
+    that:
+      - __preflight_volume_stat.stat.exists
+      - __preflight_volume_stat.stat.isdir | default(false)
+    fail_msg: >-
+      La ruta {{ __preflight_volume_path }} del {{ __preflight_volume_label }} no existe o no es un directorio. El preflight no la
+      crea: la provee el volumen persistente montado en el contenedor.
+    quiet: true
+
+- name: Preflight | Resolver enlaces simbólicos
+  ansible.builtin.command:
+    argv: [realpath, -e, --, "{{ __preflight_volume_path }}"]
+  register: __preflight_volume_real
+  changed_when: false
+  check_mode: false
+
+- name: Preflight | Leer los montajes del contenedor
+  ansible.builtin.slurp:
+    src: /proc/self/mountinfo
+  register: __preflight_volume_mounts
+  check_mode: false
+
+- name: Preflight | Evaluar la ruta contra las reglas del volumen persistente
+  ansible.builtin.set_fact:
+    __preflight_volume_problems: >-
+      {{ __preflight_volume_real.stdout | trim
+         | volume_problems(__preflight_volume_mounts.content | b64decode,
+                           __preflight_ephemeral_paths + (preflight_ephemeral_paths | default([])),
+                           __preflight_volume_shared_confirmed | default(false) | bool) }}
+    __preflight_volume_warnings: >-
+      {{ __preflight_volume_real.stdout | trim
+         | volume_warnings(__preflight_volume_mounts.content | b64decode, __preflight_ephemeral_paths + (preflight_ephemeral_paths | default([]))) }}
+
+- name: Preflight | Exigir un volumen persistente fuera del contenedor
+  ansible.builtin.assert:
+    that: __preflight_volume_problems | length == 0
+    fail_msg: "El {{ __preflight_volume_label }} no está en un volumen persistente: {{ __preflight_volume_problems | join(' ') }}"
+    quiet: true
+
+- name: Preflight | Avisar si no se puede comprobar que el volumen sea compartido
+  ansible.builtin.debug:
+    msg: "AVISO: {{ __preflight_volume_warnings | join(' ') }}"
+  when: __preflight_volume_warnings | length > 0

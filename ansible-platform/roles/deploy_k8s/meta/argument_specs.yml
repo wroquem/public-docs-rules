@@ -71,8 +71,16 @@ argument_specs:
         required: true
       deploy_k8s_wait_timeout:
         type: int
-        description: Tiempo máximo en segundos de cada rollout.
+        description: >-
+          Tiempo máximo en segundos de cada rollout, sumados todos los tramos de espera (un tercio de la vigencia del
+          lease, con renovación al terminar cada tramo). Debe ser positivo.
         required: true
+      deploy_k8s_download_timeout:
+        type: int
+        required: false
+        description: >-
+          Segundos máximos de la descarga del artefacto; al vencer, la descarga se interrumpe y falla. Debe ser positivo y
+          menor que la vigencia del lease menos un tercio de ella. Si se omite rige ese límite menos un segundo.
       deploy_k8s_cluster:
         type: dict
         required: true
@@ -118,43 +126,97 @@ argument_specs:
       deploy_k8s_lock:
         type: dict
         required: true
-        description: Configuración de lock.
+        description: >-
+          Lock del despliegue: un lease con dueño, vigencia y adquisición atómica en un almacén compartido y persistente.
+          Los jobs corren en contenedores EE efímeros, así que un lock local (por ejemplo en /tmp) no excluye nada.
         options:
+          backend:
+            type: str
+            required: false
+            default: lease
+            choices:
+              - lease
+              - shared_volume
+            description: >-
+              Almacén del lock. lease (predeterminado y recomendado): Lease de coordination.k8s.io/v1 en el clúster destino,
+              operado con la sesión de k8s_ops.connect. shared_volume: archivos en un volumen compartido y persistente.
+          name:
+            type: str
+            required: true
+            description: 'Nombre del Lease o prefijo del archivo de lock; uno por aplicación. Patrón: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$, hasta 63 caracteres.'
+          namespace:
+            type: str
+            required: false
+            description: >-
+              Namespace del Lease (backend lease). Si se omite rige deploy_k8s_namespace. Patrón:
+              ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$.
+          lease_duration_seconds:
+            type: int
+            required: true
+            description: >-
+              Segundos que el lease sigue vigente sin renovarse. Mínimo 30 y mayor que deploy_k8s_wait_timeout. El dueño lo
+              renueva entre pasos y, en las esperas largas (rollout y salud), al terminar cada tramo de un tercio de la
+              vigencia (mínimo 10 s). La descarga y cada intento de salud no se trocean: cada uno debe durar menos que la
+              vigencia menos ese tercio. Si el job muere, vence solo.
+          holder:
+            type: str
+            required: true
+            description: >-
+              Identificador del job o de la corrida, por ejemplo el id del job de AAP o del pipeline. Patrón:
+              ^[A-Za-z0-9_.:-]{1,64}$. La corrida le añade un sufijo aleatorio de 8 caracteres: el dueño que se escribe en el
+              lease es único por corrida.
+          shared_confirmed:
+            type: bool
+            required: false
+            default: false
+            description: Confirma que el volumen es compartido y persistente cuando el tipo no lo acredita.
           dir:
             type: path
+            required: false
             description: >-
-              Directorio del lock. Patrón: ^/. Para excluir entre contenedores EE debe ser un volumen compartido y
-              persistente, montado en la misma ruta en todos los que ejecutan jobs; con EE efímeros /tmp no se comparte.
-            required: true
-          host:
-            type: str
-            description: >-
-              Nodo del lock. Patrón: ^[A-Za-z0-9_.-]+$. Debe ser el host del play o localhost, con conexión local; no sirve
-              para compartir el lock entre contenedores EE.
-            required: true
-          stale_seconds:
-            type: int
-            description: >-
-              Tiempo en segundos para considerar huérfano un lock; un lock más antiguo se reemplaza sin comprobar si la
-              corrida dueña sigue activa. Debe superar la duración máxima esperada de un despliegue.
-            required: true
+              Directorio del volumen compartido y persistente (backend shared_volume). Patrón: ^/. Debe existir, estar en un
+              punto de montaje distinto de la raíz del contenedor y no ser efímero (/tmp, /var/tmp, /dev/shm, /run, /runner,
+              /home/runner, el directorio de trabajo y el del proyecto); el preflight lo exige.
       deploy_k8s_record:
         type: dict
         required: true
-        description: Configuración de record.
+        description: >-
+          Destino persistente del registro de despliegues (fact y log), fuera del contenedor EE. Sin un destino persistente,
+          el registro desaparece al terminar el job y start no encuentra la versión anterior.
         options:
+          backend:
+            type: str
+            required: false
+            default: configmap
+            choices:
+              - configmap
+              - volume
+            description: >-
+              Destino del registro. configmap (predeterminado): ConfigMap deploy-record-<aplicación> en el clúster, con el fact en
+              data.fact y las últimas líneas del log en data.log. volume: archivos en un volumen persistente montado.
+          namespace:
+            type: str
+            required: false
+            description: >-
+              Namespace del ConfigMap (backend configmap). Si se omite rige deploy_k8s_namespace. Patrón:
+              ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$.
+          shared_confirmed:
+            type: bool
+            required: false
+            default: false
+            description: Confirma que los volúmenes son compartidos y persistentes cuando su tipo no lo acredita.
           facts_dir:
             type: path
+            required: false
             description: >-
-              Directorio del fact local de despliegue. Con contenedores EE efímeros debe apuntar a un volumen persistente
-              montado en el contenedor; si no, el fact desaparece al terminar el job y start no encuentra la versión anterior.
-            required: true
+              Directorio del fact local (backend volume), obligatorio con volume. Patrón: ^/. Debe existir, estar en un punto
+              de montaje persistente y no ser efímero; el preflight lo exige.
           log_dir:
             type: path
+            required: false
             description: >-
-              Directorio del log de despliegues. Con contenedores EE efímeros debe apuntar a un volumen persistente
-              montado en el contenedor.
-            required: true
+              Directorio del log de despliegues (backend volume), obligatorio con volume. Patrón: ^/. Mismas reglas que
+              facts_dir.
       deploy_k8s_health:
         type: dict
         required: false
@@ -172,3 +234,10 @@ argument_specs:
             type: int
             required: false
             description: Segundos entre comprobaciones de salud.
+          timeout:
+            type: int
+            required: false
+            description: >-
+              Segundos máximos de cada petición de salud. Si se omite rigen 10. Un intento dura hasta timeout más delay y debe ser
+              menor que la vigencia del lease menos un tercio de ella. Los reintentos se agrupan en tramos de un tercio de la
+              vigencia y el lock se renueva entre tramos.

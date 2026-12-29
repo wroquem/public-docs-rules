@@ -223,6 +223,7 @@ Contenido de `ansible.cfg`:
 inventory = ./inventories/dev/hosts.yml
 roles_path = ./roles
 lookup_plugins = ./plugins/lookup
+library = ./plugins/modules
 callbacks_enabled = ansible.posix.profile_tasks
 gathering = explicit
 forks = 10
@@ -242,7 +243,7 @@ retries = 3
 ssh_args = -o ControlMaster=auto -o ControlPersist=60s -o StrictHostKeyChecking=yes -o BatchMode=yes
 ```
 
-- `lookup_plugins` carga el adaptador `secret`; las rutas relativas se resuelven desde el directorio del proyecto, que `ansible-navigator` monta en el contenedor.
+- `lookup_plugins` carga el adaptador `secret` y `library` el módulo `deploy_lock`, con el que `lock_ops` opera el lease del despliegue; las rutas relativas se resuelven desde el directorio del proyecto, que `ansible-navigator` monta en el contenedor.
 - `callbacks_enabled = ansible.posix.profile_tasks` muestra el tiempo por tarea; la colección `ansible.posix` va en la imagen.
 - `gathering = explicit` recoge facts solo cuando un rol los pide.
 - `forks`, `timeout`, `pipelining` y `host_key_checking` se declaran de forma explícita aunque el Golden Path de Kubernetes use un solo host; consulta [Escala](#ee-escala).
@@ -268,11 +269,24 @@ ansible-navigator:
       pass:
         - ANSIBLE_SECRET_BACKEND
         - ANSIBLE_SECRET_FIELD
+        # Gestor compatible con KV v2.
+        - ANSIBLE_SECRET_KV_ADDR
+        - ANSIBLE_SECRET_KV_TOKEN
+        - ANSIBLE_SECRET_KV_NAMESPACE
         - ANSIBLE_SECRET_KV_MOUNT
         - ANSIBLE_SECRET_KV_CA_CERT
         - ANSIBLE_SECRET_KV_VERIFY_SSL
         - ANSIBLE_SECRET_KV_TIMEOUT
-        # Agrega aquí las variables ANSIBLE_SECRET_* propias del backend elegido.
+        # Proveedor central de credenciales.
+        - ANSIBLE_SECRET_CENTRAL_URL
+        - ANSIBLE_SECRET_CENTRAL_APP_ID
+        - ANSIBLE_SECRET_CENTRAL_CA_CERT
+        - ANSIBLE_SECRET_CENTRAL_VERIFY_SSL
+        - ANSIBLE_SECRET_CENTRAL_CLIENT_CERT
+        - ANSIBLE_SECRET_CENTRAL_CLIENT_KEY
+        - ANSIBLE_SECRET_CENTRAL_REASON
+        - ANSIBLE_SECRET_CENTRAL_TIMEOUT
+        # Si el backend env lee otras variables, agrégalas aquí por su nombre.
         - https_proxy
         - no_proxy
       set:
@@ -298,7 +312,7 @@ ansible-navigator:
 - `execution-environment.image` referencia la imagen por digest; sin tag, para que el contenido sea inmutable.
 - `execution-environment.pull.policy` admite `always`, `missing`, `never` y `tag`. Con una imagen por digest, usa `missing`: el contenido de un digest no cambia, así que solo se descarga la primera vez. Reserva `always` y `tag` para imágenes referenciadas por tag, y `never` para nodos sin acceso al registro con la imagen ya cargada.
 - `execution-environment.container-engine` fija `podman` o `docker` en lugar de depender de la detección automática.
-- `execution-environment.environment-variables.pass` copia desde el host solo las variables nombradas: las `ANSIBLE_SECRET_*` del lookup y las de proxy. `set` define valores no secretos, como `SSL_CERT_FILE`. Los valores secretos nunca van en este archivo.
+- `execution-environment.environment-variables.pass` copia desde el host solo las variables nombradas: las `ANSIBLE_SECRET_*` del lookup (la conexión KV v2, `ANSIBLE_SECRET_KV_ADDR`, `ANSIBLE_SECRET_KV_TOKEN` y `ANSIBLE_SECRET_KV_NAMESPACE`, y las del proveedor central, `ANSIBLE_SECRET_CENTRAL_*`) y las de proxy. Quita de la lista las del backend que no uses. `set` define valores no secretos, como `SSL_CERT_FILE`. Los valores secretos, como el de `ANSIBLE_SECRET_KV_TOKEN`, viajan solo por el entorno del host o del pipeline: nunca van en este archivo.
 - `execution-environment.volume-mounts` monta en solo lectura la CA corporativa y, si el backend exige mTLS, el certificado y la clave de cliente. En hosts con SELinux, añade a `options` la etiqueta `z` o `Z` según la política del nodo. `ansible-navigator` rechaza un montaje cuyo `src` no existe: elimina las entradas de certificado y clave si el backend no usa mTLS.
 - `mode: stdout` imprime la salida como `ansible-playbook`, apta para terminal y CI.
 - `ansible.config.path` apunta al `ansible.cfg` del repositorio.
@@ -329,7 +343,7 @@ Las rutas de origen (`src`) de los montajes pertenecen al nodo de control y las 
 
 La primera oleada, de un solo host, actúa como canario. Si en una oleada falla más del porcentaje indicado, el play se detiene antes de tocar los hosts restantes. Sustituye `<rol_estrategico>` por el rol estratégico del Golden Path.
 
-**Golden Path de Kubernetes.** `playbooks/deploy-k8s.yml` usa `hosts: localhost` o el nodo de control con conexión local: hay un solo host, así que `forks`, `strategy` y `serial` no aportan paralelismo dentro del job. La escala se obtiene lanzando varios jobs: despliegues de aplicaciones distintas corren en paralelo, limitados por la capacidad del orquestador, y `lock_ops.acquire` rechaza un segundo despliegue concurrente de la misma aplicación: crea con `mkdir` el directorio `<deploy_k8s_lock.dir>/<aplicación>.lock` y, si ya existe, falla con «Hay otro despliegue en curso» sin esperar ni encolar. Solo excluye entre ejecuciones que ven el mismo directorio de locks. Con contenedores de Execution Environment efímeros y conexión local, `/tmp` no se comparte entre jobs: para excluir entre contenedores, apunta `deploy_k8s_lock.dir` a un volumen compartido y persistente, montado en la misma ruta en todos los contenedores EE que ejecutan jobs. `deploy_k8s_lock.host` no sirve para esto: el rol exige conexión local y que ese valor sea el host del play o `localhost`. `lock_ops.acquire` reemplaza un lock con más de `deploy_k8s_lock.stale_seconds` de antigüedad sin comprobar si la corrida dueña sigue activa; define `deploy_k8s_lock.stale_seconds` por encima de la duración máxima esperada de un despliegue, o dos corridas podrían ejecutarse a la vez. La exclusión depende de ambas condiciones.
+**Golden Path de Kubernetes.** `playbooks/deploy-k8s.yml` usa `hosts: localhost` o el nodo de control con conexión local: hay un solo host, así que `forks`, `strategy` y `serial` no aportan paralelismo dentro del job. La escala se obtiene lanzando varios jobs: despliegues de aplicaciones distintas corren en paralelo, limitados por la capacidad del orquestador, y `lock_ops.acquire` rechaza un segundo despliegue concurrente de la misma aplicación con «Hay otro despliegue en curso», sin esperar ni encolar. Cada job corre en un contenedor de Execution Environment efímero: un lock en el sistema de archivos del contenedor, por ejemplo en `/tmp`, desaparece con él y no lo ve ningún otro job, así que no excluye nada. Por eso el lock es un lease con dueño, tiempo de vida que se renueva mientras el job corre y adquisición atómica, guardado en un almacén compartido y persistente: por defecto un `Lease` de `coordination.k8s.io/v1` en el clúster destino o, como alternativa, un volumen compartido y persistente. El preflight rechaza un backend que no lo sea. Consulta [Lock del despliegue](#lock-despliegue). El registro del despliegue (fact y log) también va a un destino persistente fuera del contenedor: consulta [Qué escribe deploy_record](#deploy-record-archivos).
 
 **Golden Paths sobre flotas de servidores.** Un play que opera sobre un grupo de hosts por SSH declara `forks` dimensionado, `strategy: linear`, `serial` por oleadas y `max_fail_percentage`. Limita con `throttle` las tareas que tocan un recurso compartido. La clave SSH y `known_hosts` llegan al contenedor por montaje de solo lectura o por la credencial de máquina de AAP.
 
@@ -447,13 +461,14 @@ La herramienta de release llama a `POST /api/controller/v2/job_templates/<id>/la
 | `deploy_k8s_restart_targets` | No | Consulta Variables de entrada: dónde se llenan. |
 | `deploy_k8s_work_dir` | Sí | Consulta Variables de entrada: dónde se llenan. |
 | `deploy_k8s_wait_timeout` | Sí | Consulta Variables de entrada: dónde se llenan. |
+| `deploy_k8s_download_timeout` | No | Consulta Variables de entrada: dónde se llenan. |
 | `deploy_k8s_cluster` | Sí | Claves: name, flavor, api_url, auth; opcional ca_path; credential_ref según auth. |
 | `deploy_k8s_connectivity_timeout` | Sí | Tiempo de conectividad en segundos. |
 | `deploy_k8s_credentials` | Sí | Credenciales resueltas externamente para clúster y repositorio. |
-| `deploy_k8s_lock` | Sí | Claves: dir, host y stale_seconds. |
+| `deploy_k8s_lock` | Sí | Claves: backend (lease o shared_volume), name, namespace, lease_duration_seconds, holder y dir (solo shared_volume). |
 | `deploy_k8s_artifact_credential_ref` | No | Nombre de credencial basic o bearer para el repositorio. |
-| `deploy_k8s_record` | Sí | Claves: facts_dir y log_dir. |
-| `deploy_k8s_health` | No | Claves: url, retries y delay. |
+| `deploy_k8s_record` | Sí | Claves: backend (configmap o volume), namespace (configmap), facts_dir y log_dir (volume). |
+| `deploy_k8s_health` | No | Claves: url, retries, delay y timeout. |
 
 El CI publica por separado la imagen en el registro de contenedores y el `tar.gz` de manifiestos en el repositorio de artefactos. La referencia de la imagen vive en el `deployment.yml`, con el tag que fijó el CI. Ansible nunca descarga la imagen: OpenShift la baja del registro al aplicar el Deployment.
 
@@ -496,13 +511,15 @@ Los ejemplos completos con `lookup` requieren que el Execution Environment tenga
     }
   },
   "deploy_k8s_lock": {
-    "dir": "/tmp",
-    "host": "localhost",
-    "stale_seconds": 3600
+    "backend": "lease",
+    "name": "app-demo-deploy",
+    "namespace": "demo",
+    "lease_duration_seconds": 900,
+    "holder": "job-{{ awx_job_id }}"
   },
   "deploy_k8s_record": {
-    "facts_dir": "/tmp/facts",
-    "log_dir": "/tmp/records"
+    "backend": "configmap",
+    "namespace": "demo"
   }
 }
 ```
@@ -531,7 +548,7 @@ flowchart TD
 ```
 
 
-En el paso 8, `k8s_ops.connect` usa la credencial seleccionada por `deploy_k8s_cluster.credential_ref`, resuelta fuera del rol.
+En el paso 1, `k8s_ops.connect` usa la credencial seleccionada por `deploy_k8s_cluster.credential_ref`, resuelta fuera del rol.
 
 ### Variables de entrada: dónde se llenan
 
@@ -557,7 +574,8 @@ En `vars/deploy-k8s/dev.yml`, pasado con `--extra-vars @vars/deploy-k8s/dev.yml`
 | `deploy_k8s_restart_targets.name` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `app-demo` | Nombre de la carga. Lo usa k8s_ops.rollout_restart. |
 | `deploy_k8s_restart_targets.namespace` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `demo` | Namespace de la carga. Lo usa k8s_ops.rollout_restart. |
 | `deploy_k8s_work_dir` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/tmp` | Directorio temporal del despliegue. Patrón: ^/. Lo usa file_ops y archive_ops. |
-| `deploy_k8s_wait_timeout` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `600` | Tiempo máximo en segundos de cada rollout. Lo usa k8s_ops.rollout_status. |
+| `deploy_k8s_wait_timeout` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `600` | Tiempo máximo en segundos de cada rollout, sumados todos los tramos de espera (un tercio de la vigencia del lease, con renovación al terminar cada tramo). Debe ser positivo. Lo usa k8s_ops.rollout_status. |
+| `deploy_k8s_download_timeout` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `600` | Segundos máximos de la descarga del artefacto; al vencer, la descarga se interrumpe y falla. Debe ser positivo y menor que la vigencia del lease menos un tercio de ella. Si se omite rige ese límite menos un segundo (con 900 s de vigencia, 599 s). Lo usa file_ops.download. |
 | `deploy_k8s_cluster` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | <code>deploy_k8s_cluster:<br>&nbsp;&nbsp;name: demo<br>&nbsp;&nbsp;flavor: openshift<br>&nbsp;&nbsp;api_url: https://api.example.com:6443<br>&nbsp;&nbsp;auth: token<br>&nbsp;&nbsp;credential_ref: cluster</code> | Datos de conexión y autenticación del clúster. Lo usa k8s_ops.connect y preflight.connectivity. |
 | `deploy_k8s_cluster.name` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `demo` | Identificador del clúster de destino. Lo usa k8s_ops.connect y preflight.connectivity. |
 | `deploy_k8s_cluster.flavor` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `openshift` | Sabor del clúster para el adaptador de conexión. Lo usa k8s_ops.connect y preflight.connectivity. |
@@ -572,17 +590,23 @@ En `vars/deploy-k8s/dev.yml`, pasado con `--extra-vars @vars/deploy-k8s/dev.yml`
 | `deploy_k8s_credentials.<nombre>.username`, `deploy_k8s_credentials.<nombre>.password` | Según tipo | Lookup o credencial AAP | Valores protegidos | Obligatorios para basic. |
 | `deploy_k8s_credentials.<nombre>.client_cert`, `deploy_k8s_credentials.<nombre>.client_key` | Según tipo | Lookup o credencial AAP | Rutas | Obligatorios para mtls. |
 | `deploy_k8s_artifact_credential_ref` | No | Variables o extra_vars | `repositorio` | Referencia a una credencial basic o bearer; sin referencia la descarga es anónima. |
-| `deploy_k8s_lock` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | <code>deploy_k8s_lock:<br>&nbsp;&nbsp;dir: /tmp<br>&nbsp;&nbsp;host: localhost<br>&nbsp;&nbsp;stale_seconds: 3600</code> | Ubicación y vigencia del bloqueo de despliegue. Lo usa lock_ops.acquire. |
-| `deploy_k8s_lock.dir` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/tmp` | Directorio del lock. Patrón: ^/. Para excluir entre contenedores EE debe ser un volumen compartido y persistente, montado en la misma ruta en todos los que ejecutan jobs. Lo usa lock_ops.acquire. |
-| `deploy_k8s_lock.host` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `localhost` | Nodo del lock. Patrón: ^[A-Za-z0-9_.-]+$. Debe ser el host del play o `localhost`, con conexión local; no sirve para compartir el lock entre contenedores EE. Lo usa deploy_k8s. |
-| `deploy_k8s_lock.stale_seconds` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `3600` | Tiempo en segundos para considerar huérfano un lock; un lock más antiguo se reemplaza sin comprobar si la corrida dueña sigue activa. Debe superar la duración máxima esperada de un despliegue. Lo usa lock_ops.acquire. |
-| `deploy_k8s_record` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | <code>deploy_k8s_record:<br>&nbsp;&nbsp;facts_dir: /tmp/facts<br>&nbsp;&nbsp;log_dir: /tmp/records</code> | Directorios del registro y del fact local. Lo usa deploy_record. |
-| `deploy_k8s_record.facts_dir` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/tmp/facts` | Directorio del fact local de despliegue. Lo usa deploy_record. |
-| `deploy_k8s_record.log_dir` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/tmp/records` | Directorio del log de despliegues. Lo usa deploy_record. |
+| `deploy_k8s_lock` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | <code>deploy_k8s_lock:<br>&nbsp;&nbsp;backend: lease<br>&nbsp;&nbsp;name: app-demo-deploy<br>&nbsp;&nbsp;namespace: demo<br>&nbsp;&nbsp;lease_duration_seconds: 900<br>&nbsp;&nbsp;holder: job-1234</code> | Backend, nombre, vigencia y dueño del lock de despliegue. Lo usan preflight.lock y lock_ops. |
+| `deploy_k8s_lock.backend` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `lease` | Almacén del lock: `lease` (predeterminado y recomendado), un Lease de `coordination.k8s.io/v1` en el clúster destino, o `shared_volume`, un volumen compartido y persistente. Lo usan preflight.lock y lock_ops. |
+| `deploy_k8s_lock.name` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `app-demo-deploy` | Nombre del Lease o del archivo de lock; uno por aplicación. Patrón: `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`, hasta 63 caracteres. Lo usa lock_ops. |
+| `deploy_k8s_lock.namespace` | Solo con `lease` | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `demo` | Namespace del Lease; si se omite rige `deploy_k8s_namespace`. Lo usan preflight.lock y lock_ops. |
+| `deploy_k8s_lock.lease_duration_seconds` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `900` | Segundos que el lease sigue vigente sin renovarse. Mínimo 30 y mayor que `deploy_k8s_wait_timeout`. El dueño lo renueva entre pasos y, en las esperas largas (rollout y salud), al terminar cada tramo de un tercio de la vigencia (mínimo 10 s); si el job muere, vence solo. Lo usan preflight.lock y lock_ops. |
+| `deploy_k8s_lock.holder` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `job-1234` | Identificador del job o de la corrida, por ejemplo el id del job de AAP o del pipeline. Patrón: ^[A-Za-z0-9_.:-]{1,64}$. La corrida le añade un sufijo aleatorio de 8 caracteres, así dos corridas nunca comparten dueño. Lo usa lock_ops. |
+| `deploy_k8s_lock.dir` | Solo con `shared_volume` | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/mnt/deploy-locks` | Directorio del volumen compartido y persistente. Patrón: ^/. No puede ser efímero (`/tmp`, `/var/tmp`, `/dev/shm`), debe existir y estar en un punto de montaje. Lo usan preflight.lock y lock_ops. |
+| `deploy_k8s_record` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | <code>deploy_k8s_record:<br>&nbsp;&nbsp;backend: configmap<br>&nbsp;&nbsp;namespace: demo</code> | Destino persistente del registro de despliegues (fact y log). Lo usan preflight.record y deploy_record. |
+| `deploy_k8s_record.backend` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `configmap` | Destino del registro: `configmap` (predeterminado), un ConfigMap `deploy-record-<aplicación>` en el clúster, o `volume`, archivos en un volumen persistente montado. Lo usan preflight.record y deploy_record. |
+| `deploy_k8s_record.namespace` | Solo con `configmap` | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `demo` | Namespace del ConfigMap; si se omite rige `deploy_k8s_namespace`. Lo usan preflight.record y deploy_record. |
+| `deploy_k8s_record.facts_dir` | Solo con `volume` | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/mnt/deploy-records/facts` | Directorio del fact local de despliegue. Debe existir, estar en un punto de montaje y no ser efímero. Lo usan preflight.record y deploy_record. |
+| `deploy_k8s_record.log_dir` | Solo con `volume` | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/mnt/deploy-records/log` | Directorio del log de despliegues, con las mismas reglas que `facts_dir`. Lo usan preflight.record y deploy_record. |
 | `deploy_k8s_health` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | <code>deploy_k8s_health:<br>&nbsp;&nbsp;url: https://app.example.com/health<br>&nbsp;&nbsp;retries: 3<br>&nbsp;&nbsp;delay: 5</code> | Parámetros opcionales de comprobación de salud. Lo usa postflight.health. |
 | `deploy_k8s_health.url` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `https://app.example.com/health` | URL opcional de salud posterior al despliegue. Opcional. Lo usa postflight.health. |
-| `deploy_k8s_health.retries` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `3` | Número de reintentos de salud cuando se usa la URL. Opcional. Lo usa postflight.health. |
+| `deploy_k8s_health.retries` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `3` | Número de reintentos de salud cuando se usa la URL; se admite cero y se hace una petición inicial además de los reintentos. Opcional. Lo usa postflight.health. |
 | `deploy_k8s_health.delay` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `5` | Segundos entre comprobaciones de salud. Opcional. Lo usa postflight.health. |
+| `deploy_k8s_health.timeout` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `10` | Segundos máximos de cada petición de salud. Si se omite rigen 10. Un intento dura hasta `timeout` más `delay` y debe ser menor que la vigencia del lease menos un tercio de ella. Los reintentos se agrupan en tramos de un tercio de la vigencia y el lock se renueva entre tramos. Opcional. Lo usa postflight.health. |
 | `ansible_connection` | Sí | Inventario `inventories/dev/hosts.yml` | `local` | Ansible ejecuta la conexión local. |
 | `ANSIBLE_SECRET_BACKEND` | Según el lookup | Entorno o credencial AAP | `<identificador-del-backend>` | Selecciona el backend del lookup `secret`; las demás variables `ANSIBLE_SECRET_*` lo configuran. |
 
@@ -597,7 +621,7 @@ Estas variables las crea la estrategia durante la ejecución; no las escribas en
 | `file_ops_checksum, file_ops_dest, file_ops_mode, file_ops_paths, file_ops_url, file_ops_url_password, file_ops_url_username` | deploy_k8s | file_ops |
 | `k8s_ops_api_url, k8s_ops_api_version, k8s_ops_auth, k8s_ops_ca_path, k8s_ops_chart_ref, k8s_ops_classified, k8s_ops_client_cert, k8s_ops_client_key, k8s_ops_cluster, k8s_ops_connection, k8s_ops_definition, k8s_ops_directory, k8s_ops_flavor, k8s_ops_force_conflicts, k8s_ops_kind, k8s_ops_kinds, k8s_ops_name, k8s_ops_namespace, k8s_ops_password, k8s_ops_reject_jinja, k8s_ops_release_name, k8s_ops_release_namespace, k8s_ops_render_dir, k8s_ops_result, k8s_ops_session, k8s_ops_state, k8s_ops_token, k8s_ops_username, k8s_ops_values_files, k8s_ops_wait_timeout` | deploy_k8s | k8s_ops |
 | `deploy_record_app, deploy_record_artifact_checksum, deploy_record_environment, deploy_record_facts_dir, deploy_record_log_dir, deploy_record_result, deploy_record_stack, deploy_record_strategy, deploy_record_version` | deploy_k8s | deploy_record |
-| `lock_ops_acquired, lock_ops_owner, lock_ops_path, lock_ops_stale_seconds` | deploy_k8s | lock_ops |
+| `lock_ops_acquired, lock_ops_lost, lock_ops_expires_at, lock_ops_released` | deploy_k8s | lock_ops |
 | `archive_ops_dest, archive_ops_remote_src, archive_ops_src` | deploy_k8s | archive_ops |
 | `preflight_connectivity_timeout, preflight_endpoints, preflight_required_vars` | deploy_k8s | preflight |
 | `postflight_content, postflight_delay, postflight_retries, postflight_status_code, postflight_url` | deploy_k8s | postflight |
@@ -667,13 +691,15 @@ deploy_k8s_credentials:
     token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 # Lock
 deploy_k8s_lock:
-  dir: /tmp
-  host: localhost
-  stale_seconds: 3600
+  backend: lease
+  name: app-demo-deploy
+  namespace: demo
+  lease_duration_seconds: 900
+  holder: "job-{{ awx_job_id | default('manual') }}"
 # Registro
 deploy_k8s_record:
-  facts_dir: /tmp/facts
-  log_dir: /tmp/records
+  backend: configmap
+  namespace: demo
 ```
 
 En AAP, el mismo conjunto completo va en las extra_vars del Job Template; se puede lanzar con `awx job_templates launch <id> --extra_vars @vars/deploy-k8s/dev.yml`. Cambia los valores editando `dev.yml` o pasando extra_vars desde afuera (`--extra-vars clave=valor`), con los mismos nombres.
@@ -795,7 +821,7 @@ El paso 6 es `k8s_ops.render_manifests` (opcional): se ejecuta solo con `deploy_
 
 ```mermaid
 flowchart LR
- A["Job Template"] --> B["playbook"] --> C["preflight, lock_ops y deploy_record.start"] --> D["descargar y extraer"] --> E["6. k8s_ops.render_manifests (opcional)"] --> F["clasificar y validar"] --> G["conectar y dry-run"] --> H["aplicar"] --> I["verificar rollout"] --> J["always: limpieza y deploy_record.finish"]
+ A["Job Template"] --> B["playbook"] --> C["preflight, lock_ops y deploy_record.start"] --> D["descargar y extraer"] --> E["6. k8s_ops.render_manifests (opcional)"] --> F["clasificar y validar"] --> G["permisos y dry-run"] --> H["aplicar"] --> I["verificar rollout"] --> J["always: limpieza, deploy_record.finish y lock_ops.release"]
  D & E & F & G & H & I -->|"si falla"| K["rescue: restaurar cuando corresponda"] --> J
 ```
 
@@ -807,13 +833,13 @@ deploy_k8s: flujo con block, rescue y always
 
 ```mermaid
 flowchart TD
- A["1. preflight: parámetros y conectividad"] --> B["2. lock_ops.acquire: lock de despliegue"] --> C["3. deploy_record.start"] --> D["4. file_ops.download / download_auth: descarga y SHA-256"] --> E["5. archive_ops.extract: extraido/"] --> F{"¿deploy_k8s_render_manifests?"}
- F -->|"true"| G["6. k8s_ops.render_manifests (opcional): renderizado/"] --> H["7. k8s_ops.classify: rechaza marcadores sin resolver, exige kinds exactos y clasifica antes de conectar"]
+ A["1. preflight: parámetros, conectividad, sesión con el clúster, lock y registro"] --> B["2. lock_ops.acquire: lease de despliegue"] --> C["3. deploy_record.start"] --> D["4. file_ops.download / download_auth: descarga y SHA-256"] --> E["5. archive_ops.extract: extraido/"] --> F{"¿deploy_k8s_render_manifests?"}
+ F -->|"true"| G["6. k8s_ops.render_manifests (opcional): renderizado/"] --> H["7. k8s_ops.classify: rechaza marcadores sin resolver, exige kinds exactos y clasifica antes de consultar o aplicar objetos"]
  F -->|"false: omitir"| H
- H --> I["8. k8s_ops.connect: conexión y permisos"] --> J["9. dry-run server-side"] --> K["10. k8s_ops.info: guarda estado"] --> L["11. k8s_ops.apply"] --> M{"¿ConfigMap sin workload y flag true?"}
+ H --> I["8. k8s_ops.check_access: permisos"] --> J["9. dry-run server-side"] --> K["10. k8s_ops.info: guarda estado"] --> L["11. k8s_ops.apply"] --> M{"¿ConfigMap sin workload y flag true?"}
  M -->|"Sí"| N["12. k8s_ops.rollout_restart"] --> O["13. k8s_ops.rollout_status"]
  M -->|"No, hay workload"| O
- M -->|"No hay workload ni restart"| Q["15. always: file_ops.delete y deploy_record.finish"]
+ M -->|"No hay workload ni restart"| Q["15. always: file_ops.delete, deploy_record.finish y lock_ops.release"]
  O --> Q
  D & E & G & H & I & J & K & L & N & O -->|"si falla"| P["14. rescue: rollback / apply del estado guardado"] --> Q
 ```
@@ -822,75 +848,129 @@ flowchart TD
 
 | Paso | Tarea | Qué hace | Si falla |
 | --- | --- | --- | --- |
-| 1 | Preflight | Valida parámetros y comprueba la conectividad al repositorio y a la API del clúster con `deploy_k8s_connectivity_timeout`. Consulta [Preflight de conectividad](#preflight-conectividad). | Falla indicando el parámetro o host:puerto. |
-| 2 | `lock_ops.acquire` | Adquiere el lock del despliegue. | Detiene la ejecución si no puede adquirirlo. |
-| 3 | `deploy_record.start` | Abre el registro y lee la versión anterior del fact local. | Detiene la ejecución; no se aplicó nada y no hay que revertir. |
+| 1 | Preflight | Valida parámetros, comprueba la conectividad al repositorio y a la API del clúster con `deploy_k8s_connectivity_timeout`, abre la sesión con el clúster (`k8s_ops.connect`) y exige que el lock y el registro tengan un destino compartido, persistente y accesible. Consulta [Preflight de conectividad](#preflight-conectividad) y [Preflight del lock y del registro](#preflight-destinos). | Falla indicando el parámetro, el host:puerto, el permiso o la ruta. |
+| 2 | `lock_ops.acquire` | Adquiere el lock del despliegue de forma atómica: un lease con dueño y tiempo de vida (consulta [Lock del despliegue](#lock-despliegue)). Durante el despliegue, `lock_ops.renew` lo renueva antes de cada paso largo. | Detiene la ejecución con «Hay otro despliegue en curso» si otro dueño lo tiene vigente; no espera ni encola. |
+| 3 | `deploy_record.start` | Abre el registro y lee la versión anterior del fact local, desde el ConfigMap o el volumen persistente. | Detiene la ejecución; no se aplicó nada y no hay que revertir. |
 | 4 | `file_ops.download` / `file_ops.download_auth` | Usa `download_auth` si se define `deploy_k8s_artifact_credential_ref`; en otro caso usa `download`. Verifica el SHA-256. Consulta [Descarga de artefactos](#descarga-artefactos). | Pasa a rescue. |
 | 5 | `archive_ops.extract` | Extrae el tar.gz en `extraido/`. | Pasa a rescue. |
 | 6 | `k8s_ops.render_manifests` (opcional) | Solo con `deploy_k8s_render_manifests: true`, renderiza el Golden Chart `charts/k8s-app/` con los valores externos `values-<env>.yaml` mediante `kubernetes.core.helm_template` y escribe los YAML finales en `renderizado/`. Con `false`  se omite y classify lee `extraido/`. Consulta [Renderizado opcional con Helm](#render-helm). | Pasa a rescue. |
-| 7 | `k8s_ops.classify` | Antes de conectar al clúster, valida los YAML finales de `extraido/` o `renderizado/` según el flag y, con `k8s_ops_reject_jinja: true`, lista los YAML con `file_ops.find`, rechaza marcadores Jinja (`{{`, `{%`, `{#`) y archivos que no son UTF-8 válido, exige YAML legible con metadatos válidos, exige coincidencia exacta con los kinds declarados y valida el catálogo permitido (Secret, ConfigMap, Service, Deployment, StatefulSet, Route y HorizontalPodAutoscaler), `apiVersion`, `name` y `namespace`, rechaza duplicados y placeholders sin resolver (`${...}`, `<...>`), y agrupa por namespace y kind. Consulta [Validación completa de manifiestos](#validacion-manifiestos). | Si falla cualquier comprobación, pasa a rescue antes de conectar al clúster. |
-| 8 | `k8s_ops.connect` | Después de classify, valida la conexión y los permisos en el namespace con la credencial inyectada. | Pasa a rescue; no se aplicó nada. |
-| 9 | dry-run server-side (`kubernetes.core.k8s` en check mode) | Después de conectar y antes de `apply`, envía cada objeto clasificado a la API. El clúster valida esquema y políticas de admisión sin modificar objetos. Consulta [Dry-run server-side](#dry-run). | Pasa a rescue antes de aplicar objetos. |
+| 7 | `k8s_ops.classify` | Antes de consultar o aplicar objetos en el clúster, valida los YAML finales de `extraido/` o `renderizado/` según el flag y, con `k8s_ops_reject_jinja: true`, lista los YAML con `file_ops.find`, rechaza marcadores Jinja (`{{`, `{%`, `{#`) y archivos que no son UTF-8 válido, exige YAML legible con metadatos válidos, exige coincidencia exacta con los kinds declarados y valida el catálogo permitido (Secret, ConfigMap, Service, Deployment, StatefulSet, Route y HorizontalPodAutoscaler), `apiVersion`, `name` y `namespace`, rechaza duplicados y placeholders sin resolver (`${...}`, `<...>`), y agrupa por namespace y kind. Consulta [Validación completa de manifiestos](#validacion-manifiestos). | Si falla cualquier comprobación, pasa a rescue antes de consultar o aplicar objetos en el clúster. |
+| 8 | `k8s_ops.check_access` | Con la sesión abierta en el paso 1, valida los permisos en el namespace de cada objeto con la credencial inyectada. | Pasa a rescue; no se aplicó nada. |
+| 9 | dry-run server-side (`kubernetes.core.k8s` en check mode) | Después de comprobar permisos y antes de `apply`, envía cada objeto clasificado a la API. El clúster valida esquema y políticas de admisión sin modificar objetos. Consulta [Dry-run server-side](#dry-run). | Pasa a rescue antes de aplicar objetos. |
 | 10 | `k8s_ops.info` | Guarda el estado actual de cada objeto para revertir. | Pasa a rescue. |
 | 11 | `k8s_ops.apply` | Aplica base, config, service, workload, hpa y route en ese orden y en el namespace de destino. | Pasa a rescue. |
 | 12 | `k8s_ops.rollout_restart` | Reinicia solo si hay ConfigMap sin workload y el flag está en true. | Pasa a rescue. |
 | 13 | `k8s_ops.rollout_status` | Espera cada Deployment si hubo Deployment o reinicio. | Pasa a rescue. |
 | 14 · rescue | `k8s_ops.rollback / k8s_ops.apply` | Revierte en orden inverso el Deployment y restaura los demás objetos con el estado del paso 10, cuando corresponda. | Registra el fallo de recuperación y continúa con always. |
-| 15 · always | `file_ops.delete` y `deploy_record.finish` | Limpia temporales y cierra el registro con OK o FALLÓ; escribe el fact local y el log cuando corresponda. | Registra el fallo de cierre. |
+| 15 · always | `file_ops.delete`, `deploy_record.finish` y `lock_ops.release` | Limpia temporales, cierra el registro con OK o FALLÓ (escribe el fact local y el log cuando corresponda) y suelta el lock solo si sigue siendo de esta corrida. | Registra el fallo de cierre y aun así intenta soltar el lock. |
+
+<a id="lock-despliegue"></a>
+### Lock del despliegue
+
+El rol exige exactamente un host. Si detecta la pérdida del lock, no cierra el registro para evitar sobrescribir el fact de otra corrida. El lock impide que dos corridas desplieguen la misma aplicación a la vez. Cada job corre en un contenedor de Execution Environment efímero: un directorio o un archivo local, aunque esté en `/tmp`, desaparece con el contenedor y no lo ve ningún otro job, así que no excluye nada. La práctica estándar para excluir entre ejecutores efímeros es un lease: una concesión con **dueño** (`holder`, el id del job), **tiempo de vida** (`lease_duration_seconds`) que el dueño renueva mientras el job corre y **adquisición atómica** en un almacén compartido y persistente. `deploy_k8s_lock.backend` elige el almacén:
+
+| Backend | Dónde vive el lease | Cuándo usarlo |
+| --- | --- | --- |
+| `lease` (recomendado y predeterminado) | Un `Lease` de `coordination.k8s.io/v1` en el namespace de despliegue del clúster destino | Siempre que la credencial del clúster pueda gestionar `Lease` en ese namespace. No necesita infraestructura adicional. |
+| `shared_volume` | Un archivo en un volumen compartido y persistente, montado en la misma ruta en todos los contenedores EE que ejecutan jobs | Cuando no puedes dar permisos sobre `Lease` y dispones de un volumen de lectura y escritura compartida, como NFS o CephFS. |
+
+#### Backend `lease`
+
+`lock_ops` opera el `Lease` con el módulo `deploy_lock` del repositorio (`plugins/modules/deploy_lock.py`), que usa el cliente de `kubernetes.core` que ya trae la imagen del EE y la sesión de `k8s_ops.connect`: la credencial del clúster ya inyectada (`deploy_k8s_credentials` y `credential_ref`). No lee gestores de secretos. Hay un Lease por aplicación, con el nombre `deploy_k8s_lock.name`, en el namespace `deploy_k8s_lock.namespace` (por defecto, `deploy_k8s_namespace`):
+
+| Campo | Contenido |
+| --- | --- |
+| `spec.holderIdentity` | El dueño: `deploy_k8s_lock.holder` más un sufijo aleatorio de 8 caracteres, único por corrida. |
+| `spec.leaseDurationSeconds` | `deploy_k8s_lock.lease_duration_seconds`. |
+| `spec.acquireTime` | Momento en que el dueño actual tomó el lease. |
+| `spec.renewTime` | Última renovación. El lease vence cuando `renewTime + leaseDurationSeconds` es anterior a la hora actual. |
+| `spec.leaseTransitions` | Cuántas veces cambió de dueño. |
+
+* **Adquirir (`lock_ops.acquire`, paso 2).** Lee el Lease. Si no existe, lo crea; la API rechaza la creación con 409 si otra corrida lo creó antes, así que solo una gana. Si existe y está vigente, falla con «Hay otro despliegue en curso», indica el dueño y cuándo vence, y no espera ni encola. Si existe pero venció, o quedó sin dueño, lo toma con un reemplazo que lleva el `resourceVersion` que leyó (control de concurrencia optimista): si otra corrida lo modificó entre la lectura y la escritura, la API responde 409, esta corrida lee de nuevo y, al ver un dueño vigente, falla. Dos adquirentes concurrentes nunca ganan ambos.
+* **Renovar (`lock_ops.renew`).** Actualiza `renewTime` con el `resourceVersion` leído, y solo si `holderIdentity` sigue siendo esta corrida. Se llama antes y después de descargar, tras extraer, antes y después de renderizar, antes y después del dry-run, antes y después de aplicar cada objeto, antes de reiniciar, antes de esperar cada carga y al terminar cada tramo de esa espera, y antes de la verificación de salud y entre sus tramos. Las esperas largas se hacen en tramos de un tercio de la vigencia (mínimo 10 s) y el lease se renueva al final de cada tramo, de modo que se renueva mientras el job corre. Si el lease cambió de dueño o desapareció, falla con «Se perdió el lock del despliegue»: la corrida deja de tocar objetos, también si lo detecta en medio de una espera, y no revierte, porque otra corrida puede estar desplegando la misma aplicación.
+* **Soltar (`lock_ops.release`, paso 15).** Borra el Lease solo si `holderIdentity` es esta corrida, con la precondición del `resourceVersion` leído. Si ya no es suyo, no hace nada y no falla.
+* **Corrida muerta.** Si el job muere sin soltar, el lease deja de renovarse, vence solo y la siguiente corrida lo toma. No hay que borrar nada a mano.
+* **Vigencia.** `lease_duration_seconds` debe ser de 30 o más y superar `deploy_k8s_wait_timeout`. El intervalo de renovación es un tercio de la vigencia con un mínimo de 10 s (`max(10, lease_duration_seconds // 3)`). La espera de cada carga se hace en tramos con un tiempo de espera igual a ese intervalo: al terminar cada tramo se renueva el lease y se repite hasta que el rollout termina o se agota `deploy_k8s_wait_timeout` en total; el último tramo falla con el mismo mensaje que una espera única. La verificación de salud hace como máximo una petición inicial más los reintentos configurados. Agrupa las peticiones en tramos de hasta el intervalo de renovación, salvo que una petición por sí sola lo supere, y renueva antes de empezar y entre tramos. El preflight exige que la duración máxima de cada tramo sea menor que la vigencia menos el intervalo de renovación. La descarga y cada intento de salud no se trocean: la descarga se acota con `deploy_k8s_download_timeout` y cada intento de salud dura hasta `deploy_k8s_health.timeout` más `delay`. El preflight exige que la vigencia sea de 30 s o más y mayor que `deploy_k8s_wait_timeout`, que el intervalo de renovación sea positivo y menor que la vigencia (siempre cierto con un tercio) y que la descarga y cada intento de salud duren menos que la vigencia menos ese intervalo. No hay procesos en segundo plano: el propio job renueva entre tramos y antes y después de la descarga, extracción, renderizado, dry-run, aplicación de cada objeto y reversión de cada objeto, además de otros puntos del flujo. Tras un fallo se verifica la propiedad antes de cada reversión. Antes de cerrar el registro se renueva el lock adquirido; si no se adquirió o se perdió, no se escribe el registro. Una llamada individual a la API del clúster puede tardar más que la vigencia del lease. Una operación fallida pasa a recuperación sin la renovación posterior normal. Elige una duración mayor que el intervalo máximo completo entre renovaciones de los pasos que no se trocean (extracción, renderizado, dry-run, aplicación de cada objeto), de los reintentos y de la recuperación, con margen; el preflight no mide esos pasos.
+* **Relojes.** El vencimiento se calcula con el reloj de cada ejecutor: mantén NTP en los nodos y una vigencia muy superior al desfase esperado.
+
+El permiso mínimo es un `Role` en el namespace del Lease, asociado con un `RoleBinding` a la ServiceAccount del despliegue:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deploy-lock
+  namespace: demo
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update, delete]
+```
+
+#### Backend `shared_volume`
+
+* **Archivos.** El lock son archivos `<dir>/<name>.lock.<generación>`. La generación es un entero que solo crece y el lock vigente es el de mayor generación. Cada archivo es JSON con los mismos campos del Lease: `holderIdentity`, `leaseDurationSeconds`, `acquireTime`, `renewTime` y `leaseTransitions`.
+* **Escritura atómica.** El módulo escribe el contenido completo en un archivo temporal del mismo directorio, lo sincroniza a disco y lo publica con un enlace duro llamado `<name>.lock.<n+1>`. Crear un enlace falla si el destino existe, así que de dos corridas que publican la misma generación solo una gana. La generación cumple el papel del `resourceVersion`: adquirir, renovar y soltar publican la generación siguiente solo si la que leyeron sigue siendo la última.
+* **Vencimiento verificado antes de reemplazar.** Un lock vencido se reemplaza publicando la generación siguiente. El módulo nunca borra ni renombra el archivo de otra corrida, así que no existe la carrera de borrar y volver a crear. Soltar publica una generación sin dueño; se conservan todas las generaciones para impedir que una escritura retrasada publique una generación antigua.
+* **Mismo contrato que el lease.** Dueño con sufijo aleatorio, renovación entre pasos con `lock_ops.renew`, fallo con «Hay otro despliegue en curso» si el dueño está vigente, sin esperar ni encolar.
+* **Volumen.** Debe ser de lectura y escritura compartida entre todos los contenedores EE que ejecutan jobs, persistente, montado en la misma ruta y compatible con enlaces duros. El preflight comprueba la ruta; consulta [Preflight del lock y del registro](#preflight-destinos).
 
 <a id="deploy-record-archivos"></a>
 ### Qué escribe deploy_record
 
-El rol deja constancia en **dos archivos**. Solo `finish` (paso 15) escribe, y solo si cambió la versión, el resultado no fue `ok` o no había registro anterior: una segunda corrida idéntica no genera cambios. `start` (paso 3) no escribe: lee el fact local para saber la versión anterior.
+El rol deja constancia de cada despliegue en dos piezas: el **fact**, que guarda la versión activa y que `start` lee en el siguiente despliegue para saber la versión anterior, y el **log**, una línea JSON por registro escrito. Solo `finish` (paso 15) escribe, y solo si cambió la versión, el resultado no fue `ok` o no había registro anterior: una segunda corrida idéntica no genera cambios. `start` (paso 3) no escribe: lee el fact.
 
-Estándar de Ansible
+Ambas piezas viven fuera del contenedor, en un destino persistente. El contenedor del Execution Environment desaparece al terminar el job y con él cualquier archivo local; sin un destino persistente, `start` no encontraría la versión anterior. `deploy_k8s_record.backend` elige el destino:
 
-### Fact local
+| Backend | Dónde vive | Cuándo usarlo |
+| --- | --- | --- |
+| `configmap` (predeterminado) | Un ConfigMap `deploy-record-<aplicación>` en `deploy_k8s_record.namespace` (por defecto, `deploy_k8s_namespace`), operado con `kubernetes.core.k8s` y la sesión de `k8s_ops.connect` | Es el predeterminado porque no requiere volúmenes, usa la misma credencial y el mismo namespace del despliegue, sobrevive a los EE y se consulta con `kubectl get configmap`. |
+| `volume` | Archivos en un volumen persistente montado en el contenedor | Cuando necesitas archivos, por ejemplo para logrotate o para leer el fact como `ansible_local`. |
 
-`/etc/ansible/facts.d/deploy_app-demo.fact`
+### Registro en ConfigMap (predeterminado)
 
-* La carpeta `/etc/ansible/facts.d` es el directorio estándar de custom facts locales de Ansible. El formato JSON es el que Ansible acepta para esos archivos `.fact`.
-* Ansible lo lee solo durante `gather_facts` y lo expone como `ansible_local.deploy_app-demo`. `start` también lo lee de forma directa, así funciona aunque el playbook tenga `gather_facts: false`.
-* El contenido lo definimos nosotros: `version` (la versión activa), `estado_nodo` y `artifact_checksum`.
-* `finish` lo escribe; `start` lo lee en el siguiente despliegue.
-* La ruta se configura con `deploy_record_facts_dir`.
-* El archivo vive en el sistema de archivos donde corren las tareas. Con contenedores EE efímeros y conexión local desaparece al terminar el job, y `start` no encuentra la versión anterior, salvo que `deploy_record_facts_dir` (y `deploy_record_log_dir`) apunten a un volumen persistente montado en el contenedor.
+* El ConfigMap se llama `deploy-record-<aplicación>` y lleva las etiquetas `app.kubernetes.io/name: <aplicación>` y `app.kubernetes.io/managed-by: deploy-record`.
+* `data.fact` guarda el fact en JSON: `version` (la versión activa), `artifact_checksum`, `estado_nodo` y el resto de los campos del registro.
+* `data.log` guarda una línea JSON por registro escrito, con la versión intentada, el resultado (`ok`, `fallido`, `rollback` o `rollback_fallido`) y la fecha. Se conservan las últimas 200 líneas, para quedar muy por debajo del límite de 1 MiB de un ConfigMap.
+* Los permisos necesarios son `get`, `create`, `update` y `patch` sobre `configmaps` en ese namespace.
+* El lock del paso 2 serializa las escrituras de una misma aplicación.
 
-Nuestro (no es de Ansible)
+### Registro en volumen
 
-### Log de despliegues
+* `<facts_dir>/deploy_app-demo.fact` guarda el fact en JSON, con el mismo contenido que `data.fact`. Ansible lo expone como `ansible_local` solo si `facts_dir` es el `fact_path` del host y solo durante `gather_facts`; `start` lo lee de forma directa, así funciona aunque el playbook tenga `gather_facts: false`.
+* `<log_dir>/app-demo.log` guarda una línea JSON por registro escrito. Rota por tamaño con `deploy_record_log_max_bytes` y `deploy_record_log_keep`, o con logrotate.
+* Los dos directorios cumplen las mismas reglas que el lock en volumen: existen, están en un punto de montaje de un volumen persistente y no son efímeros. Una ruta como `/etc/ansible/facts.d` solo sirve si es el punto de montaje de ese volumen; si no, es parte de la imagen y desaparece con el contenedor. Consulta [Preflight del lock y del registro](#preflight-destinos).
 
-`/var/log/despliegues/app-demo.log`
+### Qué guarda el registro y qué no
 
-* Este archivo no es de Ansible: el nombre y la ruta los definimos nosotros y se pueden cambiar (`deploy_record_log_dir`).
-* Cada despliegue agrega una línea JSON con la versión intentada, el resultado (`ok`, `fallido` o `rollback`), la fecha y los datos del despliegue, sin valores secretos.
-* De forma opcional envía esa misma línea a un colector (`deploy_record_ship_url`).
-* Rota por tamaño: `deploy_record_log_max_bytes` y `deploy_record_log_keep`.
+* El contenido es una lista cerrada de campos: `run_id`, `app`, `stack`, `version`, `artifact_checksum`, `estrategia`, `entorno`, `usuario`, `control_node`, `inicio`, `fin`, `resultado`, `version_anterior`, `estado_nodo` y, si se informa, `secretos_origen`: el nombre de cada secreto y el gestor que lo resolvió, nunca su valor.
+* Las tareas que hablan con el clúster llevan `no_log: true`, porque manejan la sesión, y el registro nunca recibe credenciales ni valores secretos.
+* De forma opcional, `finish` envía la misma línea a un colector (`deploy_record_ship_url`), con cualquiera de los dos destinos.
 
 <a id="validacion-manifiestos"></a>
 ## Validación completa de manifiestos
 
-La validación ocurre en dos momentos: una validación local de los archivos antes de conectar al clúster y un dry-run en el servidor después de conectar y antes de aplicar.
+La validación ocurre en dos momentos: una validación local de los archivos antes de consultar o aplicar objetos en el clúster y un dry-run en el servidor después de comprobar permisos y antes de aplicar.
 
 <a id="validacion-classify"></a>
 ### Validación local en `k8s_ops.classify`
 
-Ejecuta `k8s_ops` con `tasks_from: classify` y `k8s_ops_reject_jinja: true` sobre la carpeta de manifiestos, después de extraer el artefacto y antes de conectar al clúster. `classify` lista todos los archivos `*.yml` y `*.yaml`, incluidos los de subdirectorios, con `file_ops.find` y los lee con `slurp`, ambos en el host donde corre la tarea (el target del play, sin delegar en localhost), y aplica estas comprobaciones:
+Ejecuta `k8s_ops` con `tasks_from: classify` y `k8s_ops_reject_jinja: true` sobre la carpeta de manifiestos, después de extraer el artefacto y antes de consultar o aplicar objetos en el clúster. `classify` lista todos los archivos `*.yml` y `*.yaml`, incluidos los de subdirectorios, con `file_ops.find` y los lee con `slurp`, ambos en el host donde corre la tarea (el target del play, sin delegar en localhost), y aplica estas comprobaciones:
 
 | Comprobación | Pieza de `k8s_ops` | Qué exige | Si falla |
 | --- | --- | --- | --- |
-| Marcadores Jinja y codificación | `classify_jinja.yml` con el filtro `jinja_marker` de `classify_metadata.py` | Con `k8s_ops_reject_jinja: true` (lo que pasa `deploy_k8s`), ningún YAML contiene `{{`, `{%` ni `{#`; con la opción en false (valor por defecto del rol) no se revisan esas aperturas. En ambos casos todos los archivos son UTF-8 válido. El mensaje indica el archivo sin revelar su contenido. | Detiene la ejecución antes de conectar al clúster. |
-| Sintaxis YAML y metadatos | `classify_file.yml` | Cada archivo es YAML legible y cada documento tiene metadatos válidos. | Detiene la ejecución antes de conectar al clúster. |
-| Contenido de cada documento | `classify_document.yml` | `kind` dentro del catálogo (Secret, ConfigMap, Service, Deployment, StatefulSet, HorizontalPodAutoscaler, Route, ServiceAccount, PersistentVolumeClaim, PodDisruptionBudget y NetworkPolicy); `apiVersion` correspondiente al `kind`; `metadata.name` y `metadata.namespace` válidos; sin objetos duplicados por namespace, kind y nombre; campos con los tipos esperados. | Detiene la ejecución antes de conectar al clúster. |
-| Placeholders sin resolver | `classify` | Ningún YAML contiene placeholders sin resolver con la forma `${...}` o `<...>`. | Detiene la ejecución antes de conectar al clúster. |
-| Paquete y tipos declarados | `classify` | El paquete contiene manifiestos y sus kinds coinciden exactamente con los declarados en `deploy_k8s_manifest_kinds`. | Detiene la ejecución antes de conectar al clúster. |
+| Marcadores Jinja y codificación | `classify_jinja.yml` con el filtro `jinja_marker` de `classify_metadata.py` | Con `k8s_ops_reject_jinja: true` (lo que pasa `deploy_k8s`), ningún YAML contiene `{{`, `{%` ni `{#`; con la opción en false (valor por defecto del rol) no se revisan esas aperturas. En ambos casos todos los archivos son UTF-8 válido. El mensaje indica el archivo sin revelar su contenido. | Detiene la ejecución antes de consultar o aplicar objetos en el clúster. |
+| Sintaxis YAML y metadatos | `classify_file.yml` | Cada archivo es YAML legible y cada documento tiene metadatos válidos. | Detiene la ejecución antes de consultar o aplicar objetos en el clúster. |
+| Contenido de cada documento | `classify_document.yml` | `kind` dentro del catálogo (Secret, ConfigMap, Service, Deployment, StatefulSet, HorizontalPodAutoscaler, Route, ServiceAccount, PersistentVolumeClaim, PodDisruptionBudget y NetworkPolicy); `apiVersion` correspondiente al `kind`; `metadata.name` y `metadata.namespace` válidos; sin objetos duplicados por namespace, kind y nombre; campos con los tipos esperados. | Detiene la ejecución antes de consultar o aplicar objetos en el clúster. |
+| Placeholders sin resolver | `classify` | Ningún YAML contiene placeholders sin resolver con la forma `${...}` o `<...>`. | Detiene la ejecución antes de consultar o aplicar objetos en el clúster. |
+| Paquete y tipos declarados | `classify` | El paquete contiene manifiestos y sus kinds coinciden exactamente con los declarados en `deploy_k8s_manifest_kinds`. | Detiene la ejecución antes de consultar o aplicar objetos en el clúster. |
 
 Un manifiesto que no pasa `classify` nunca llega al clúster.
 
 <a id="dry-run"></a>
 ### Dry-run server-side
 
-Después de `k8s_ops.connect` y antes de `k8s_ops.apply`, ejecuta un dry-run en el servidor con `kubernetes.core.k8s` en check mode (`check_mode: true`) para cada objeto clasificado, en el mismo orden de aplicación. En check mode, `kubernetes.core.k8s` envía la operación a la API con `dryRun=All` cuando la librería Python `kubernetes` es 18.20.0 o superior; exige esa versión en el Execution Environment. La API del clúster valida el esquema de cada objeto y las políticas de admisión (admission webhooks, Pod Security Admission y políticas del clúster) sin crear ni modificar objetos.
+Después de `k8s_ops.check_access` y antes de `k8s_ops.apply`, ejecuta un dry-run en el servidor con `kubernetes.core.k8s` en check mode (`check_mode: true`) para cada objeto clasificado, en el mismo orden de aplicación. En check mode, `kubernetes.core.k8s` envía la operación a la API con `dryRun=All` cuando la librería Python `kubernetes` es 18.20.0 o superior; exige esa versión en el Execution Environment. La API del clúster valida el esquema de cada objeto y las políticas de admisión (admission webhooks, Pod Security Admission y políticas del clúster) sin crear ni modificar objetos.
 
 ```yaml
 - name: K8s_ops | Validar objetos con dry-run en el servidor
@@ -959,7 +1039,7 @@ El playbook corre con conexión local dentro del contenedor del Execution Enviro
 <a id="preflight-conectividad"></a>
 ### Preflight de conectividad
 
-Ejecuta el preflight como paso 1 de `deploy_k8s`. Valida los parámetros y comprueba el repositorio y la API del clúster con `deploy_k8s_connectivity_timeout`. Si falta un parámetro o un destino no responde, identifica el parámetro o `host:puerto`.
+Ejecuta el preflight como paso 1 de `deploy_k8s`. Valida los parámetros y comprueba el repositorio y la API del clúster con `deploy_k8s_connectivity_timeout`. Si falta un parámetro o un destino no responde, identifica el parámetro o `host:puerto`. Con la conectividad comprobada, el mismo paso abre la sesión con el clúster (`k8s_ops.connect`) y comprueba el lock y el registro; consulta [Preflight del lock y del registro](#preflight-destinos).
 
 ```yaml
 - name: Deploy_k8s | Comprobar conectividad
@@ -977,6 +1057,27 @@ Ejecuta el preflight como paso 1 de `deploy_k8s`. Valida los parámetros y compr
         port: "{{ deploy_k8s_cluster.api_url | urlsplit('port') or 443 }}"
         label: clúster
 ```
+
+<a id="preflight-destinos"></a>
+### Preflight del lock y del registro
+
+Tras comprobar la conectividad y abrir la sesión con el clúster, el paso 1 exige que el lock y el registro tengan un destino compartido, persistente y accesible, antes de tocar nada. `preflight.lock` y `preflight.record` fallan si no lo tienen:
+
+| Destino | Comprobación | Falla si |
+| --- | --- | --- |
+| Lock con `lease` | Con una revisión de acceso (`SelfSubjectAccessReview`), permisos `get`, `create`, `update` y `delete` sobre `leases` de `coordination.k8s.io` en `deploy_k8s_lock.namespace`; y que `lease_duration_seconds` sea de 30 o más y supere `deploy_k8s_wait_timeout`, que el intervalo de renovación (un tercio de la vigencia) sea menor que la vigencia y que la descarga y cada intento de salud duren menos que la vigencia menos ese intervalo. | Falta algún permiso o la vigencia no cumple. |
+| Registro con `configmap` | Con una revisión de acceso, permisos `get`, `create`, `update` y `patch` sobre `configmaps` en `deploy_k8s_record.namespace`. | Falta algún permiso. |
+| Lock con `shared_volume` y registro con `volume` | Las reglas de ruta siguientes, aplicadas a `deploy_k8s_lock.dir` y a `deploy_k8s_record.facts_dir` y `log_dir`. | Alguna regla no se cumple. |
+
+Reglas de ruta:
+
+1. La ruta es absoluta. El preflight resuelve los enlaces simbólicos y comprueba la ruta resuelta.
+2. La ruta no es efímera: se rechazan `/tmp`, `/var/tmp`, `/dev/shm`, `/run`, `/runner`, `/home/runner`, `deploy_k8s_work_dir`, el directorio del proyecto (`playbook_dir`) y cualquier subruta de ellos.
+3. La ruta existe y es un directorio. El preflight no la crea: la provee el volumen.
+4. La ruta es un punto de montaje, o está dentro de uno, distinto de `/` (la raíz del contenedor) y cuyo sistema de archivos no es `tmpfs`, `ramfs` ni `overlay`. Se lee de `/proc/self/mountinfo`.
+5. Se puede escribir: el preflight crea y borra un archivo temporal y, para el lock, comprueba además que el volumen admite enlaces duros.
+
+El preflight acepta sistemas de archivos compartibles reconocidos como NFS y CephFS. Para tipos locales o desconocidos, como `ext4` y `xfs`, falla salvo que el operador confirme explícitamente que el volumen es compartido y persistente con `deploy_k8s_lock.shared_confirmed: true` o, para el registro, `deploy_k8s_record.shared_confirmed: true`. Esta declaración exige verificar el montaje: un `emptyDir`, `hostPath` o PVC no compartido no cumple el requisito.
 
 <a id="checklist-conectividad"></a>
 ### Checklist de conectividad para redes segmentadas
@@ -1197,7 +1298,7 @@ Implementa el renderizado en `roles/k8s_ops/tasks/render_manifests.yml` con el m
   no_log: true
 ```
 
-El rol comprueba que existan el chart y el archivo de valores, renderiza con `helm_template` (con `no_log`), escribe los YAML finales en `renderizado/`, los busca, registra en `k8s_ops_render_checksums` el SHA-256 de cada manifiesto renderizado y entrega `renderizado/` a `classify`. Desde ahí el flujo es el mismo: `classify` → `connect` → dry-run → `apply` → `rollback`.
+El rol comprueba que existan el chart y el archivo de valores, renderiza con `helm_template` (con `no_log`), escribe los YAML finales en `renderizado/`, los busca, registra en `k8s_ops_render_checksums` el SHA-256 de cada manifiesto renderizado y entrega `renderizado/` a `classify`. Desde ahí el flujo es el mismo: `classify` → `check_access` → dry-run → `apply` → `rollback`.
 
 <a id="helm-ee"></a>
 ### Binario Helm v3 en el Execution Environment
@@ -1231,13 +1332,14 @@ podman run --rm "${EE_REF}" ansible-doc kubernetes.core.helm_template
 1. Guarda la tarea y el mensaje del fallo.
 2. Revierte los objetos aplicados **en orden inverso** (`revert_guarded.yml` → `revert.yml`): si el objeto existía previamente, reaplica su estado previo limpio; si era nuevo, lo borra. Se usa `k8s_ops/apply` con `k8s_ops_force_conflicts: true`.
 3. Resultado: `rollback` si se restauró todo; `rollback_fallido` si algún objeto no se pudo restaurar. Si no se había aplicado nada, queda `fallido`.
-4. Termina con `fail` indicando tarea, mensaje y resultado. Si falló **antes** de conectar (por ejemplo, al validar o al clasificar) no hay objetos que revertir.
+4. Termina con `fail` indicando tarea, mensaje y resultado. Si falló **antes** de aplicar objetos (por ejemplo, al validar, al clasificar o en el dry-run) no hay objetos que revertir.
+5. Si falla `lock_ops.renew` porque otra corrida tomó el lock, no revierte: otra corrida puede estar desplegando la misma aplicación y revertir pisaría sus objetos. El resultado queda `fallido` y el registro marca el nodo como `incierto`.
 
 ## Cierre de la ejecución
 
 1. Publica `deploy_k8s_result`.
 2. Borra el directorio temporal (`file_ops/delete`). Si la limpieza falla solo avisa.
-3. Cierra el registro (`deploy_record/finish`) y suelta el lock (`lock_ops/release`). Si el cierre falla, igual suelta el lock y falla.
+3. Cierra el registro (`deploy_record/finish`) y suelta el lock (`lock_ops/release`), que solo se suelta si sigue siendo de esta corrida. Si el cierre falla, igual intenta soltar el lock y falla.
 
 ## Gestión de secretos
 
@@ -1315,7 +1417,7 @@ Se usa **una entrada del gestor por cada clave**: una entrada guarda un solo sec
 | `api_url` | Escritura | Sí | URL de la API de administración del gestor | Usa HTTPS. |
 | `username_env` | Escritura | Sí (escritura) | **Nombre** de la variable de entorno que trae el usuario de administración | Patrón `^[A-Z_][A-Z0-9_]*$`. Es el nombre de la variable, no el usuario. |
 | `password_env` | Escritura | Sí (escritura) | **Nombre** de la variable de entorno que trae la contraseña de administración | Igual. La contraseña llega por el entorno, nunca en el YAML. |
-| `auth_type` | Escritura | Sí | Método de login en el gestor | Uno de los métodos que admita el gestor, por ejemplo usuario local, LDAP o RADIUS. |
+| `auth_type` | Escritura | Sí | Método de login en el gestor | Uno de los métodos que admita el gestor. `ldap` y `radius` (sin distinguir mayúsculas) se normalizan a `LDAP` y `RADIUS` al escribir y al rotar; otro método se envía tal cual. |
 | `concurrent_session` | Escritura | Sí | Permite sesión concurrente | Booleano explícito. |
 
 * `write` exige `api_url`, `username_env`, `password_env`, `auth_type`, `concurrent_session`, `validate_certs` y `timeout`.
@@ -1544,7 +1646,25 @@ ansible-navigator:
     environment-variables:
       pass:
         - ANSIBLE_SECRET_BACKEND
-        # Agrega aquí las variables ANSIBLE_SECRET_* propias del backend elegido.
+        - ANSIBLE_SECRET_FIELD
+        # Gestor compatible con KV v2.
+        - ANSIBLE_SECRET_KV_ADDR
+        - ANSIBLE_SECRET_KV_TOKEN
+        - ANSIBLE_SECRET_KV_NAMESPACE
+        - ANSIBLE_SECRET_KV_MOUNT
+        - ANSIBLE_SECRET_KV_CA_CERT
+        - ANSIBLE_SECRET_KV_VERIFY_SSL
+        - ANSIBLE_SECRET_KV_TIMEOUT
+        # Proveedor central de credenciales.
+        - ANSIBLE_SECRET_CENTRAL_URL
+        - ANSIBLE_SECRET_CENTRAL_APP_ID
+        - ANSIBLE_SECRET_CENTRAL_CA_CERT
+        - ANSIBLE_SECRET_CENTRAL_VERIFY_SSL
+        - ANSIBLE_SECRET_CENTRAL_CLIENT_CERT
+        - ANSIBLE_SECRET_CENTRAL_CLIENT_KEY
+        - ANSIBLE_SECRET_CENTRAL_REASON
+        - ANSIBLE_SECRET_CENTRAL_TIMEOUT
+        # Si el backend env lee otras variables, agrégalas aquí por su nombre.
         - https_proxy
         - no_proxy
       set:
@@ -1565,7 +1685,7 @@ Proporciona los valores mediante el entorno o la credencial de AAP, sin valores 
 
 ### Caso 1: con renderizado (Helm)
 
-El paquete de repositorio de artefactos contiene un único archivo de ambiente `values-dev.yaml`. El archivo activa `deploy_k8s_render_manifests: true`; en el paso 6, `k8s_ops.render_manifests` ejecuta `helm template` con `charts/k8s-app` y genera el YAML multi-documento que valida el paso 7. Declara exactamente los kinds renderizados: un kind extra o faltante detiene la ejecución antes de conectar. Sustituye el checksum de ejemplo de cada caso por el SHA-256 real del paquete.
+El paquete de repositorio de artefactos contiene un único archivo de ambiente `values-dev.yaml`. El archivo activa `deploy_k8s_render_manifests: true`; en el paso 6, `k8s_ops.render_manifests` ejecuta `helm template` con `charts/k8s-app` y genera el YAML multi-documento que valida el paso 7. Declara exactamente los kinds renderizados: un kind extra o faltante detiene la ejecución antes de consultar o aplicar objetos en el clúster. Sustituye el checksum de ejemplo de cada caso por el SHA-256 real del paquete.
 
 #### 1A. Solo Deployment
 
@@ -1739,12 +1859,14 @@ deploy_k8s_credentials:
     type: bearer
     token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
-  dir: /tmp
-  host: localhost
-  stale_seconds: 3600
+  backend: lease
+  name: app-demo-deploy
+  namespace: demo
+  lease_duration_seconds: 900
+  holder: "job-{{ awx_job_id | default('manual') }}"
 deploy_k8s_record:
-  facts_dir: /tmp/facts
-  log_dir: /tmp/records
+  backend: configmap
+  namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -1788,13 +1910,15 @@ Cuerpo JSON de la API:
       }
     },
     "deploy_k8s_lock": {
-      "dir": "/tmp",
-      "host": "localhost",
-      "stale_seconds": 3600
+      "backend": "lease",
+      "name": "app-demo-deploy",
+      "namespace": "demo",
+      "lease_duration_seconds": 900,
+      "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "facts_dir": "/tmp/facts",
-      "log_dir": "/tmp/records"
+      "backend": "configmap",
+      "namespace": "demo"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2012,12 +2136,14 @@ deploy_k8s_credentials:
     type: bearer
     token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
-  dir: /tmp
-  host: localhost
-  stale_seconds: 3600
+  backend: lease
+  name: app-demo-deploy
+  namespace: demo
+  lease_duration_seconds: 900
+  holder: "job-{{ awx_job_id | default('manual') }}"
 deploy_k8s_record:
-  facts_dir: /tmp/facts
-  log_dir: /tmp/records
+  backend: configmap
+  namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -2063,13 +2189,15 @@ Cuerpo JSON de la API:
       }
     },
     "deploy_k8s_lock": {
-      "dir": "/tmp",
-      "host": "localhost",
-      "stale_seconds": 3600
+      "backend": "lease",
+      "name": "app-demo-deploy",
+      "namespace": "demo",
+      "lease_duration_seconds": 900,
+      "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "facts_dir": "/tmp/facts",
-      "log_dir": "/tmp/records"
+      "backend": "configmap",
+      "namespace": "demo"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2332,12 +2460,14 @@ deploy_k8s_credentials:
     type: bearer
     token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
-  dir: /tmp
-  host: localhost
-  stale_seconds: 3600
+  backend: lease
+  name: app-demo-deploy
+  namespace: demo
+  lease_duration_seconds: 900
+  holder: "job-{{ awx_job_id | default('manual') }}"
 deploy_k8s_record:
-  facts_dir: /tmp/facts
-  log_dir: /tmp/records
+  backend: configmap
+  namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -2385,13 +2515,15 @@ Cuerpo JSON de la API:
       }
     },
     "deploy_k8s_lock": {
-      "dir": "/tmp",
-      "host": "localhost",
-      "stale_seconds": 3600
+      "backend": "lease",
+      "name": "app-demo-deploy",
+      "namespace": "demo",
+      "lease_duration_seconds": 900,
+      "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "facts_dir": "/tmp/facts",
-      "log_dir": "/tmp/records"
+      "backend": "configmap",
+      "namespace": "demo"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2408,26 +2540,26 @@ Cuerpo JSON de la API:
 Salida esperada resumida:
 
 ```text
-1 preflight: parámetros y conectividad válidos
-2 lock_ops.acquire: lock adquirido
+1 preflight: parámetros, conectividad, sesión, lock y registro válidos
+2 lock_ops.acquire: lease adquirido
 3 deploy_record.start: registro abierto
 4 file_ops.download: paquete descargado y checksum válido
 5 archive_ops.extract: paquete extraído
 6 k8s_ops.render_manifests: cinco kinds renderizados
 7 k8s_ops.classify: cinco kinds declarados validados
-8 k8s_ops.connect: conexión y permisos válidos
+8 k8s_ops.check_access: permisos válidos
 9 dry-run server-side: validado
 10 k8s_ops.info: estado anterior guardado
 11 k8s_ops.apply: objetos aplicados
 12 k8s_ops.rollout_restart: omitido; hay workload
 13 k8s_ops.rollout_status: Deployment disponible
 14 rescue: omitido
-15 always: temporales eliminados y registro cerrado; ok
+15 always: temporales eliminados, registro cerrado y lock soltado; ok
 ```
 
 ### Caso 2: sin renderizado (descarga, validación y aplicación directa)
 
-El paquete de repositorio de artefactos contiene manifiestos YAML ya renderizados. Con `deploy_k8s_render_manifests: false`, el paso 6 se omite y el paso 7 lee `extraido/`, rechaza marcadores sin resolver y exige coincidencia exacta entre los kinds presentes y `deploy_k8s_manifest_kinds` antes de conectar. En `vars/deploy-k8s/dev.yml`, cambia estas líneas y conserva las demás:
+El paquete de repositorio de artefactos contiene manifiestos YAML ya renderizados. Con `deploy_k8s_render_manifests: false`, el paso 6 se omite y el paso 7 lee `extraido/`, rechaza marcadores sin resolver y exige coincidencia exacta entre los kinds presentes y `deploy_k8s_manifest_kinds` antes de consultar o aplicar objetos en el clúster. En `vars/deploy-k8s/dev.yml`, cambia estas líneas y conserva las demás:
 
 ```yaml
 target: localhost
@@ -2473,12 +2605,14 @@ deploy_k8s_credentials:
     type: bearer
     token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
-  dir: /tmp
-  host: localhost
-  stale_seconds: 3600
+  backend: lease
+  name: app-demo-deploy
+  namespace: demo
+  lease_duration_seconds: 900
+  holder: "job-{{ awx_job_id | default('manual') }}"
 deploy_k8s_record:
-  facts_dir: /tmp/facts
-  log_dir: /tmp/records
+  backend: configmap
+  namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -2522,13 +2656,15 @@ Cuerpo JSON de la API:
       }
     },
     "deploy_k8s_lock": {
-      "dir": "/tmp",
-      "host": "localhost",
-      "stale_seconds": 3600
+      "backend": "lease",
+      "name": "app-demo-deploy",
+      "namespace": "demo",
+      "lease_duration_seconds": 900,
+      "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "facts_dir": "/tmp/facts",
-      "log_dir": "/tmp/records"
+      "backend": "configmap",
+      "namespace": "demo"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2559,21 +2695,21 @@ deploy_k8s_credentials:
 Salida esperada resumida:
 
 ```text
-1 preflight: parámetros y conectividad válidos
-2 lock_ops.acquire: lock adquirido
+1 preflight: parámetros, conectividad, sesión, lock y registro válidos
+2 lock_ops.acquire: lease adquirido
 3 deploy_record.start: registro abierto
 4 file_ops.download: paquete descargado y checksum válido
 5 archive_ops.extract: paquete extraído
 6 k8s_ops.render_manifests: omitido
 7 k8s_ops.classify: Deployment declarado validado
-8 k8s_ops.connect: conexión y permisos válidos
+8 k8s_ops.check_access: permisos válidos
 9 dry-run server-side: validado
 10 k8s_ops.info: estado anterior guardado
 11 k8s_ops.apply: objetos aplicados
 12 k8s_ops.rollout_restart: omitido; hay workload
 13 k8s_ops.rollout_status: Deployment disponible
 14 rescue: omitido
-15 always: temporales eliminados y registro cerrado; ok
+15 always: temporales eliminados, registro cerrado y lock soltado; ok
 ```
 
 | Código | Resultado |

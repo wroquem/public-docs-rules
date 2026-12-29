@@ -1,0 +1,24 @@
+---
+# Espera una carga por tramos de __deploy_k8s_lock_renew_interval segundos (un tercio de la vigencia del lease) y
+# renueva el lock al terminar cada tramo, de modo que el lease siga vigente mientras el rollout avanza. El último tramo
+# no tolera el vencimiento: falla con el mismo mensaje que una espera única de deploy_k8s_wait_timeout.
+- name: Deploy_k8s | Renovar el lock antes de esperar la carga
+  ansible.builtin.include_tasks: renew_lock.yml
+
+- name: Deploy_k8s | Calcular los tramos de espera
+  ansible.builtin.set_fact:
+    __deploy_k8s_wait_steps: >-
+      {{ [1, ((deploy_k8s_wait_timeout | int) + (__deploy_k8s_lock_renew_interval | int) - 1) // (__deploy_k8s_lock_renew_interval | int)] | max }}
+    __deploy_k8s_wait_done: false
+
+# El loop de include_tasks se expande antes de ejecutar ningún tramo, así que la condición va en apply: se reevalúa en cada
+# tarea de cada tramo. El tramo anota que la carga terminó al final, para que los tramos siguientes se salten.
+- name: Deploy_k8s | Esperar la carga por tramos
+  ansible.builtin.include_tasks:
+    file: wait_step.yml
+    apply:
+      when: not __deploy_k8s_wait_done | bool
+  loop: "{{ range(__deploy_k8s_wait_steps | int) | list }}"
+  loop_control:
+    loop_var: __step
+    label: "tramo {{ __step + 1 }} de {{ __deploy_k8s_wait_steps }}"

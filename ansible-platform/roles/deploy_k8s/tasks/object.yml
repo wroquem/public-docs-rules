@@ -1,4 +1,7 @@
 ---
+- name: Deploy_k8s | Renovar el lock antes de la operación
+  ansible.builtin.include_tasks: renew_lock.yml
+
 - name: Deploy_k8s | Aplicar objeto
   ansible.builtin.include_role:
     name: k8s_ops
@@ -24,3 +27,6 @@
       'namespace': __prepared.object.namespace}] if __prepared.group == 'workload' else
       __deploy_k8s_workloads }}
   no_log: true
+
+- name: Deploy_k8s | Renovar el lock después de la operación
+  ansible.builtin.include_tasks: renew_lock.yml

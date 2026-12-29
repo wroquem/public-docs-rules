@@ -123,6 +123,19 @@ def central_extract(account: dict[str, Any], fields: list[str]) -> Any:
     }
 
 
+_CENTRAL_AUTH_TYPES = {"ldap": "LDAP", "radius": "RADIUS"}
+
+
+def central_auth_type(auth_type: Any) -> str:
+    """Return the login method segment of the central provider admin API.
+
+    ldap and radius (any letter case) are sent as LDAP and RADIUS; any other
+    method the manager accepts is sent unchanged.
+    """
+    value = str(auth_type)
+    return _CENTRAL_AUTH_TYPES.get(value.lower(), value)
+
+
 class FilterModule:
     """Ansible filter registration."""
 
@@ -133,5 +146,6 @@ class FilterModule:
             "central_query": central_query,
             "secret_expiry": secret_expiry,
             "central_extract": central_extract,
+            "central_auth_type": central_auth_type,
             "secret_expiry_status": secret_expiry_status,
         }

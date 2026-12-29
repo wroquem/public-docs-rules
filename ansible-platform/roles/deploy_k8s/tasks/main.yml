@@ -1,4 +1,10 @@
 ---
+- name: Deploy_k8s | Exigir un solo host
+  ansible.builtin.assert:
+    that: ansible_play_hosts_all | length == 1
+    fail_msg: El despliegue requiere exactamente un host.
+    quiet: true
+
 - name: Deploy_k8s | Validar patrones
   ansible.builtin.import_tasks: validate.yml
 
@@ -29,22 +35,97 @@
       - host: "{{ deploy_k8s_cluster.api_url | urlsplit('hostname') }}"
         port: "{{ deploy_k8s_cluster.api_url | urlsplit('port') or 443 }}"
         label: clúster
-- name: Deploy_k8s | Fijar el lock del despliegue
+- name: Deploy_k8s | Preparar opciones de conexión
+  ansible.builtin.include_tasks: connect_options.yml
+  no_log: true
+
+# La sesión se abre antes del lock: el lease y el ConfigMap del registro viven en el clúster y se operan con ella.
+# Conectar solo consulta el clúster; no toca objetos.
+- name: Deploy_k8s | Conectar al clúster
+  ansible.builtin.include_role:
+    name: k8s_ops
+    tasks_from: connect
+    apply:
+      no_log: true
+  vars:
+    k8s_ops_cluster: "{{ deploy_k8s_cluster.name }}"
+    k8s_ops_flavor: "{{ deploy_k8s_cluster.flavor }}"
+    k8s_ops_api_url: "{{ deploy_k8s_cluster.api_url }}"
+    k8s_ops_auth: "{{ deploy_k8s_cluster.auth }}"
+  no_log: true
+
+# El dueño del lock es el holder configurado (id del job) más un sufijo aleatorio: dos corridas nunca comparten dueño.
+- name: Deploy_k8s | Fijar la identidad del lock y el destino del registro
   ansible.builtin.set_fact:
-    __deploy_k8s_run_id: "{{ run_id if run_id is defined and run_id else (lookup('ansible.builtin.env', 'ANSIBLE_RUN_ID') or 'manual') }}"
-    __deploy_k8s_lock: "{{ deploy_k8s_lock.dir }}/{{ deploy_k8s_app_name }}.lock"
+    __deploy_k8s_lock_backend: "{{ deploy_k8s_lock.backend | default('lease') }}"
+    __deploy_k8s_lock_namespace: "{{ deploy_k8s_lock.namespace | default(deploy_k8s_namespace) }}"
+    __deploy_k8s_lock_dir: "{{ deploy_k8s_lock.dir | default('') }}"
+    __deploy_k8s_lock_holder: >-
+      {{ deploy_k8s_lock.holder }}-{{ lookup('ansible.builtin.password', '/dev/null length=8 chars=ascii_lowercase,digits') }}
     __deploy_k8s_lock_first: "{{ ansible_play_hosts_all | first }}"
+    __deploy_k8s_lock_lost: false
+    # Las esperas largas se hacen en tramos de este tamaño y el lock se renueva al terminar cada uno.
+    __deploy_k8s_lock_renew_interval: "{{ [10, (deploy_k8s_lock.lease_duration_seconds | int) // 3] | max }}"
+    __deploy_k8s_record_backend: "{{ deploy_k8s_record.backend | default('configmap') }}"
+    __deploy_k8s_record_namespace: "{{ deploy_k8s_record.namespace | default(deploy_k8s_namespace) }}"
+
+# Pasos que no se pueden trocear: la descarga (acotada por su timeout total) y cada intento de salud (timeout más espera).
+# Por defecto la descarga puede durar la vigencia menos un intervalo de renovación, menos un segundo.
+- name: Deploy_k8s | Fijar los tiempos de los pasos que no se trocean
+  ansible.builtin.set_fact:
+    __deploy_k8s_download_timeout: >-
+      {{ deploy_k8s_download_timeout | default((deploy_k8s_lock.lease_duration_seconds | int) - (__deploy_k8s_lock_renew_interval | int) - 1) }}
+    __deploy_k8s_health_timeout: "{{ (deploy_k8s_health.timeout | default(10)) if deploy_k8s_health.url is defined else 0 }}"
+    __deploy_k8s_health_attempt_seconds: >-
+      {{ ((deploy_k8s_health.timeout | default(10)) + (deploy_k8s_health.delay | default(0))) if deploy_k8s_health.url is defined else 0 }}
+
+- name: Deploy_k8s | Exigir un lock compartido y persistente
+  ansible.builtin.include_role:
+    name: preflight
+    tasks_from: lock
+  vars:
+    preflight_lock_backend: "{{ __deploy_k8s_lock_backend }}"
+    preflight_lock_name: "{{ deploy_k8s_lock.name }}"
+    preflight_lock_namespace: "{{ __deploy_k8s_lock_namespace }}"
+    preflight_lock_dir: "{{ __deploy_k8s_lock_dir }}"
+    preflight_lock_shared_confirmed: "{{ deploy_k8s_lock.shared_confirmed | default(false) }}"
+    preflight_lock_duration_seconds: "{{ deploy_k8s_lock.lease_duration_seconds }}"
+    preflight_lock_min_duration_seconds: "{{ deploy_k8s_wait_timeout }}"
+    preflight_lock_renew_interval_seconds: "{{ __deploy_k8s_lock_renew_interval }}"
+    preflight_lock_steps: >-
+      {{ [{'name': 'la descarga (deploy_k8s_download_timeout)', 'seconds': __deploy_k8s_download_timeout | int}] +
+         ([{'name': 'un tramo de salud', 'seconds': (__deploy_k8s_health_attempt_seconds | int) *
+           ([((deploy_k8s_health.retries | int) + 1),
+             ([1, (__deploy_k8s_lock_renew_interval | int) // (__deploy_k8s_health_attempt_seconds | int)] | max)] | min)}]
+          if deploy_k8s_health.url is defined else []) }}
+    preflight_lock_connection: "{{ k8s_ops_session }}"
+    preflight_ephemeral_paths: "{{ [deploy_k8s_work_dir, playbook_dir] }}"
+  when: inventory_hostname == __deploy_k8s_lock_first
+
+- name: Deploy_k8s | Exigir un registro persistente
+  ansible.builtin.include_role:
+    name: preflight
+    tasks_from: record
+  vars:
+    preflight_record_backend: "{{ __deploy_k8s_record_backend }}"
+    preflight_record_shared_confirmed: "{{ deploy_k8s_record.shared_confirmed | default(false) }}"
+    preflight_record_namespace: "{{ __deploy_k8s_record_namespace }}"
+    preflight_record_connection: "{{ k8s_ops_session }}"
+    preflight_record_dirs: "{{ [deploy_k8s_record.facts_dir | default(''), deploy_k8s_record.log_dir | default('')] | select | list }}"
+    preflight_ephemeral_paths: "{{ [deploy_k8s_work_dir, playbook_dir] }}"
 
 - name: Deploy_k8s | Tomar el lock del despliegue
   ansible.builtin.include_role:
     name: lock_ops
     tasks_from: acquire
-    apply:
-      delegate_to: "{{ deploy_k8s_lock.host }}"
   vars:
-    lock_ops_path: "{{ __deploy_k8s_lock }}"
-    lock_ops_owner: "{{ __deploy_k8s_run_id }}"
-    lock_ops_stale_seconds: "{{ deploy_k8s_lock.stale_seconds }}"
+    lock_ops_backend: "{{ __deploy_k8s_lock_backend }}"
+    lock_ops_name: "{{ deploy_k8s_lock.name }}"
+    lock_ops_namespace: "{{ __deploy_k8s_lock_namespace }}"
+    lock_ops_dir: "{{ __deploy_k8s_lock_dir }}"
+    lock_ops_holder: "{{ __deploy_k8s_lock_holder }}"
+    lock_ops_lease_duration_seconds: "{{ deploy_k8s_lock.lease_duration_seconds }}"
+    lock_ops_connection: "{{ k8s_ops_session }}"
   when: inventory_hostname == __deploy_k8s_lock_first
 
 - name: Deploy_k8s | Abrir el registro con el lock protegido
@@ -58,8 +139,11 @@
         deploy_record_stack: "{{ deploy_k8s_stack }}"
         deploy_record_strategy: "{{ deploy_k8s_strategy }}"
         deploy_record_environment: "{{ deploy_k8s_environment }}"
-        deploy_record_facts_dir: "{{ deploy_k8s_record.facts_dir }}"
-        deploy_record_log_dir: "{{ deploy_k8s_record.log_dir }}"
+        deploy_record_backend: "{{ __deploy_k8s_record_backend }}"
+        deploy_record_namespace: "{{ __deploy_k8s_record_namespace }}"
+        deploy_record_connection: "{{ k8s_ops_session }}"
+        deploy_record_facts_dir: "{{ deploy_k8s_record.facts_dir | default(omit) }}"
+        deploy_record_log_dir: "{{ deploy_k8s_record.log_dir | default(omit) }}"
         deploy_record_version: >-
           {{ [deploy_k8s_artifact_sha256[0:4] | int(base=16),
               deploy_k8s_artifact_sha256[4:8] | int(base=16),
@@ -67,18 +151,7 @@
         deploy_record_artifact_checksum: "{{ deploy_k8s_artifact_sha256 }}"
   rescue:
     - name: Deploy_k8s | Soltar el lock tras fallar la apertura
-      ansible.builtin.include_role:
-        name: lock_ops
-        tasks_from: release
-        apply:
-          delegate_to: "{{ deploy_k8s_lock.host }}"
-      vars: &lock
-        lock_ops_path: "{{ __deploy_k8s_lock }}"
-        lock_ops_owner: "{{ __deploy_k8s_run_id }}"
-      when:
-        - hostvars[__deploy_k8s_lock_first].lock_ops_acquired is defined
-        - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | bool
-        - inventory_hostname == ansible_play_hosts_all | last or __deploy_k8s_result != 'ok'
+      ansible.builtin.include_tasks: release_lock.yml
     - name: Deploy_k8s | Fallar al abrir el registro
       ansible.builtin.fail:
         msg: >-
@@ -96,6 +169,8 @@
           - "{{ __deploy_k8s_dir }}"
           - "{{ __deploy_k8s_dir }}/extraido"
         file_ops_mode: '0700'
+    - name: Deploy_k8s | Renovar el lock antes de descargar
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Descargar artefacto
       ansible.builtin.include_role:
         name: file_ops
@@ -104,6 +179,7 @@
         file_ops_url: "{{ deploy_k8s_artifact_url }}"
         file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
         file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
+        file_ops_total_timeout: "{{ __deploy_k8s_download_timeout }}"
       when: deploy_k8s_artifact_credential_ref is not defined
     - name: Deploy_k8s | Descargar con credenciales
       when: deploy_k8s_artifact_credential_ref is defined
@@ -120,6 +196,7 @@
             file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
             file_ops_url_username: "{{ deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].username }}"
             file_ops_url_password: "{{ deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].password }}"
+            file_ops_total_timeout: "{{ __deploy_k8s_download_timeout }}"
           when: deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].type == 'basic'
           no_log: true
         - name: Deploy_k8s | Descargar artefacto con Bearer
@@ -133,6 +210,7 @@
             file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
             file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
             file_ops_url_token: "{{ deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].token }}"
+            file_ops_total_timeout: "{{ __deploy_k8s_download_timeout }}"
           when: deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].type == 'bearer'
           no_log: true
       rescue:
@@ -143,6 +221,8 @@
               if (('status_code' in ansible_failed_result and ansible_failed_result.status_code | int in [401, 403]) or
               ('msg' in ansible_failed_result and ansible_failed_result.msg is search('HTTP Error (401|403)')))
               else 'Error de descarga autenticada; revise conectividad e integridad del artefacto.' }}
+    - name: Deploy_k8s | Renovar el lock después de descargar y antes de extraer
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Extraer artefacto
       ansible.builtin.include_role:
         name: archive_ops
@@ -151,6 +231,8 @@
         archive_ops_src: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
         archive_ops_dest: "{{ __deploy_k8s_dir }}/extraido"
         archive_ops_remote_src: true
+    - name: Deploy_k8s | Renovar el lock del despliegue tras extraer
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Crear directorio de renderizado
       ansible.builtin.include_role:
         name: file_ops
@@ -159,6 +241,8 @@
         file_ops_paths: ["{{ __deploy_k8s_dir }}/renderizado"]
         file_ops_mode: '0700'
       when: deploy_k8s_render_manifests | bool
+    - name: Deploy_k8s | Renovar el lock antes de renderizar
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Renderizar manifiestos
       ansible.builtin.include_role:
         name: k8s_ops
@@ -170,6 +254,8 @@
         k8s_ops_release_namespace: "{{ deploy_k8s_namespace }}"
         k8s_ops_render_dir: "{{ __deploy_k8s_dir }}/renderizado"
       when: deploy_k8s_render_manifests | bool
+    - name: Deploy_k8s | Renovar el lock después de renderizar
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Clasificar manifiestos
       ansible.builtin.include_role:
         name: k8s_ops
@@ -179,23 +265,6 @@
         k8s_ops_namespace: "{{ deploy_k8s_namespace }}"
         k8s_ops_kinds: "{{ deploy_k8s_manifest_kinds }}"
         k8s_ops_reject_jinja: true
-    - name: Deploy_k8s | Preparar opciones de conexión
-      ansible.builtin.include_tasks: connect_options.yml
-      no_log: true
-
-    - name: Deploy_k8s | Conectar al clúster
-      ansible.builtin.include_role:
-        name: k8s_ops
-        tasks_from: connect
-        apply:
-          no_log: true
-      vars:
-        k8s_ops_cluster: "{{ deploy_k8s_cluster.name }}"
-        k8s_ops_flavor: "{{ deploy_k8s_cluster.flavor }}"
-        k8s_ops_api_url: "{{ deploy_k8s_cluster.api_url }}"
-        k8s_ops_auth: "{{ deploy_k8s_cluster.auth }}"
-      no_log: true
-
     - name: Deploy_k8s | Preparar revisión de permisos
       ansible.builtin.set_fact:
         __deploy_k8s_access: "{{ k8s_ops_classified }}"
@@ -216,12 +285,16 @@
       vars:
         k8s_ops_connection: "{{ k8s_ops_session }}"
         k8s_ops_classified: "{{ __deploy_k8s_access }}"
+    - name: Deploy_k8s | Renovar el lock del despliegue antes del dry-run
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Validar objetos en el servidor
       ansible.builtin.include_role:
         name: k8s_ops
         tasks_from: dry_run
       vars:
         k8s_ops_connection: "{{ k8s_ops_session }}"
+    - name: Deploy_k8s | Renovar el lock después del dry-run
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Procesar namespaces en orden
       ansible.builtin.include_tasks: namespace.yml
       loop: "{{ k8s_ops_classified | dict2items | sort(attribute='key') }}"
@@ -235,6 +308,8 @@
         loop_var: __target
         label: "{{ __target.namespace }}/{{ __target.name }}"
       when: deploy_k8s_restart_after_config | bool
+    - name: Deploy_k8s | Renovar el lock del despliegue antes de aplicar
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Aplicar objetos preparados
       ansible.builtin.include_tasks: object.yml
       loop: "{{ __deploy_k8s_prepared }}"
@@ -256,6 +331,8 @@
         - __deploy_k8s_config_changed | length > 0
         - not __deploy_k8s_workload_changed | bool
         - __deploy_k8s_restart_candidates | selectattr('namespace', 'in', __deploy_k8s_config_changed) | list | length == 0
+    - name: Deploy_k8s | Renovar el lock del despliegue antes de reiniciar
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Reiniciar cargas afectadas
       ansible.builtin.include_tasks: restart.yml
       loop: "{{ __deploy_k8s_restart_candidates }}"
@@ -267,28 +344,15 @@
         - not __deploy_k8s_workload_changed | bool
         - __target.namespace in __deploy_k8s_config_changed
     - name: Deploy_k8s | Esperar cargas
-      ansible.builtin.include_role:
-        name: k8s_ops
-        tasks_from: rollout_status
-      vars:
-        k8s_ops_connection: "{{ k8s_ops_session }}"
-        k8s_ops_kind: "{{ item.kind }}"
-        k8s_ops_name: "{{ item.name }}"
-        k8s_ops_namespace: "{{ item.namespace }}"
-        k8s_ops_wait_timeout: "{{ deploy_k8s_wait_timeout }}"
+      ansible.builtin.include_tasks: wait_workload.yml
       loop: "{{ __deploy_k8s_workloads | unique }}"
       loop_control:
-        label: "{{ item.namespace }}/{{ item.name }}"
+        loop_var: __workload
+        label: "{{ __workload.namespace }}/{{ __workload.name }}"
+    - name: Deploy_k8s | Renovar el lock del despliegue antes de la salud
+      ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Verificar salud opcional
-      ansible.builtin.include_role:
-        name: postflight
-        tasks_from: health
-      vars:
-        postflight_url: "{{ deploy_k8s_health.url }}"
-        postflight_status_code: 200
-        postflight_content: ''
-        postflight_retries: "{{ deploy_k8s_health.retries }}"
-        postflight_delay: "{{ deploy_k8s_health.delay }}"
+      ansible.builtin.include_tasks: health.yml
       when: deploy_k8s_health.url is defined
     - name: Deploy_k8s | Anotar el despliegue como correcto
       ansible.builtin.set_fact:
@@ -298,7 +362,18 @@
       ansible.builtin.set_fact:
         __deploy_k8s_failed_task: "{{ ansible_failed_task.name }}"
         __deploy_k8s_failed_message: "{{ ansible_failed_result.msg if ansible_failed_result.msg is defined else 'error sin mensaje' }}"
+    # Si se perdió el lock, otra corrida puede estar desplegando esta aplicación: revertir pisaría sus objetos.
+    - name: Deploy_k8s | Comprobar si se perdió el lock
+      ansible.builtin.set_fact:
+        __deploy_k8s_lock_lost: "{{ hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool }}"
+    - name: Deploy_k8s | Avisar que no se revierte por haber perdido el lock
+      ansible.builtin.debug:
+        msg: >-
+          AVISO: se perdió el lock del despliegue; no se revierte para no pisar los objetos de otra corrida.
+          Revise el estado de la aplicación antes de volver a desplegar.
+      when: __deploy_k8s_lock_lost | bool
     - name: Deploy_k8s | Intentar la vuelta atrás
+      when: not __deploy_k8s_lock_lost | bool
       block:
         - name: Deploy_k8s | Revertir en orden inverso
           ansible.builtin.include_tasks: revert_guarded.yml
@@ -346,7 +421,22 @@
             msg: "AVISO: falló la limpieza: {{ __cleanup_error }}"
     - name: Deploy_k8s | Proteger el cierre
       block:
+        - name: Deploy_k8s | Verificar la propiedad antes de cerrar el registro
+          when:
+            - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | default(false) | bool
+            - not (hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool)
+          block:
+            - name: Deploy_k8s | Renovar el lock antes de cerrar el registro
+              ansible.builtin.include_tasks: renew_lock.yml
+          rescue:
+            - name: Deploy_k8s | Propagar el error de renovación si no se perdió el lock
+              ansible.builtin.fail:
+                msg: "{{ ansible_failed_result.msg | default('No se pudo renovar el lock.') }}"
+              when: not (hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool)
         - name: Deploy_k8s | Cerrar el registro del despliegue
+          when:
+            - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | default(false) | bool
+            - not (hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool)
           ansible.builtin.include_role:
             name: deploy_record
             tasks_from: finish
@@ -358,29 +448,11 @@
           ansible.builtin.set_fact:
             __close_error: "{{ ansible_failed_result.msg if ansible_failed_result.msg is defined else 'error sin mensaje' }}"
         - name: Deploy_k8s | Soltar el lock del despliegue
-          ansible.builtin.include_role:
-            name: lock_ops
-            tasks_from: release
-            apply:
-              delegate_to: "{{ deploy_k8s_lock.host }}"
-          vars: *lock
-          when:
-            - hostvars[__deploy_k8s_lock_first].lock_ops_acquired is defined
-            - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | bool
-            - inventory_hostname == ansible_play_hosts_all | last or __deploy_k8s_result != 'ok'
+          ansible.builtin.include_tasks: release_lock.yml
         - name: Deploy_k8s | Fallar al cerrar el registro
           ansible.builtin.fail:
             msg: >-
               No se pudo completar el cierre: {{ __close_error }}. Resultado: {{ __deploy_k8s_result }}.
               Fallo original: {{ vars.get('__deploy_k8s_failed_message', 'sin fallo anterior') }}.
     - name: Deploy_k8s | Soltar el lock del despliegue
-      ansible.builtin.include_role:
-        name: lock_ops
-        tasks_from: release
-        apply:
-          delegate_to: "{{ deploy_k8s_lock.host }}"
-      vars: *lock
-      when:
-        - hostvars[__deploy_k8s_lock_first].lock_ops_acquired is defined
-        - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | bool
-        - inventory_hostname == ansible_play_hosts_all | last or __deploy_k8s_result != 'ok'
+      ansible.builtin.include_tasks: release_lock.yml

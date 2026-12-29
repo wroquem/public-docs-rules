@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: Equipo de plataforma
-  description: 'Registro de despliegues: fact local en /etc/ansible/facts.d y línea en /var/log/ansible-deploy/<app>.log.'
+  description: 'Registro de despliegues en un destino persistente: ConfigMap del clúster o volumen montado (fact y log).'
   license: proprietary
   min_ansible_version: '2.18'
   # Matriz Linux soportada (mínimo versión 9): ver docs/plataformas-linux.md. EL = RHEL y Oracle Linux.

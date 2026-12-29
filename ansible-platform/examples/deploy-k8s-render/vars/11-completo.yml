@@ -50,10 +50,12 @@ deploy_k8s_credentials:
 deploy_k8s_artifact_credential_ref: artifacts
 # Lock
 deploy_k8s_lock:
-  dir: /tmp/deploy-k8s/lock
-  host: localhost
-  stale_seconds: 3600
+  backend: lease
+  name: pagos-api-deploy
+  namespace: pagos-prod
+  lease_duration_seconds: 900
+  holder: "job-{{ awx_job_id | default('manual') }}"
 # Registro
 deploy_k8s_record:
-  facts_dir: /tmp/deploy-k8s/facts
-  log_dir: /tmp/deploy-k8s/records
+  backend: configmap
+  namespace: pagos-prod

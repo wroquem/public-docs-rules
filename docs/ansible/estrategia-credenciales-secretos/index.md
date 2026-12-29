@@ -132,7 +132,7 @@ En un proveedor central de credenciales existen dos superficies API distintas co
 | **Lectura del proveedor central** | `GET <url>/AIMWebService/api/Accounts?AppID=...&Query=...` (`&Reason=...` opcional) | Identidad de aplicación (`app_id`); mTLS opcional (`client_cert`, `client_key`) y CA configurable | **Plano 2** (lookup `secret.py`) y **Plano 3** (`secrets_ops` en lectura/auditoría) | **Solo lectura al vuelo.** Recupera credenciales vigentes en memoria sin abrir sesión interactiva. La consulta nativa se arma desde la ruta genérica. |
 | **API de administración del gestor** | `POST <api_url>/PasswordVault/API/Auth/<método>/Logon` `GET <api_url>/PasswordVault/api/Accounts?filter=safeName eq ...&search=...` `POST <api_url>/PasswordVault/API/Accounts/{id}/Change` `POST <api_url>/PasswordVault/API/Accounts/{id}/Password/Update` `POST <api_url>/PasswordVault/API/Auth/Logoff` | Usuario y contraseña de administración desde variables de entorno (`username_env`, `password_env`) | **Exclusivamente Plano 3** (`secrets_ops` en `rotate` y `write`) | **Solo ciclo de vida.** Solicita la rotación gestionada por el propio gestor (`/Change`, con `ChangeEntireGroup` opcional) o actualiza una credencial renovada externamente (`/Password/Update`). Siempre exige coincidencia exacta de cuenta única (`name` y `safeName`, derivados de la ruta) y cierra sesión en `always`. |
 
-En la API de administración, `auth_type` es el método de inicio de sesión que admita el gestor (por ejemplo `ldap` o `radius`); se usa como segmento `<método>` de la ruta de `Logon`.
+En la API de administración, `auth_type` es el método de inicio de sesión que admita el gestor (por ejemplo `ldap` o `radius`); se usa como segmento `<método>` de la ruta de `Logon`. Los valores `ldap` y `radius` se normalizan a `LDAP` y `RADIUS` (sin distinguir mayúsculas) tanto al escribir como al rotar; cualquier otro método se envía tal cual.
 
 ---
 
@@ -193,13 +193,15 @@ deploy_k8s_credentials:
     token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 # Lock
 deploy_k8s_lock:
-  dir: /tmp
-  host: localhost
-  stale_seconds: 3600
+  backend: lease
+  name: app-demo-deploy
+  namespace: demo
+  lease_duration_seconds: 900
+  holder: "job-{{ awx_job_id | default('manual') }}"
 # Registro
 deploy_k8s_record:
-  facts_dir: /tmp/facts
-  log_dir: /tmp/records
+  backend: configmap
+  namespace: demo
 ```
 
 #### 3. Variante multi-gestor en la misma corrida (`ansible-platform/vars/deploy-k8s/example-multivault.yml`)
@@ -270,7 +272,7 @@ strategy_secrets_lifecycle_backend_options:
     api_url: https://admin.example.com
     username_env: SECRETS_ADMIN_USERNAME
     password_env: SECRETS_ADMIN_PASSWORD
-    auth_type: ldap  # Método de inicio de sesión que admita el gestor, por ejemplo ldap o radius.
+    auth_type: ldap  # Método de inicio de sesión: ldap o radius (se normalizan a LDAP y RADIUS) u otro que admita el gestor.
     concurrent_session: false
     validate_certs: true
     timeout: 30

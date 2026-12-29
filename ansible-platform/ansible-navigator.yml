@@ -15,11 +15,24 @@ ansible-navigator:
       pass:
         - ANSIBLE_SECRET_BACKEND
         - ANSIBLE_SECRET_FIELD
+        # Gestor compatible con KV v2.
+        - ANSIBLE_SECRET_KV_ADDR
+        - ANSIBLE_SECRET_KV_TOKEN
+        - ANSIBLE_SECRET_KV_NAMESPACE
         - ANSIBLE_SECRET_KV_MOUNT
         - ANSIBLE_SECRET_KV_CA_CERT
         - ANSIBLE_SECRET_KV_VERIFY_SSL
         - ANSIBLE_SECRET_KV_TIMEOUT
-        # Agrega aquí las variables ANSIBLE_SECRET_* propias del backend elegido.
+        # Proveedor central de credenciales.
+        - ANSIBLE_SECRET_CENTRAL_URL
+        - ANSIBLE_SECRET_CENTRAL_APP_ID
+        - ANSIBLE_SECRET_CENTRAL_CA_CERT
+        - ANSIBLE_SECRET_CENTRAL_VERIFY_SSL
+        - ANSIBLE_SECRET_CENTRAL_CLIENT_CERT
+        - ANSIBLE_SECRET_CENTRAL_CLIENT_KEY
+        - ANSIBLE_SECRET_CENTRAL_REASON
+        - ANSIBLE_SECRET_CENTRAL_TIMEOUT
+        # Si el backend env lee otras variables, agrégalas aquí por su nombre.
         - https_proxy
         - no_proxy
       set:

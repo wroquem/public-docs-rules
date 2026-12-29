@@ -11,8 +11,14 @@
 #
 # Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
 #   Obligatorias: k8s_ops_connection, k8s_ops_name, k8s_ops_namespace, k8s_ops_wait_timeout
-#   Opcionales: k8s_ops_kind, k8s_ops_expected_image
-# Salida: k8s_ops_result (resultado del módulo: changed, failed y los datos que devuelve).
+#   Opcionales: k8s_ops_kind, k8s_ops_expected_image, k8s_ops_allow_pending
+# Salida: k8s_ops_result (resultado del módulo: changed, failed y los datos que devuelve) y k8s_ops_pending
+#   (true solo si k8s_ops_allow_pending es true y el tramo de espera venció sin que el despliegue terminara).
+#
+# Esperas por tramos: con k8s_ops_allow_pending en true, vencer el tiempo de espera no falla; devuelve
+#   k8s_ops_pending en true sin evaluar el resultado, para que quien llama haga otra tarea (por ejemplo
+#   renovar un lock) y vuelva a llamar. Cualquier otro error sigue fallando. Por defecto (false) el
+#   comportamiento no cambia.
 #
 # Ejemplo (tarea de una estrategia, con valores reales):
 #   - name: Pagos | Esperar el despliegue en el clúster
@@ -47,6 +53,16 @@
   register: __k8s_ops_deployment
   no_log: true
   check_mode: false
+  failed_when: >-
+    __k8s_ops_deployment.failed | default(false) and not
+    ((k8s_ops_allow_pending | default(false) | bool) and
+     (__k8s_ops_deployment.msg | default('')) is search('even after waiting for'))
+
+- name: K8s_ops | Anotar si el tramo venció sin que el despliegue terminara
+  ansible.builtin.set_fact:
+    k8s_ops_pending: >-
+      {{ (k8s_ops_allow_pending | default(false) | bool) and
+         (__k8s_ops_deployment.msg | default('')) is search('even after waiting for') }}
 
 - name: K8s_ops | Exigir que el despliegue haya terminado
   ansible.builtin.assert:
@@ -58,7 +74,9 @@
         | selectattr('reason', 'equalto', 'NewReplicaSetAvailable') | list | length == 1
     fail_msg: "El Deployment {{ k8s_ops_namespace }}/{{ k8s_ops_name }} no terminó su despliegue en {{ k8s_ops_wait_timeout }} s."
     quiet: true
-  when: ((k8s_ops_kind if k8s_ops_kind is defined else 'Deployment')) == 'Deployment'
+  when:
+    - not k8s_ops_pending | bool
+    - ((k8s_ops_kind if k8s_ops_kind is defined else 'Deployment')) == 'Deployment'
 
 - name: K8s_ops | Exigir que el StatefulSet haya terminado
   ansible.builtin.assert:
@@ -81,7 +99,9 @@
         __k8s_ops_deployment.resources[0].spec.updateStrategy.type is defined else 'RollingUpdate') != 'OnDelete'
     fail_msg: "El StatefulSet {{ k8s_ops_namespace }}/{{ k8s_ops_name }} no terminó su despliegue."
     quiet: true
-  when: ((k8s_ops_kind if k8s_ops_kind is defined else 'Deployment')) == 'StatefulSet'
+  when:
+    - not k8s_ops_pending | bool
+    - ((k8s_ops_kind if k8s_ops_kind is defined else 'Deployment')) == 'StatefulSet'
 
 - name: K8s_ops | Leer los pods del Deployment
   kubernetes.core.k8s_info:
@@ -102,7 +122,9 @@
   register: __k8s_ops_pods
   no_log: true
   check_mode: false
-  when: k8s_ops_expected_image is defined
+  when:
+    - not k8s_ops_pending | bool
+    - k8s_ops_expected_image is defined
 
 - name: K8s_ops | Exigir que los pods corran el digest esperado
   ansible.builtin.assert:
@@ -116,7 +138,9 @@
   vars:
     # Los pods del ReplicaSet anterior que están terminando siguen en Running con deletionTimestamp.
     __k8s_ops_live: "{{ __k8s_ops_pods.resources | rejectattr('metadata.deletionTimestamp', 'defined') | list }}"
-  when: k8s_ops_expected_image is defined
+  when:
+    - not k8s_ops_pending | bool
+    - k8s_ops_expected_image is defined
 
 - name: K8s_ops | Publicar el resultado
   ansible.builtin.set_fact:
@@ -127,3 +151,4 @@
         {{ (__k8s_ops_deployment.resources[0].status.updatedReplicas if
             __k8s_ops_deployment.resources[0].status.updatedReplicas is defined else 0) }}
       images: "{{ __k8s_ops_deployment.resources[0].spec.template.spec.containers | map(attribute='image') | list }}"
+  when: not k8s_ops_pending | bool

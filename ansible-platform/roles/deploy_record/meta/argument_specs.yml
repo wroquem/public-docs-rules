@@ -29,22 +29,43 @@ argument_specs:
         type: str
         required: true
         description: 'SHA-256 del artefacto desplegado. Patrón: ^[0-9a-f]{64}$.'
+      deploy_record_backend:
+        type: str
+        required: false
+        default: volume
+        choices:
+          - volume
+          - configmap
+        description: >-
+          Destino persistente del registro, fuera del contenedor. configmap: ConfigMap deploy-record-<app> en el clúster (fact en
+          data.fact y log en data.log). volume: archivos en un volumen persistente montado. Si se omite rige volume; la guía del
+          Golden Path de Kubernetes usa configmap.
+      deploy_record_namespace:
+        type: str
+        required: false
+        description: 'Namespace del ConfigMap. Obligatorio con configmap. Patrón: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$.'
+      deploy_record_connection:
+        type: dict
+        required: false
+        no_log: true
+        description: >-
+          Sesión con el clúster (la de k8s_ops.connect: host, api_key, ca_cert, client_cert, client_key o kubeconfig).
+          Obligatoria con configmap; nunca se imprime.
       deploy_record_facts_dir:
         type: path
-        required: true
+        required: false
         description: >-
-          Directorio de facts locales del nodo donde se guarda deploy_<app>.fact (deploy_<app>.json en Windows; el
-          fact_path de Ansible). Patrón: ^(/|[A-Za-z]:) (ruta absoluta de Linux o de Windows).
-          Con contenedores EE efímeros debe apuntar a un volumen persistente montado en el contenedor; si no, el
-          registro desaparece al terminar el job.
+          Con volume: directorio de facts locales donde se guarda deploy_<app>.fact (deploy_<app>.json en Windows). Patrón:
+          ^(/|[A-Za-z]:) (ruta absoluta de Linux o de Windows). Obligatorio con volume. Debe ser un volumen persistente
+          montado en el contenedor, existente y no efímero; /etc/ansible/facts.d solo sirve si es el punto de montaje de ese
+          volumen.
       deploy_record_log_dir:
         type: path
-        required: true
+        required: false
         description: >-
-          Directorio del registro de despliegues (<app>.log, una línea JSON por despliegue). Patrón: ^(/|[A-Za-z]:)
-          (ruta absoluta de Linux o de Windows).
-          Con contenedores EE efímeros debe apuntar a un volumen persistente montado en el contenedor; si no, el
-          registro desaparece al terminar el job.
+          Con volume: directorio del registro de despliegues (<app>.log, una línea JSON por despliegue). Patrón:
+          ^(/|[A-Za-z]:) (ruta absoluta de Linux o de Windows). Obligatorio con volume. Mismas reglas que
+          deploy_record_facts_dir.
   finish:
     short_description: Escribe fact y registro solo si hubo cambio de versión o el resultado no fue ok.
     author:
@@ -91,22 +112,43 @@ argument_specs:
         description: >-
           Gestor que resolvió cada secreto (nombre estándar -> gestor, el fact secrets_ops_sources), nunca
           valores. Se guarda en el registro como secretos_origen; si no se pasa o está vacío, el registro no lleva ese campo.
+      deploy_record_backend:
+        type: str
+        required: false
+        default: volume
+        choices:
+          - volume
+          - configmap
+        description: >-
+          Destino persistente del registro, fuera del contenedor. configmap: ConfigMap deploy-record-<app> en el clúster (fact en
+          data.fact y log en data.log). volume: archivos en un volumen persistente montado. Si se omite rige volume; la guía del
+          Golden Path de Kubernetes usa configmap.
+      deploy_record_namespace:
+        type: str
+        required: false
+        description: 'Namespace del ConfigMap. Obligatorio con configmap. Patrón: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$.'
+      deploy_record_connection:
+        type: dict
+        required: false
+        no_log: true
+        description: >-
+          Sesión con el clúster (la de k8s_ops.connect: host, api_key, ca_cert, client_cert, client_key o kubeconfig).
+          Obligatoria con configmap; nunca se imprime.
       deploy_record_facts_dir:
         type: path
-        required: true
+        required: false
         description: >-
-          Directorio de facts locales del nodo donde se guarda deploy_<app>.fact (deploy_<app>.json en Windows; el
-          fact_path de Ansible). Patrón: ^(/|[A-Za-z]:) (ruta absoluta de Linux o de Windows).
-          Con contenedores EE efímeros debe apuntar a un volumen persistente montado en el contenedor; si no, el
-          registro desaparece al terminar el job.
+          Con volume: directorio de facts locales donde se guarda deploy_<app>.fact (deploy_<app>.json en Windows). Patrón:
+          ^(/|[A-Za-z]:) (ruta absoluta de Linux o de Windows). Obligatorio con volume. Debe ser un volumen persistente
+          montado en el contenedor, existente y no efímero; /etc/ansible/facts.d solo sirve si es el punto de montaje de ese
+          volumen.
       deploy_record_log_dir:
         type: path
-        required: true
+        required: false
         description: >-
-          Directorio del registro de despliegues (<app>.log, una línea JSON por despliegue). Patrón: ^(/|[A-Za-z]:)
-          (ruta absoluta de Linux o de Windows).
-          Con contenedores EE efímeros debe apuntar a un volumen persistente montado en el contenedor; si no, el
-          registro desaparece al terminar el job.
+          Con volume: directorio del registro de despliegues (<app>.log, una línea JSON por despliegue). Patrón:
+          ^(/|[A-Za-z]:) (ruta absoluta de Linux o de Windows). Obligatorio con volume. Mismas reglas que
+          deploy_record_facts_dir.
       deploy_record_ship_url:
         type: str
         required: false
@@ -141,6 +183,10 @@ argument_specs:
         type: int
         required: false
         description: Segundos de espera del envío al colector. Si se omite rige el valor por defecto del módulo uri (30).
+      deploy_record_log_max_entries:
+        type: int
+        required: false
+        description: Con configmap, cantidad de líneas de log que se conservan en data.log; debe ser positiva. Si se omite se usa 200.
       deploy_record_log_max_bytes:
         type: int
         required: false

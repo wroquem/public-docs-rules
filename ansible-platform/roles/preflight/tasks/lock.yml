@@ -1,0 +1,143 @@
+---
+# --------------------------------------------------------------------------------------------------
+# preflight | lock: Exige que el backend del lock sea compartido, persistente y accesible.
+#
+# Cuándo usarla: Al inicio de la estrategia, antes de adquirir el lock, para no descubrir a mitad del despliegue que
+#   el lock no excluye nada o que no hay permisos.
+# Cómo funciona: Con el backend lease comprueba, con la sesión del clúster, el acceso al recurso Lease
+#   (get, create, update y delete en su namespace) y que la vigencia sea de 30 s o más y mayor que
+#   preflight_lock_min_duration_seconds. Si se informan, exige además que el intervalo de renovación
+#   (preflight_lock_renew_interval_seconds) sea positivo y menor que la vigencia, y que cada paso que no se puede
+#   trocear (preflight_lock_steps: por ejemplo la descarga o un intento de salud) dure menos que la vigencia menos un
+#   intervalo de renovación: el lock se renueva antes de cada paso y debe seguir vigente al terminarlo.
+#   Con shared_volume exige un directorio existente, que sea un punto de montaje (o esté dentro de uno)
+#   distinto de la raíz del contenedor y de tipo no efímero, que no sea una ruta efímera
+#   (/tmp, /var/tmp, /dev/shm, /run, /runner, /home/runner y preflight_ephemeral_paths) y que admita escribir y crear
+#   enlaces duros. Solo lee y comprueba, así que corre también en --check.
+#
+# Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
+#   Obligatorias: preflight_lock_backend, preflight_lock_name, preflight_lock_duration_seconds
+#   Opcionales: preflight_lock_namespace y preflight_lock_connection (lease), preflight_lock_dir (shared_volume),
+#     preflight_lock_min_duration_seconds, preflight_lock_renew_interval_seconds, preflight_lock_steps,
+#     preflight_ephemeral_paths
+# Salida: Ninguna; falla si el lock no es compartido y persistente o no hay acceso.
+#
+# Ejemplo (tarea de una estrategia, con valores reales):
+#   - name: Pagos | Exigir un lock compartido y persistente
+#     ansible.builtin.include_role:
+#       name: preflight
+#       tasks_from: lock
+#     vars:
+#       preflight_lock_backend: lease
+#       preflight_lock_name: pagos-api-deploy
+#       preflight_lock_namespace: pagos-prod
+#       preflight_lock_duration_seconds: 900
+#       preflight_lock_min_duration_seconds: 600
+#       preflight_lock_renew_interval_seconds: 300
+#       preflight_lock_steps:
+#         - name: la descarga
+#           seconds: 120
+#       preflight_lock_connection: '{{ k8s_ops_session }}'
+# --------------------------------------------------------------------------------------------------
+- name: Preflight | Validar entradas
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Preflight | Exigir un backend y una vigencia válidos
+  ansible.builtin.assert:
+    that:
+      - preflight_lock_backend in ['lease', 'shared_volume']
+      - preflight_lock_duration_seconds | int >= 30
+      - preflight_lock_duration_seconds | int > (preflight_lock_min_duration_seconds | default(0) | int)
+    fail_msg: >-
+      preflight_lock_backend debe ser lease o shared_volume y preflight_lock_duration_seconds, de 30 o más, debe superar
+      {{ preflight_lock_min_duration_seconds | default(0) }} s (el paso más largo que se tolera entre dos renovaciones,
+      por ejemplo deploy_k8s_wait_timeout; se conserva aunque las esperas se troceen).
+    quiet: true
+
+- name: Preflight | Exigir un intervalo de renovación menor que la vigencia
+  ansible.builtin.assert:
+    that:
+      - preflight_lock_renew_interval_seconds | int > 0
+      - preflight_lock_renew_interval_seconds | int < preflight_lock_duration_seconds | int
+    fail_msg: >-
+      preflight_lock_renew_interval_seconds ({{ preflight_lock_renew_interval_seconds }}) debe ser positivo y menor que
+      preflight_lock_duration_seconds ({{ preflight_lock_duration_seconds }}).
+    quiet: true
+  when: preflight_lock_renew_interval_seconds is defined
+
+# El lock se renueva justo antes de un paso que no se trocea y no vuelve a renovarse hasta que termina: el paso debe caber
+# en la vigencia con un intervalo de renovación de margen.
+- name: Preflight | Exigir que cada paso sin renovación quepa en la vigencia con margen
+  ansible.builtin.assert:
+    that:
+      - item.seconds | int > 0
+      - item.seconds | int < (preflight_lock_duration_seconds | int) - (preflight_lock_renew_interval_seconds | default(0) | int)
+    fail_msg: >-
+      {{ item.name }} dura hasta {{ item.seconds }} s y debe ser positivo y menor que preflight_lock_duration_seconds
+      ({{ preflight_lock_duration_seconds }}) menos el intervalo de renovación ({{ preflight_lock_renew_interval_seconds | default(0) }}):
+      el lock se renueva antes de ese paso y no durante él. Suba la vigencia o reduzca el paso.
+    quiet: true
+  loop: "{{ preflight_lock_steps | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Preflight | Exigir los datos del backend
+  ansible.builtin.assert:
+    that:
+      - preflight_lock_backend != 'lease' or (preflight_lock_namespace is defined and preflight_lock_connection is defined)
+      - preflight_lock_backend != 'shared_volume' or (preflight_lock_dir is defined and preflight_lock_dir is match('^/'))
+    fail_msg: "Con lease se exigen preflight_lock_namespace y preflight_lock_connection; con shared_volume, preflight_lock_dir absoluto."
+    quiet: true
+
+- name: Preflight | Comprobar el acceso al recurso Lease
+  deploy_lock:
+    action: check
+    backend: lease
+    name: "{{ preflight_lock_name }}"
+    namespace: "{{ preflight_lock_namespace }}"
+    host: "{{ (preflight_lock_connection | default({})).host | default(omit) }}"
+    api_key: "{{ (preflight_lock_connection | default({})).api_key | default(omit) }}"
+    ca_cert: "{{ (preflight_lock_connection | default({})).ca_cert | default(omit) }}"
+    client_cert: "{{ (preflight_lock_connection | default({})).client_cert | default(omit) }}"
+    client_key: "{{ (preflight_lock_connection | default({})).client_key | default(omit) }}"
+    kubeconfig: "{{ (preflight_lock_connection | default({})).kubeconfig | default(omit) }}"
+    validate_certs: true
+  register: __preflight_lock_lease
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  when: preflight_lock_backend == 'lease'
+
+- name: Preflight | Exigir acceso al recurso Lease
+  ansible.builtin.assert:
+    that: __preflight_lock_lease.problems is defined
+    fail_msg: "No se puede usar el Lease como lock: {{ __preflight_lock_lease.msg | default('sin detalle') }}"
+    quiet: true
+  when: preflight_lock_backend == 'lease'
+
+- name: Preflight | Comprobar que el directorio del lock sea un volumen persistente
+  ansible.builtin.include_tasks: volume.yml
+  vars:
+    __preflight_volume_path: "{{ preflight_lock_dir }}"
+    __preflight_volume_label: lock
+    __preflight_volume_shared_confirmed: "{{ preflight_lock_shared_confirmed | default(false) }}"
+  when: preflight_lock_backend == 'shared_volume'
+
+- name: Preflight | Comprobar que el volumen del lock admite escribir y enlaces duros
+  deploy_lock:
+    action: check
+    backend: shared_volume
+    name: "{{ preflight_lock_name }}"
+    dir: "{{ preflight_lock_dir }}"
+  register: __preflight_lock_volume
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  when: preflight_lock_backend == 'shared_volume'
+
+- name: Preflight | Exigir un volumen de lock utilizable
+  ansible.builtin.assert:
+    that: __preflight_lock_volume.problems is defined
+    fail_msg: "No se puede usar el volumen como lock: {{ __preflight_lock_volume.msg | default('sin detalle') }}"
+    quiet: true
+  when: preflight_lock_backend == 'shared_volume'

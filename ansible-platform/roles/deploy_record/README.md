@@ -1,10 +1,6 @@
 # deploy_record
 
-Registro de despliegues: `deploy_record_facts_dir/deploy_<app>.fact` y `deploy_record_log_dir/<app>.log`. En los ejemplos, `deploy_record_facts_dir` vale `/etc/ansible/facts.d` y `deploy_record_log_dir` vale `/var/log/despliegues`.
-
-`/etc/ansible/facts.d` es la ubicación estándar de custom facts locales de Ansible: acepta JSON y lo lee durante `gather_facts` como `ansible_local`. El contenido es propio del rol: `run_id`, `app`, `stack`, `version`, `artifact_checksum`, `estrategia`, `entorno`, `usuario`, `control_node`, `inicio`, `fin`, `resultado`, `version_anterior`, `estado_nodo` y, si se informa, `secretos_origen`. El fact guarda la versión y checksum activos. El log es propio del rol y guarda una línea JSON por registro escrito con la versión y checksum intentados; su nombre y ruta dependen de `deploy_record_app` y `deploy_record_log_dir`. No se escribe una línea en una ejecución idéntica sin cambios.
-
-El fact y el log viven en el sistema de archivos donde corren las tareas. Con contenedores de Execution Environment efímeros y conexión local desaparecen al terminar el job, y `start` no encuentra la versión anterior, salvo que `deploy_record_facts_dir` y `deploy_record_log_dir` apunten a un volumen persistente montado en el contenedor.
+Registro de despliegues con `deploy_record_backend`: `configmap` guarda el fact y el log en el clúster; `volume` los guarda en `deploy_record_facts_dir/deploy_<app>.fact` y `deploy_record_log_dir/<app>.log` sobre un volumen persistente. El rol usa `volume` por defecto; la estrategia Kubernetes selecciona `configmap` por defecto. Con ConfigMap se necesitan `deploy_record_namespace` y `deploy_record_connection`; no se guardan secretos. El fact conserva la versión y checksum activos y el log registra los intentos. Consulte la [guía golden path](../../../docs/ansible/golden-path-deploy-k8s/index.md#deploy-record-archivos).
 
 **Manejo de errores:** rol transversal e idempotente, sin `block`/`rescue`. Su entry point `finish` va en el `always` de las estrategias, así el registro se cierra con `ok`, `rollback`, `fallido` o `rollback_fallido` pase lo que pase. Ver [Modelo de manejo de errores](../README.md#modelo-de-manejo-de-errores).
 
@@ -55,6 +51,7 @@ Las opciones de cada entry point, su tipo, si son obligatorias y su descripción
     deploy_record_stack: java-war
     deploy_record_strategy: rolling
     deploy_record_environment: "{{ strategy_x_environment }}"
+    deploy_record_backend: volume
     deploy_record_facts_dir: "{{ strategy_x_facts_dir }}"
     deploy_record_log_dir: "{{ strategy_x_record_dir }}"
     deploy_record_version: "1.0.0"
@@ -85,8 +82,9 @@ Marca el inicio y lee la versión anterior del fact local (deploy_record_previou
     deploy_record_environment: dev
     deploy_record_version: 1.4.2
     deploy_record_artifact_checksum: '{{ pagos_artifact_checksum }}'
-    deploy_record_facts_dir: /etc/ansible/facts.d
-    deploy_record_log_dir: /var/log/despliegues
+    deploy_record_backend: volume
+    deploy_record_facts_dir: /mnt/deploy-record/facts
+    deploy_record_log_dir: /mnt/deploy-record/log
 ```
 
 ### `finish`
@@ -95,7 +93,7 @@ Escribe fact y registro solo si hubo cambio de versión o el resultado no fue ok
 
 **Cuándo usarla:** En el always de la estrategia, para dejar escrito cómo terminó el despliegue (ok, fallido, rollback).
 
-**Salida:** Escribe /etc/ansible/facts.d/deploy_<app>.fact y una línea JSON en <log_dir>/<app>.log; con deploy_record_ship_url envía la misma línea al colector (un fallo solo avisa salvo deploy_record_ship_required).
+**Salida:** Escribe <facts_dir>/deploy_<app>.fact y una línea JSON en <log_dir>/<app>.log; con deploy_record_ship_url envía la misma línea al colector (un fallo solo avisa salvo deploy_record_ship_required).
 
 ```yaml
 - name: Pagos | Registrar el fin del despliegue
@@ -112,8 +110,9 @@ Escribe fact y registro solo si hubo cambio de versión o el resultado no fue ok
     deploy_record_result: ok
     deploy_record_secret_sources:
       db_password: central_provider
-    deploy_record_facts_dir: /etc/ansible/facts.d
-    deploy_record_log_dir: /var/log/despliegues
+    deploy_record_backend: volume
+    deploy_record_facts_dir: /mnt/deploy-record/facts
+    deploy_record_log_dir: /mnt/deploy-record/log
     deploy_record_log_max_bytes: 10485760
     deploy_record_log_keep: 5
     deploy_record_logrotate: true

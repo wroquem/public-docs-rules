@@ -197,6 +197,8 @@ Descarga un archivo por HTTP y exige su SHA-256.
 
 **Salida:** file_ops_result (resultado del módulo: changed, failed y los datos que devuelve).
 
+**Duración:** `file_ops_timeout` es el timeout de la conexión y no limita una descarga lenta. `file_ops_total_timeout` acota la duración total (la tarea se interrumpe y falla al vencer); sin él no hay límite total. `download_auth` acepta las mismas dos opciones.
+
 ```yaml
 - name: Pagos | Descargar el agente de monitoreo
   ansible.builtin.include_role:

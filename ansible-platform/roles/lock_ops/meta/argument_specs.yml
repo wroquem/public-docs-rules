@@ -1,38 +1,113 @@
 ---
 argument_specs:
   acquire:
-    short_description: Toma el lock (mkdir atómico) o falla diciendo qué corrida lo tiene.
+    short_description: Toma el lock del despliegue de forma atómica o falla diciendo quién lo tiene.
     author:
       - Equipo de plataforma
     options:
-      lock_ops_path:
-        type: path
-        required: true
-        description: >-
-          Directorio del lock en el nodo que guarda el lock. Patrón: ^/ (ruta absoluta). Solo excluye entre ejecuciones
-          que ven el mismo directorio; con contenedores EE efímeros debe ser un volumen compartido y persistente,
-          montado en la misma ruta en todos los que ejecutan jobs.
-      lock_ops_owner:
+      lock_ops_backend:
         type: str
         required: true
-        description: 'Quién toma el lock (el run_id de la corrida); se escribe en el lock. Patrón: ^[A-Za-z0-9_.:-]+$.'
-      lock_ops_stale_seconds:
+        choices:
+          - lease
+          - shared_volume
+        description: >-
+          Dónde vive el lease. lease: Lease de coordination.k8s.io/v1 en el clúster destino (recomendado). shared_volume:
+          archivos en un volumen compartido y persistente.
+      lock_ops_name:
+        type: str
+        required: true
+        description: 'Nombre del Lease o prefijo del archivo de lock; uno por aplicación. Patrón: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$, hasta 63 caracteres.'
+      lock_ops_holder:
+        type: str
+        required: true
+        description: 'Dueño de esta corrida (id del job más un sufijo único); se escribe en el lease. Patrón: ^[A-Za-z0-9_.:-]{1,128}$.'
+      lock_ops_lease_duration_seconds:
         type: int
         required: true
         description: >-
-          Antigüedad en segundos a partir de la cual un lock se considera huérfano (una corrida que
-          murió sin soltarlo) y se reemplaza avisando, sin comprobar si la corrida dueña sigue activa; debe superar la
-          duración máxima esperada de un despliegue. 0 desactiva el reemplazo.
-  release:
-    short_description: Suelta el lock si lo tiene el dueño indicado.
+          Segundos que el lease sigue vigente sin renovarse; 30 o más. Pasado ese tiempo sin renovación, otra corrida puede
+          tomarlo. Debe superar el paso más largo entre dos renovaciones.
+      lock_ops_namespace:
+        type: str
+        required: false
+        description: Namespace del Lease. Obligatorio con el backend lease. Patrón ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$.
+      lock_ops_connection:
+        type: dict
+        required: false
+        no_log: true
+        description: >-
+          Sesión con el clúster (la de k8s_ops.connect: host, api_key, ca_cert, client_cert, client_key o kubeconfig).
+          Obligatoria con el backend lease; nunca se imprime.
+      lock_ops_dir:
+        type: path
+        required: false
+        description: >-
+          Directorio del volumen compartido y persistente. Obligatorio con el backend shared_volume. Patrón: ^/ (ruta
+          absoluta). Debe existir; con contenedores EE efímeros, el mismo volumen montado en la misma ruta en todos.
+  renew:
+    short_description: Renueva el lock mientras esta corrida siga siendo su dueña.
     author:
       - Equipo de plataforma
     options:
-      lock_ops_path:
-        type: path
-        required: true
-        description: 'Directorio del lock. Patrón: ^/ (ruta absoluta).'
-      lock_ops_owner:
+      lock_ops_backend:
         type: str
         required: true
-        description: 'Dueño que suelta el lock; si el lock es de otra corrida no se toca. Patrón: ^[A-Za-z0-9_.:-]+$.'
+        choices:
+          - lease
+          - shared_volume
+        description: Dónde vive el lease (lease o shared_volume).
+      lock_ops_name:
+        type: str
+        required: true
+        description: 'Nombre del Lease o prefijo del archivo de lock. Patrón: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$.'
+      lock_ops_holder:
+        type: str
+        required: true
+        description: 'Dueño de esta corrida; si el lease es de otro dueño, falla con lock_ops_lost. Patrón: ^[A-Za-z0-9_.:-]{1,128}$.'
+      lock_ops_namespace:
+        type: str
+        required: false
+        description: Namespace del Lease. Obligatorio con el backend lease.
+      lock_ops_connection:
+        type: dict
+        required: false
+        no_log: true
+        description: Sesión con el clúster (la de k8s_ops.connect). Obligatoria con el backend lease; nunca se imprime.
+      lock_ops_dir:
+        type: path
+        required: false
+        description: 'Directorio del volumen compartido. Obligatorio con el backend shared_volume. Patrón: ^/.'
+  release:
+    short_description: Suelta el lock solo si lo tiene la corrida indicada.
+    author:
+      - Equipo de plataforma
+    options:
+      lock_ops_backend:
+        type: str
+        required: true
+        choices:
+          - lease
+          - shared_volume
+        description: Dónde vive el lease (lease o shared_volume).
+      lock_ops_name:
+        type: str
+        required: true
+        description: 'Nombre del Lease o prefijo del archivo de lock. Patrón: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$.'
+      lock_ops_holder:
+        type: str
+        required: true
+        description: 'Dueño que suelta el lock; si el lease es de otra corrida no se toca. Patrón: ^[A-Za-z0-9_.:-]{1,128}$.'
+      lock_ops_namespace:
+        type: str
+        required: false
+        description: Namespace del Lease. Obligatorio con el backend lease.
+      lock_ops_connection:
+        type: dict
+        required: false
+        no_log: true
+        description: Sesión con el clúster (la de k8s_ops.connect). Obligatoria con el backend lease; nunca se imprime.
+      lock_ops_dir:
+        type: path
+        required: false
+        description: 'Directorio del volumen compartido. Obligatorio con el backend shared_volume. Patrón: ^/.'

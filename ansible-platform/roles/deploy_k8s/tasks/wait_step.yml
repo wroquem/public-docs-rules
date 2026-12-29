@@ -1,0 +1,22 @@
+---
+# Un tramo de la espera de una carga: espera hasta el intervalo de renovación (o lo que reste de deploy_k8s_wait_timeout),
+# renueva el lock y anota si la carga terminó. Si se perdió el lock, la renovación falla y la corrida se detiene.
+- name: Deploy_k8s | Esperar la carga
+  ansible.builtin.include_role:
+    name: k8s_ops
+    tasks_from: rollout_status
+  vars:
+    k8s_ops_connection: "{{ k8s_ops_session }}"
+    k8s_ops_kind: "{{ __workload.kind }}"
+    k8s_ops_name: "{{ __workload.name }}"
+    k8s_ops_namespace: "{{ __workload.namespace }}"
+    k8s_ops_wait_timeout: >-
+      {{ [__deploy_k8s_lock_renew_interval | int, (deploy_k8s_wait_timeout | int) - (__step | int) * (__deploy_k8s_lock_renew_interval | int)] | min }}
+    k8s_ops_allow_pending: "{{ (__step | int) < (__deploy_k8s_wait_steps | int) - 1 }}"
+
+- name: Deploy_k8s | Renovar el lock al terminar el tramo
+  ansible.builtin.include_tasks: renew_lock.yml
+
+- name: Deploy_k8s | Anotar si la carga terminó
+  ansible.builtin.set_fact:
+    __deploy_k8s_wait_done: "{{ not k8s_ops_pending | bool }}"
