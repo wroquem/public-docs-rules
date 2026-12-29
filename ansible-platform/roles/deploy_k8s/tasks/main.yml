@@ -204,7 +204,7 @@
         __deploy_k8s_access: >-
           {{ __deploy_k8s_access | combine({item.namespace:
           (__deploy_k8s_access).get(item.namespace,
-          {'config': [], 'service': [], 'workload': [], 'hpa': [], 'route': []}) | combine({'workload':
+          {'base': [], 'config': [], 'service': [], 'workload': [], 'hpa': [], 'route': []}) | combine({'workload':
           (__deploy_k8s_access).get(item.namespace,
           {'workload': []}).workload + [item]})}) }}
       loop: "{{ (deploy_k8s_restart_targets if deploy_k8s_restart_targets is defined else []) }}"

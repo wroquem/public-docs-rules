@@ -1,7 +1,13 @@
 ---
+- name: K8s_ops | Leer el archivo en el host de la clasificación
+  ansible.builtin.slurp:
+    src: "{{ __k8s_ops_file }}"
+  register: __k8s_ops_slurp
+  no_log: true
+
 - name: K8s_ops | Leer metadatos sin conservar documentos
   ansible.builtin.set_fact:
-    __k8s_ops_extraction: "{{ lookup('ansible.builtin.file', __k8s_ops_file) | k8s_classify_metadata(k8s_ops_namespace) }}"
+    __k8s_ops_extraction: "{{ __k8s_ops_slurp.content | k8s_classify_metadata_b64(k8s_ops_namespace) }}"
   no_log: true
 
 - name: K8s_ops | Exigir YAML y metadatos válidos

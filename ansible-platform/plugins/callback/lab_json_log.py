@@ -101,12 +101,12 @@ def enmascarar(texto: str) -> str:
 def logs_root():
     if os.environ.get('LAB_LOGS_DIR'):
         return os.environ['LAB_LOGS_DIR']
-    if os.path.isdir('/var/log/laboratorio-ansible'):
-        return '/var/log/laboratorio-ansible'
+    if os.path.isdir('/var/log/ansible-platform'):
+        return '/var/log/ansible-platform'
     raiz = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..'))
     if os.path.isdir(os.path.join(raiz, 'provisioning')):
         return os.path.join(raiz, 'logs')
-    return os.path.join(os.environ.get('TMPDIR') or '/tmp', 'laboratorio-ansible-logs')
+    return os.path.join(os.environ.get('TMPDIR') or '/tmp', 'ansible-platform-logs')
 
 
 def trace_id_de(traceparent: str) -> str:

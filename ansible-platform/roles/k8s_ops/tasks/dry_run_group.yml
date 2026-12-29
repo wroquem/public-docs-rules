@@ -15,5 +15,5 @@
     server_side_apply:
       field_manager: ansible
   check_mode: true
-  loop: "{{ __k8s_ops_namespace_item.value[__k8s_ops_group] }}"
+  loop: "{{ __k8s_ops_namespace_item.value[__k8s_ops_group] if __k8s_ops_group in __k8s_ops_namespace_item.value else [] }}"
   no_log: true

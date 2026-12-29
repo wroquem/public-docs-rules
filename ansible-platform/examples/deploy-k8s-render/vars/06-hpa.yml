@@ -1,0 +1,46 @@
+---
+# Caso 06-hpa: Deployment, Service y HorizontalPodAutoscaler.
+# Variables externas completas de playbooks/deploy-k8s.yml con el render Helm activado.
+# deploy_k8s_artifact_sha256 es el SHA-256 real de artefactos/06-hpa.tar.gz (examples/deploy-k8s-render/construir_paquetes.py --verificar).
+# Playbook
+target: localhost
+# Despliegue
+deploy_k8s_app_name: clientes-web
+deploy_k8s_namespace: clientes-dev
+deploy_k8s_environment: dev
+deploy_k8s_stack: deploy-k8s
+deploy_k8s_strategy: rolling
+deploy_k8s_artifact_url: https://artifacts.example.com/paquetes-k8s/clientes-web/3.2.0/clientes-web-3.2.0-dev-06.tar.gz
+deploy_k8s_artifact_sha256: '5b21afcd262ced9798745cc41f7d00e90d1a9217dbcf77312623d2d07f3a7972'
+# Tipos exactos que produce el render de este caso
+deploy_k8s_manifest_kinds:
+  - Service
+  - Deployment
+  - HorizontalPodAutoscaler
+deploy_k8s_render_manifests: true
+deploy_k8s_restart_after_config: false
+deploy_k8s_restart_targets: []
+deploy_k8s_work_dir: /tmp/deploy-k8s/trabajo
+deploy_k8s_wait_timeout: 600
+# Clúster
+deploy_k8s_cluster:
+  name: ocp-dev
+  flavor: openshift
+  api_url: https://api.ocp-dev.example.com:6443
+  auth: token
+  credential_ref: cluster
+# Credenciales resueltas fuera del rol. Las rutas son de un gestor de secretos con rutas tipo KV; con otro tipo de gestor, el término del lookup sigue la sintaxis de ese gestor (ver plugins/lookup/README.md)
+deploy_k8s_connectivity_timeout: 30
+deploy_k8s_credentials:
+  cluster:
+    type: bearer
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-clientes-web') }}"
+# Lock
+deploy_k8s_lock:
+  dir: /tmp/deploy-k8s/lock
+  host: localhost
+  stale_seconds: 3600
+# Registro
+deploy_k8s_record:
+  facts_dir: /tmp/deploy-k8s/facts
+  log_dir: /tmp/deploy-k8s/records

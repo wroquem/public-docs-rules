@@ -30,7 +30,7 @@ argument_specs:
         required: true
       deploy_k8s_environment:
         type: str
-        description: Nombre del entorno para el registro.
+        description: 'Nombre del entorno para el registro y del archivo values-<env>.yaml del render. Patrón: ^[a-z0-9]+(-[a-z0-9]+)*$.'
         required: true
       deploy_k8s_stack:
         type: str

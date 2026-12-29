@@ -68,7 +68,7 @@ flowchart TD
 Dentro de Ansible, aplica con `kubernetes.core.k8s` y usa `redhat.openshift` para Route y autenticación; nunca ejecutes `oc` con `command` o `shell`.
 
 - Obtén idempotencia: `changed` indica `true` o `false`.
-- Usa check mode y diff con `--check --diff`.
+- Usa check mode y diff con `--check --diff` (con el renderizado Helm activado no aplica: consulta [Limitaciones del render](#render-limitaciones)).
 - Aprovecha los datos de retorno estructurados en JSON que `k8s_ops.info` y el `rescue` usan para guardar el estado y revertir.
 - Espera con `wait` y `wait_condition` de forma nativa.
 - Pasa las credenciales como parámetros del módulo con `no_log`, nunca en una línea de comando.
@@ -502,7 +502,7 @@ flowchart TD
 | 8 | `k8s_ops.connect` | Después de classify, valida la conexión y los permisos en el namespace con la credencial inyectada. | Pasa a rescue; no se aplicó nada. |
 | 9 | dry-run server-side (`kubernetes.core.k8s` en check mode) | Después de conectar y antes de `apply`, envía cada objeto clasificado a la API. El clúster valida esquema y políticas de admisión sin modificar objetos. Consulta [Dry-run server-side](#dry-run). | Pasa a rescue antes de aplicar objetos. |
 | 10 | `k8s_ops.info` | Guarda el estado actual de cada objeto para revertir. | Pasa a rescue. |
-| 11 | `k8s_ops.apply` | Aplica config, service, workload y route en ese orden y en el namespace de destino. | Pasa a rescue. |
+| 11 | `k8s_ops.apply` | Aplica base, config, service, workload, hpa y route en ese orden y en el namespace de destino. | Pasa a rescue. |
 | 12 | `k8s_ops.rollout_restart` | Reinicia solo si hay ConfigMap sin workload y el flag está en true. | Pasa a rescue. |
 | 13 | `k8s_ops.rollout_status` | Espera cada Deployment si hubo Deployment o reinicio. | Pasa a rescue. |
 | 14 · rescue | `k8s_ops.rollback / k8s_ops.apply` | Revierte en orden inverso el Deployment y restaura los demás objetos con el estado del paso 10, cuando corresponda. | Registra el fallo de recuperación y continúa con always. |
@@ -544,13 +544,13 @@ La validación ocurre en dos momentos: una validación local de los archivos ant
 <a id="validacion-classify"></a>
 ### Validación local en `k8s_ops.classify`
 
-Ejecuta `k8s_ops` con `tasks_from: classify` y `k8s_ops_reject_jinja: true` sobre la carpeta de manifiestos, después de extraer el artefacto y antes de conectar al clúster. `classify` lista todos los archivos `*.yml` y `*.yaml`, incluidos los de subdirectorios, con `file_ops.find` y aplica estas comprobaciones:
+Ejecuta `k8s_ops` con `tasks_from: classify` y `k8s_ops_reject_jinja: true` sobre la carpeta de manifiestos, después de extraer el artefacto y antes de conectar al clúster. `classify` lista todos los archivos `*.yml` y `*.yaml`, incluidos los de subdirectorios, con `file_ops.find` y los lee con `slurp`, ambos en el host donde corre la tarea (el target del play, sin delegar en localhost), y aplica estas comprobaciones:
 
 | Comprobación | Pieza de `k8s_ops` | Qué exige | Si falla |
 | --- | --- | --- | --- |
-| Marcadores Jinja y codificación | `classify_jinja.yml` con el filtro `jinja_marker` de `classify_metadata.py` | Ningún YAML contiene `{{`, `{%` ni `{#`, y todos los archivos son UTF-8 válido. El mensaje indica el archivo sin revelar su contenido. | Detiene la ejecución antes de conectar al clúster. |
+| Marcadores Jinja y codificación | `classify_jinja.yml` con el filtro `jinja_marker` de `classify_metadata.py` | Con `k8s_ops_reject_jinja: true` (lo que pasa `deploy_k8s`), ningún YAML contiene `{{`, `{%` ni `{#`; con la opción en false (valor por defecto del rol) no se revisan esas aperturas. En ambos casos todos los archivos son UTF-8 válido. El mensaje indica el archivo sin revelar su contenido. | Detiene la ejecución antes de conectar al clúster. |
 | Sintaxis YAML y metadatos | `classify_file.yml` | Cada archivo es YAML legible y cada documento tiene metadatos válidos. | Detiene la ejecución antes de conectar al clúster. |
-| Contenido de cada documento | `classify_document.yml` | `kind` permitido; `apiVersion` correspondiente al `kind`; `metadata.name` y `metadata.namespace` válidos; sin objetos duplicados por namespace, kind y nombre; campos con los tipos esperados. | Detiene la ejecución antes de conectar al clúster. |
+| Contenido de cada documento | `classify_document.yml` | `kind` dentro del catálogo (Secret, ConfigMap, Service, Deployment, StatefulSet, HorizontalPodAutoscaler, Route, ServiceAccount, PersistentVolumeClaim, PodDisruptionBudget y NetworkPolicy); `apiVersion` correspondiente al `kind`; `metadata.name` y `metadata.namespace` válidos; sin objetos duplicados por namespace, kind y nombre; campos con los tipos esperados. | Detiene la ejecución antes de conectar al clúster. |
 | Placeholders sin resolver | `classify` | Ningún YAML contiene placeholders sin resolver con la forma `${...}` o `<...>`. | Detiene la ejecución antes de conectar al clúster. |
 | Paquete y tipos declarados | `classify` | El paquete contiene manifiestos y sus kinds coinciden exactamente con los declarados en `deploy_k8s_manifest_kinds`. | Detiene la ejecución antes de conectar al clúster. |
 
@@ -748,14 +748,60 @@ ansible-platform/
 
 Los archivos de valores de la aplicación no se guardan en `charts/`; llegan dentro del paquete de cada despliegue.
 
+<a id="render-clasificacion"></a>
+### Tipos renderizados y su clasificación
+
+El chart puede generar diez tipos de recurso. `k8s_ops.classify` los admite todos, más StatefulSet, que el chart no genera. Ingress no lo genera el chart ni lo admite `classify`. Cada tipo cae en un grupo; los grupos se aplican en este orden: `base`, `config`, `service`, `workload`, `hpa` y `route`.
+
+| Tipo | Se activa con | Grupo | Rollout esperado |
+| --- | --- | --- | --- |
+| `ServiceAccount` | `serviceAccount.enabled` | `base` | No |
+| `PersistentVolumeClaim` | `pvc.enabled` | `base` | No |
+| `PodDisruptionBudget` | `pdb.enabled` | `base` | No |
+| `NetworkPolicy` | `networkPolicy.enabled` | `base` | No |
+| `ConfigMap` | `config.enabled` | `config` | No |
+| `Secret` | `secret.enabled` | `config` | No |
+| `Service` | `service.enabled` | `service` | No |
+| `Deployment` | siempre | `workload` | Sí |
+| `HorizontalPodAutoscaler` | `autoscaling.enabled` | `hpa` | No |
+| `Route` | `route.enabled` (exige `Service`) | `route` | No |
+
+El grupo `base` se aplica antes que la carga, para que la identidad y el almacenamiento existan cuando el Deployment los necesite. Pasa por la revisión de permisos (`serviceaccounts`, `persistentvolumeclaims`, `poddisruptionbudgets` y `networkpolicies`) y por el dry-run, pero no es una carga: solo el grupo `workload` entra en `rollout_status` y en los reinicios por cambio de configuración.
+
+<a id="render-ejemplos"></a>
+### Ejemplos completos con el render activado
+
+El directorio `ansible-platform/examples/deploy-k8s-render/` contiene once casos con `deploy_k8s_render_manifests: true` y datos simulados: `01-deployment`, `02-deployment-service`, `03-service-route`, `04-configmap`, `05-secret`, `06-hpa`, `07-pdb`, `08-serviceaccount`, `09-networkpolicy`, `10-pvc` y `11-completo` (los diez tipos, en prod, con cuatro réplicas). Cada caso aporta tres piezas:
+
+| Pieza | Ruta | Contenido |
+| --- | --- | --- |
+| Variables del playbook | `vars/<caso>.yml` | Todas las variables obligatorias, `deploy_k8s_manifest_kinds` con exactamente los tipos renderizados, credenciales con `lookup('secret', ...)` y el SHA-256 real del paquete. |
+| Valores de render | `package/<caso>/values-<env>.yaml` | Valores completos del chart; van en la raíz del paquete. |
+| Paquete | `artefactos/<caso>.tar.gz` | Paquete construido con `construir_paquetes.py`, que también escribe el SHA-256 en `vars/`. |
+
+El chart no se duplica: el rol renderiza `playbook_dir/../charts/k8s-app`, es decir, `ansible-platform/charts/k8s-app`. Invocación de un caso, desde `ansible-platform`:
+
+```sh
+ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @examples/deploy-k8s-render/vars/11-completo.yml
+```
+
+El Secret de los casos `05-secret` y `11-completo` se genera desde `secret.data`, que viaja dentro del paquete. El archivo versionado solo lleva referencias `secretref://...`; `construir_paquetes.py --resolver <valores.json> --salida <directorio>` las sustituye por el valor resuelto en una copia temporal, construye el paquete definitivo en `--salida` y muestra su SHA-256. `valores.json` es un objeto JSON `{"secretref://...": "valor"}` que vive fuera del repositorio (también se acepta por `DEPLOY_K8S_RESOLVER` y `DEPLOY_K8S_SALIDA`); la herramienta falla si alguna referencia queda sin resolver o si las rutas caen dentro del repositorio, y no modifica `artefactos/` ni `vars/`. Nunca guardes el valor real en el repositorio.
+
+<a id="render-limitaciones"></a>
+### Limitaciones del render
+
+- **No es verificable con `--check`.** Con `deploy_k8s_render_manifests: true`, `helm_template` y la extracción del paquete no producen salida en check mode. Verifica con `--syntax-check`, `helm lint`, `helm template` y `kubeconform`, y con el dry-run server-side del rol.
+- **El chart y `helm` deben existir en el host donde corre el render**, que es el host `target` del playbook, no necesariamente el nodo de control: `charts/k8s-app` (`playbook_dir/../charts/k8s-app`) y el binario `helm` en el PATH. La descarga, la extracción, el render y `k8s_ops.classify` (búsqueda y lectura de los manifiestos) corren en ese mismo host, así que un target remoto funciona igual que `localhost`.
+- **El PVC se crea, pero el chart no lo monta en el Deployment.** Los casos `10-pvc` y `11-completo` demuestran el render y la aplicación del PVC, no el consumo del volumen.
+- **Recalcula el SHA-256 tras sustituir las referencias `secretref://`.** Al sustituirlas y volver a empaquetar cambia el `.tar.gz`: usa en `deploy_k8s_artifact_sha256` el SHA-256 del artefacto definitivo, el que cargas y que `construir_paquetes.py --resolver` muestra.
+
 <a id="render-capas"></a>
 ### Capas de valores
 
 `helm template` combina las capas en este orden; cada capa pisa los valores de la anterior:
 
 1. `charts/k8s-app/values.yaml`: archivo vacío (`{}`).
-2. `values-<env>.yaml`: valores del ambiente (`dev`, `qa`, `prod`) aportados por el paquete.
-3. Tag o digest inmutable de la imagen del release, inyectado en el despliegue.
+2. `values-<env>.yaml`: valores del ambiente (`dev`, `qa`, `prod`) aportados por el paquete, incluidos `image.repository` e `image.tag`, con los que el chart compone la imagen del Deployment.
 
 El resultado combinado se valida contra `values.schema.json` antes de generar los manifiestos.
 
@@ -764,7 +810,7 @@ El resultado combinado se valida contra `values.schema.json` antes de generar lo
 
 Implementa el renderizado en `roles/k8s_ops/tasks/render_manifests.yml` con el módulo nativo `kubernetes.core.helm_template`, sin scripts propios ni tareas `command` o `shell`, y declara sus parámetros en `meta/argument_specs.yml` de `k8s_ops`.
 
-`deploy_k8s` ejecuta la tarea `Deploy_k8s | Renderizar manifiestos` después de extraer el artefacto y antes de `classify`, solo cuando `deploy_k8s_render_manifests` es `true`:
+`deploy_k8s` crea el directorio `renderizado/` (modo `0700`) y ejecuta la tarea `Deploy_k8s | Renderizar manifiestos` después de extraer el artefacto y antes de `classify`, ambos solo cuando `deploy_k8s_render_manifests` es `true`:
 
 ```yaml
 - name: Deploy_k8s | Renderizar manifiestos
@@ -773,36 +819,54 @@ Implementa el renderizado en `roles/k8s_ops/tasks/render_manifests.yml` con el m
     tasks_from: render_manifests
   vars:
     k8s_ops_chart_ref: "{{ playbook_dir }}/../charts/k8s-app"
-    k8s_ops_values_files:
-      - "{{ __deploy_k8s_dir }}/extraido/values-{{ deploy_k8s_environment }}.yaml"
+    k8s_ops_values_files: ["{{ __deploy_k8s_dir }}/extraido/values-{{ deploy_k8s_environment }}.yaml"]
     k8s_ops_release_name: "{{ deploy_k8s_app_name }}"
-    k8s_ops_release_namespace: "{{ namespace }}"
+    k8s_ops_release_namespace: "{{ deploy_k8s_namespace }}"
     k8s_ops_render_dir: "{{ __deploy_k8s_dir }}/renderizado"
   when: deploy_k8s_render_manifests | bool
 ```
 
 ```yaml
 # roles/k8s_ops/tasks/render_manifests.yml
-- name: K8s_ops | Renderizar el Golden Chart con los valores del paquete
+- name: K8s_ops | Verificar chart y archivos de valores
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ [k8s_ops_chart_ref] + k8s_ops_values_files }}"
+  register: __k8s_ops_render_inputs
+
+- name: K8s_ops | Exigir entradas existentes
+  ansible.builtin.assert:
+    that: item.stat.exists
+    fail_msg: "No existe: {{ item.item }}"
+    quiet: true
+  loop: "{{ __k8s_ops_render_inputs.results }}"
+
+- name: K8s_ops | Renderizar chart
   kubernetes.core.helm_template:
     chart_ref: "{{ k8s_ops_chart_ref }}"
     values_files: "{{ k8s_ops_values_files }}"
-    release_values: "{{ k8s_ops_release_values }}"
     release_name: "{{ k8s_ops_release_name }}"
     release_namespace: "{{ k8s_ops_release_namespace }}"
     output_dir: "{{ k8s_ops_render_dir }}"
+  no_log: true
 
-- name: K8s_ops | Obtener el checksum de cada manifiesto renderizado
+- name: K8s_ops | Buscar manifiestos renderizados
+  ansible.builtin.find:
+    paths: "{{ k8s_ops_render_dir }}"
+    patterns: ['*.yaml', '*.yml']
+    recurse: true
+  register: __k8s_ops_rendered
+
+- name: K8s_ops | Calcular checksums de manifiestos
   ansible.builtin.stat:
-    path: "{{ __k8s_ops_rendered_file }}"
+    path: "{{ item }}"
     checksum_algorithm: sha256
-  loop: "{{ __k8s_ops_rendered_files }}"
-  loop_control:
-    loop_var: __k8s_ops_rendered_file
+  loop: "{{ __k8s_ops_rendered.files | map(attribute='path') | sort }}"
   register: k8s_ops_render_checksums
+  no_log: true
 ```
 
-La tarea escribe los YAML finales en `renderizado/`, registra el checksum del paquete de valores y de los manifiestos generados, y entrega `renderizado/` a `classify`. Desde ahí el flujo es el mismo: `classify` → `connect` → dry-run → `apply` → `rollback`.
+El rol comprueba que existan el chart y el archivo de valores, renderiza con `helm_template` (con `no_log`), escribe los YAML finales en `renderizado/`, los busca, registra en `k8s_ops_render_checksums` el SHA-256 de cada manifiesto renderizado y entrega `renderizado/` a `classify`. Desde ahí el flujo es el mismo: `classify` → `connect` → dry-run → `apply` → `rollback`.
 
 <a id="helm-ee"></a>
 ### Binario Helm v3 en el Execution Environment
