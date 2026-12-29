@@ -1,0 +1,15 @@
+---
+# Renueva el lock y espera una carga: la renovación ocurre antes de cada espera, que puede durar hasta deploy_k8s_wait_timeout.
+- name: Deploy_k8s | Renovar el lock antes de esperar la carga
+  ansible.builtin.include_tasks: renew_lock.yml
+
+- name: Deploy_k8s | Esperar la carga
+  ansible.builtin.include_role:
+    name: k8s_ops
+    tasks_from: rollout_status
+  vars:
+    k8s_ops_connection: "{{ k8s_ops_session }}"
+    k8s_ops_kind: "{{ __workload.kind }}"
+    k8s_ops_name: "{{ __workload.name }}"
+    k8s_ops_namespace: "{{ __workload.namespace }}"
+    k8s_ops_wait_timeout: "{{ deploy_k8s_wait_timeout }}"

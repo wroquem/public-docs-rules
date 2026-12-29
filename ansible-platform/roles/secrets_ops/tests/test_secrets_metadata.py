@@ -122,3 +122,29 @@ def test_central_parts_rejects_native_syntax() -> None:
         except ValueError:
             continue
         raise AssertionError(invalid)
+
+
+def test_central_auth_type_normalizes_ldap_and_radius() -> None:
+    assert metadata.central_auth_type("ldap") == "LDAP"
+    assert metadata.central_auth_type("radius") == "RADIUS"
+    assert metadata.central_auth_type("LDAP") == "LDAP"
+    assert metadata.central_auth_type("Radius") == "RADIUS"
+    assert metadata.central_auth_type("RADIUS") == "RADIUS"
+
+
+def test_central_auth_type_keeps_other_methods() -> None:
+    assert metadata.central_auth_type("Windows") == "Windows"
+    assert metadata.central_auth_type("saml") == "saml"
+
+
+def test_central_auth_type_is_registered_as_filter() -> None:
+    filters = metadata.FilterModule().filters()
+    assert filters["central_auth_type"]("radius") == "RADIUS"
+
+
+def test_write_and_rotate_use_the_same_normalization() -> None:
+    root = Path(__file__).parents[1] / "tasks/backends"
+    for name in ("write_central_provider.yml", "rotate_central_provider.yml"):
+        text = (root / name).read_text()
+        assert "__admin.auth_type | central_auth_type" in text
+        assert "{'ldap': 'LDAP'}" not in text

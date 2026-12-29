@@ -36,10 +36,12 @@ deploy_k8s_credentials:
     token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-clientes-web') }}"
 # Lock
 deploy_k8s_lock:
-  dir: /tmp/deploy-k8s/lock
-  host: localhost
-  stale_seconds: 3600
+  backend: lease
+  name: clientes-web-deploy
+  namespace: clientes-dev
+  lease_duration_seconds: 900
+  holder: "job-{{ awx_job_id | default('manual') }}"
 # Registro
 deploy_k8s_record:
-  facts_dir: /tmp/deploy-k8s/facts
-  log_dir: /tmp/deploy-k8s/records
+  backend: configmap
+  namespace: clientes-dev

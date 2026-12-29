@@ -1,0 +1,970 @@
+"""Run lock_ops, preflight and deploy_record for real (ansible-playbook) against a shared volume and a simulated API.
+
+The tests that talk to Kubernetes use tests/fake_kube_api.py and the kubernetes Python client that the
+Execution Environment image carries; they are skipped when that client is not installed.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fake_kube_api import FakeKubeApi
+
+ROOT = Path(__file__).parents[1]
+ANSIBLE = shutil.which(
+    "ansible-playbook",
+    path=str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", ""),
+)
+
+pytestmark = pytest.mark.skipif(
+    ANSIBLE is None, reason="ansible-playbook no está instalado"
+)
+needs_kubernetes = pytest.mark.skipif(
+    importlib.util.find_spec("kubernetes") is None,
+    reason="el cliente Python kubernetes no está instalado",
+)
+
+LEASE = {
+    "lock_ops_backend": "lease",
+    "lock_ops_name": "app-demo-deploy",
+    "lock_ops_namespace": "demo",
+}
+
+
+def run_tasks(
+    tmp_path: Path, tasks: list[dict[str, Any]], extra: dict[str, Any] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run tasks in a play on localhost and return the process."""
+    play = [{"hosts": "localhost", "gather_facts": False, "tasks": tasks}]
+    playbook = tmp_path / f"play-{len(list(tmp_path.glob('play-*.yml')))}.yml"
+    playbook.write_text(yaml.safe_dump(play))
+    env = {
+        **os.environ,
+        "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
+        "ANSIBLE_NOCOLOR": "1",
+        "ANSIBLE_FORCE_COLOR": "0",
+    }
+    assert ANSIBLE
+    command = [ANSIBLE, "-i", "localhost,", "-c", "local", str(playbook)]
+    if extra:
+        command += ["-e", json.dumps(extra)]
+    return subprocess.run(
+        command, cwd=ROOT, env=env, capture_output=True, text=True, check=False
+    )
+
+
+def role(name: str, entry: str, **variables: Any) -> dict[str, Any]:
+    return {
+        "name": f"{name}.{entry}",
+        "ansible.builtin.include_role": {"name": name, "tasks_from": entry},
+        "vars": variables,
+    }
+
+
+def attempt(task: dict[str, Any], show: str = "") -> list[dict[str, Any]]:
+    """Wrap a task in block/rescue so the play goes on and the failure message is printed."""
+    return [
+        {
+            "block": [task],
+            "rescue": [
+                {
+                    "ansible.builtin.debug": {
+                        "msg": "FALLO: {{ ansible_failed_result.msg }}" + show
+                    }
+                }
+            ],
+        }
+    ]
+
+
+def conn(api: FakeKubeApi) -> dict[str, str]:
+    return {"host": api.url, "api_key": "dummy-token-value"}
+
+
+@pytest.fixture
+def api() -> Any:
+    server = FakeKubeApi().start()
+    yield server
+    server.stop()
+
+
+# --- shared volume lock (real files, no cluster needed) -----------------------------------------------
+
+
+def test_shared_volume_lock_flow(tmp_path: Path) -> None:
+    base = {
+        "lock_ops_backend": "shared_volume",
+        "lock_ops_name": "app-demo-deploy",
+        "lock_ops_dir": str(tmp_path),
+    }
+    a = {
+        **base,
+        "lock_ops_holder": "job-1-aaaaaaaa",
+        "lock_ops_lease_duration_seconds": 60,
+    }
+    b = {
+        **base,
+        "lock_ops_holder": "job-2-bbbbbbbb",
+        "lock_ops_lease_duration_seconds": 60,
+    }
+    tasks = [
+        role("lock_ops", "acquire", **a),
+        *attempt(role("lock_ops", "acquire", **b)),
+        role(
+            "lock_ops",
+            "renew",
+            **{k: v for k, v in a.items() if k != "lock_ops_lease_duration_seconds"},
+        ),
+        *attempt(
+            role(
+                "lock_ops",
+                "renew",
+                **{
+                    k: v for k, v in b.items() if k != "lock_ops_lease_duration_seconds"
+                },
+            )
+        ),
+        role(
+            "lock_ops",
+            "release",
+            **{k: v for k, v in b.items() if k != "lock_ops_lease_duration_seconds"},
+        ),
+        {"ansible.builtin.debug": {"msg": "b-released={{ lock_ops_released }}"}},
+        role(
+            "lock_ops",
+            "release",
+            **{k: v for k, v in a.items() if k != "lock_ops_lease_duration_seconds"},
+        ),
+        {"ansible.builtin.debug": {"msg": "a-released={{ lock_ops_released }}"}},
+    ]
+    result = run_tasks(tmp_path, tasks)
+    assert result.returncode == 0, result.stdout
+    out = result.stdout
+    assert (
+        "FALLO: Hay otro despliegue en curso: el lock app-demo-deploy lo tiene job-1-aaaaaaaa"
+        in out
+    )
+    assert "FALLO: Se perdió el lock del despliegue" in out
+    assert "b-released=False" in out and "a-released=True" in out
+    holders = sorted(
+        json.loads(p.read_text())["holderIdentity"]
+        for p in tmp_path.glob("app-demo-deploy.lock.*")
+    )
+    assert (
+        "job-1-aaaaaaaa" not in holders[-1:]
+    )  # the newest generation is the released (ownerless) one
+    newest = max(tmp_path.glob("app-demo-deploy.lock.*"))
+    assert json.loads(newest.read_text())["holderIdentity"] == ""
+
+
+def test_shared_volume_expired_lock_is_taken_over(tmp_path: Path) -> None:
+    seed = {
+        "holderIdentity": "job-old",
+        "leaseDurationSeconds": 60,
+        "renewTime": "2020-01-01T00:00:00.000000Z",
+        "acquireTime": "2020-01-01T00:00:00.000000Z",
+        "leaseTransitions": 3,
+    }
+    (tmp_path / "app-demo-deploy.lock.0000000007").write_text(json.dumps(seed))
+    task = role(
+        "lock_ops",
+        "acquire",
+        lock_ops_backend="shared_volume",
+        lock_ops_name="app-demo-deploy",
+        lock_ops_dir=str(tmp_path),
+        lock_ops_holder="job-new",
+        lock_ops_lease_duration_seconds=60,
+    )
+    assert run_tasks(tmp_path, [task]).returncode == 0
+    data = json.loads((tmp_path / "app-demo-deploy.lock.0000000008").read_text())
+    assert data["holderIdentity"] == "job-new" and data["leaseTransitions"] == 4
+
+
+def test_lock_ops_rejects_invalid_input(tmp_path: Path) -> None:
+    task = role(
+        "lock_ops",
+        "acquire",
+        lock_ops_backend="shared_volume",
+        lock_ops_name="Nombre Malo",
+        lock_ops_dir=str(tmp_path),
+        lock_ops_holder="job-1",
+        lock_ops_lease_duration_seconds=60,
+    )
+    result = run_tasks(tmp_path, [task])
+    assert result.returncode != 0 and "lock_ops_name" in result.stdout
+    task = role(
+        "lock_ops",
+        "acquire",
+        lock_ops_backend="shared_volume",
+        lock_ops_name="app",
+        lock_ops_dir="relativo",
+        lock_ops_holder="job-1",
+        lock_ops_lease_duration_seconds=60,
+    )
+    assert run_tasks(tmp_path, [task]).returncode != 0
+    task = role(
+        "lock_ops",
+        "acquire",
+        lock_ops_backend="shared_volume",
+        lock_ops_name="app",
+        lock_ops_dir=str(tmp_path),
+        lock_ops_holder="job-1",
+        lock_ops_lease_duration_seconds=5,
+    )
+    assert run_tasks(tmp_path, [task]).returncode != 0
+
+
+# --- preflight: volumes -------------------------------------------------------------------------------
+
+
+def preflight_lock_volume(path: str) -> dict[str, Any]:
+    return role(
+        "preflight",
+        "lock",
+        preflight_lock_backend="shared_volume",
+        preflight_lock_name="app-demo-deploy",
+        preflight_lock_dir=path,
+        preflight_lock_duration_seconds=900,
+        preflight_lock_min_duration_seconds=600,
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/tmp", "/var/tmp", "/dev/shm", "/run", "/runner/project", "/home/runner/locks"],
+)
+def test_preflight_lock_rejects_ephemeral_paths(tmp_path: Path, path: str) -> None:
+    if not Path(path).is_dir():
+        pytest.skip(f"{path} no existe en este sistema")
+    result = run_tasks(tmp_path, [preflight_lock_volume(path)])
+    assert result.returncode != 0
+    assert "efímera" in result.stdout
+
+
+def test_preflight_lock_rejects_the_work_dir_and_missing_or_relative_paths(
+    tmp_path: Path,
+) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    task = preflight_lock_volume(str(work))
+    task["vars"]["preflight_ephemeral_paths"] = [str(work)]
+    result = run_tasks(tmp_path, [task])
+    assert result.returncode != 0 and "efímera" in result.stdout
+    missing = run_tasks(tmp_path, [preflight_lock_volume(str(tmp_path / "no-existe"))])
+    assert missing.returncode != 0 and "no existe" in missing.stdout
+    relative = run_tasks(tmp_path, [preflight_lock_volume("relativo/dir")])
+    assert relative.returncode != 0 and "absoluta" in relative.stdout
+
+
+def real_persistent_mount() -> str | None:
+    """A writable directory on a non-ephemeral mount of this machine, if there is one."""
+    spec = importlib.util.spec_from_file_location(
+        "storage_volume", ROOT / "roles/preflight/filter_plugins/storage_volume.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["storage_volume"] = module
+    spec.loader.exec_module(module)
+    ephemeral = ["/tmp", "/var/tmp", "/dev/shm", "/run", "/runner", "/home/runner"]
+    for mount_point, fstype in module.parse_mountinfo(
+        Path("/proc/self/mountinfo").read_text()
+    ):
+        if (
+            mount_point == "/"
+            or fstype in module.EPHEMERAL_FILESYSTEMS
+            or not os.access(mount_point, os.W_OK)
+        ):
+            continue
+        if (
+            any(module.is_under(mount_point, base) for base in ephemeral)
+            or not Path(mount_point).is_dir()
+        ):
+            continue
+        return mount_point
+    return None
+
+
+def test_preflight_lock_accepts_a_real_persistent_mount(tmp_path: Path) -> None:
+    mount = real_persistent_mount()
+    if mount is None:
+        pytest.skip(
+            "esta máquina no tiene un montaje persistente escribible fuera de /"
+        )
+    result = run_tasks(tmp_path, [preflight_lock_volume(mount)])
+    assert result.returncode == 0, result.stdout
+    assert not list(Path(mount).glob(".app-demo-deploy.*")), (
+        "el preflight no debe dejar archivos de prueba"
+    )
+
+
+def test_preflight_lock_checks_the_lease_duration(tmp_path: Path) -> None:
+    base = {
+        "preflight_lock_backend": "shared_volume",
+        "preflight_lock_name": "app-demo-deploy",
+        "preflight_lock_dir": "/tmp",
+    }
+    short = role(
+        "preflight",
+        "lock",
+        **base,
+        preflight_lock_duration_seconds=600,
+        preflight_lock_min_duration_seconds=600,
+    )
+    result = run_tasks(tmp_path, [short])
+    assert result.returncode != 0 and "preflight_lock_duration_seconds" in result.stdout
+    tiny = role("preflight", "lock", **base, preflight_lock_duration_seconds=10)
+    assert run_tasks(tmp_path, [tiny]).returncode != 0
+
+
+def test_preflight_record_volume_rules(tmp_path: Path) -> None:
+    facts = tmp_path / "facts"
+    facts.mkdir()
+    task = role(
+        "preflight",
+        "record",
+        preflight_record_backend="volume",
+        preflight_record_dirs=[str(facts)],
+    )
+    result = run_tasks(tmp_path, [task])
+    assert result.returncode != 0 and "efímera" in result.stdout
+    task = role(
+        "preflight",
+        "record",
+        preflight_record_backend="volume",
+        preflight_record_dirs=["/tmp"],
+    )
+    assert run_tasks(tmp_path, [task]).returncode != 0
+    task = role(
+        "preflight",
+        "record",
+        preflight_record_backend="volume",
+        preflight_record_dirs=[str(tmp_path / "nada")],
+    )
+    missing = run_tasks(tmp_path, [task])
+    assert missing.returncode != 0 and "no existe" in missing.stdout
+
+
+def test_preflight_record_accepts_a_real_persistent_mount(tmp_path: Path) -> None:
+    mount = real_persistent_mount()
+    if mount is None:
+        pytest.skip(
+            "esta máquina no tiene un montaje persistente escribible fuera de /"
+        )
+    task = role(
+        "preflight",
+        "record",
+        preflight_record_backend="volume",
+        preflight_record_dirs=[mount, mount],
+    )
+    result = run_tasks(tmp_path, [task])
+    assert result.returncode == 0, result.stdout
+    assert not list(Path(mount).glob(".preflight-*"))
+
+
+# --- deploy_record: volume --------------------------------------------------------------------------
+
+
+def record_vars(**extra: Any) -> dict[str, Any]:
+    return {
+        "deploy_record_app": "app-demo",
+        "deploy_record_stack": "deploy-k8s",
+        "deploy_record_strategy": "rolling",
+        "deploy_record_environment": "dev",
+        "deploy_record_version": "1.4.2",
+        "deploy_record_artifact_checksum": "a" * 64,
+        **extra,
+    }
+
+
+def test_record_volume_writes_fact_and_log_and_is_idempotent(tmp_path: Path) -> None:
+    facts, logs = tmp_path / "facts", tmp_path / "log"
+    where = {
+        "deploy_record_backend": "volume",
+        "deploy_record_facts_dir": str(facts),
+        "deploy_record_log_dir": str(logs),
+    }
+    tasks = [
+        role("deploy_record", "start", **record_vars(**where)),
+        role(
+            "deploy_record", "finish", **record_vars(**where, deploy_record_result="ok")
+        ),
+    ]
+    assert run_tasks(tmp_path, tasks).returncode == 0
+    fact = json.loads((facts / "deploy_app-demo.fact").read_text())
+    assert (
+        fact["version"] == "1.4.2"
+        and fact["resultado"] == "ok"
+        and fact["estado_nodo"] == "consistente"
+    )
+    lines = (logs / "app-demo.log").read_text().splitlines()
+    assert len(lines) == 1 and json.loads(lines[0])["app"] == "app-demo"
+    again = run_tasks(tmp_path, tasks)
+    assert again.returncode == 0
+    assert len((logs / "app-demo.log").read_text().splitlines()) == 1, (
+        "una corrida idéntica no escribe otra línea"
+    )
+
+
+def test_record_volume_requires_its_directories(tmp_path: Path) -> None:
+    task = role("deploy_record", "start", **record_vars(deploy_record_backend="volume"))
+    result = run_tasks(tmp_path, [task])
+    assert result.returncode != 0 and "deploy_record_facts_dir" in result.stdout
+
+
+def test_record_configmap_requires_namespace_and_session(tmp_path: Path) -> None:
+    task = role(
+        "deploy_record", "start", **record_vars(deploy_record_backend="configmap")
+    )
+    result = run_tasks(tmp_path, [task])
+    assert result.returncode != 0 and "deploy_record_namespace" in result.stdout
+
+
+# --- lock_ops: lease (simulated API) -----------------------------------------------------------------
+
+
+@needs_kubernetes
+def test_lease_lock_flow(tmp_path: Path, api: FakeKubeApi) -> None:
+    base = {**LEASE, "lock_ops_connection": conn(api)}
+    a = {**base, "lock_ops_holder": "job-1-aaaaaaaa"}
+    b = {**base, "lock_ops_holder": "job-2-bbbbbbbb"}
+    tasks = [
+        role("lock_ops", "acquire", **a, lock_ops_lease_duration_seconds=60),
+        *attempt(role("lock_ops", "acquire", **b, lock_ops_lease_duration_seconds=60)),
+        role("lock_ops", "renew", **a),
+        *attempt(role("lock_ops", "renew", **b)),
+        role("lock_ops", "release", **b),
+        {"ansible.builtin.debug": {"msg": "b-released={{ lock_ops_released }}"}},
+    ]
+    result = run_tasks(tmp_path, tasks)
+    assert result.returncode == 0, result.stdout
+    assert (
+        "FALLO: Hay otro despliegue en curso: el lock app-demo-deploy lo tiene job-1-aaaaaaaa"
+        in result.stdout
+    )
+    assert "FALLO: Se perdió el lock del despliegue" in result.stdout
+    assert "b-released=False" in result.stdout
+    lease = api.get("leases", "demo", "app-demo-deploy")
+    assert lease and lease["spec"]["holderIdentity"] == "job-1-aaaaaaaa"
+    assert (
+        lease["spec"]["leaseDurationSeconds"] == 60
+        and lease["spec"]["leaseTransitions"] == 0
+    )
+    assert lease["spec"]["acquireTime"] and lease["spec"]["renewTime"]
+    assert lease["spec"]["renewTime"] >= lease["spec"]["acquireTime"]
+    assert "dummy-token-value" not in result.stdout, "la sesión no se imprime"
+    freed = run_tasks(
+        tmp_path,
+        [
+            role("lock_ops", "release", **a),
+            {"ansible.builtin.debug": {"msg": "a-released={{ lock_ops_released }}"}},
+        ],
+    )
+    assert "a-released=True" in freed.stdout
+    assert api.get("leases", "demo", "app-demo-deploy") is None
+
+
+@needs_kubernetes
+def test_lease_expired_is_taken_and_valid_is_respected(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    seed = {
+        "apiVersion": "coordination.k8s.io/v1",
+        "kind": "Lease",
+        "metadata": {
+            "name": "app-demo-deploy",
+            "namespace": "demo",
+            "resourceVersion": "1",
+        },
+        "spec": {
+            "holderIdentity": "job-old",
+            "leaseDurationSeconds": 60,
+            "renewTime": "2020-01-01T00:00:00.000000Z",
+            "acquireTime": "2020-01-01T00:00:00.000000Z",
+            "leaseTransitions": 2,
+        },
+    }
+    api.objects[("leases", "demo", "app-demo-deploy")] = seed
+    task = role(
+        "lock_ops",
+        "acquire",
+        **LEASE,
+        lock_ops_connection=conn(api),
+        lock_ops_holder="job-new-cccccccc",
+        lock_ops_lease_duration_seconds=900,
+    )
+    assert run_tasks(tmp_path, [task]).returncode == 0
+    lease = api.get("leases", "demo", "app-demo-deploy")
+    assert (
+        lease
+        and lease["spec"]["holderIdentity"] == "job-new-cccccccc"
+        and lease["spec"]["leaseTransitions"] == 3
+    )
+    other = role(
+        "lock_ops",
+        "acquire",
+        **LEASE,
+        lock_ops_connection=conn(api),
+        lock_ops_holder="job-late-dddddddd",
+        lock_ops_lease_duration_seconds=900,
+    )
+    result = run_tasks(tmp_path, [other])
+    assert (
+        result.returncode != 0
+        and "Hay otro despliegue en curso" in result.stdout
+        and "job-new-cccccccc" in result.stdout
+    )
+    assert (
+        api.get("leases", "demo", "app-demo-deploy")["spec"]["holderIdentity"]
+        == "job-new-cccccccc"
+    )
+
+
+@needs_kubernetes
+def test_lease_concurrent_acquirers_only_one_wins(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    results: dict[str, subprocess.CompletedProcess[str]] = {}
+
+    def worker(name: str) -> None:
+        sub = tmp_path / name
+        sub.mkdir()
+        task = role(
+            "lock_ops",
+            "acquire",
+            **LEASE,
+            lock_ops_connection=conn(api),
+            lock_ops_holder=f"job-{name}-eeeeeeee",
+            lock_ops_lease_duration_seconds=900,
+        )
+        results[name] = run_tasks(sub, [task])
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in ("a", "b", "c")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    winners = [n for n, r in results.items() if r.returncode == 0]
+    assert len(winners) == 1, {n: r.stdout[-400:] for n, r in results.items()}
+    lease = api.get("leases", "demo", "app-demo-deploy")
+    assert lease and lease["spec"]["holderIdentity"] == f"job-{winners[0]}-eeeeeeee"
+    for name, proc in results.items():
+        if name not in winners:
+            assert "Hay otro despliegue en curso" in proc.stdout
+
+
+# --- preflight: lease y configmap ---------------------------------------------------------------------
+
+
+def preflight_lease(api: FakeKubeApi, **extra: Any) -> dict[str, Any]:
+    values = {
+        "preflight_lock_backend": "lease",
+        "preflight_lock_name": "app-demo-deploy",
+        "preflight_lock_namespace": "demo",
+        "preflight_lock_duration_seconds": 900,
+        "preflight_lock_min_duration_seconds": 600,
+        "preflight_lock_connection": conn(api),
+        **extra,
+    }
+    return role("preflight", "lock", **values)
+
+
+@needs_kubernetes
+def test_preflight_lock_lease_needs_access_to_the_lease_resource(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    assert run_tasks(tmp_path, [preflight_lease(api)]).returncode == 0
+    api.denied = {("leases", "update"), ("leases", "delete")}
+    result = run_tasks(tmp_path, [preflight_lease(api)])
+    assert result.returncode != 0
+    assert "update, delete" in result.stdout and "leases" in result.stdout
+    assert api.objects == {}, "el preflight no crea el Lease"
+
+
+@needs_kubernetes
+def test_preflight_lock_lease_duration_must_exceed_the_longest_step(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    result = run_tasks(
+        tmp_path, [preflight_lease(api, preflight_lock_duration_seconds=500)]
+    )
+    assert result.returncode != 0 and "preflight_lock_duration_seconds" in result.stdout
+
+
+@needs_kubernetes
+def test_preflight_record_configmap_needs_permissions(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    task = role(
+        "preflight",
+        "record",
+        preflight_record_backend="configmap",
+        preflight_record_namespace="demo",
+        preflight_record_connection=conn(api),
+    )
+    assert run_tasks(tmp_path, [task]).returncode == 0
+    api.denied = {("configmaps", "patch")}
+    result = run_tasks(tmp_path, [task])
+    assert (
+        result.returncode != 0
+        and "patch" in result.stdout
+        and "configmaps" in result.stdout
+    )
+
+
+# --- deploy_record: configmap -----------------------------------------------------------------------
+
+
+def record_cm(api: FakeKubeApi, **extra: Any) -> dict[str, Any]:
+    return record_vars(
+        deploy_record_backend="configmap",
+        deploy_record_namespace="demo",
+        deploy_record_connection=conn(api),
+        **extra,
+    )
+
+
+@needs_kubernetes
+def test_record_configmap_persists_fact_and_log_and_is_idempotent(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    tasks = [
+        role("deploy_record", "start", **record_cm(api)),
+        role("deploy_record", "finish", **record_cm(api), deploy_record_result="ok"),
+    ]
+    assert run_tasks(tmp_path, tasks).returncode == 0
+    cm = api.get("configmaps", "demo", "deploy-record-app-demo")
+    assert cm
+    fact = json.loads(cm["data"]["fact"])
+    assert (
+        fact["version"] == "1.4.2"
+        and fact["artifact_checksum"] == "a" * 64
+        and fact["estado_nodo"] == "consistente"
+    )
+    assert len(cm["data"]["log"].splitlines()) == 1
+    assert cm["metadata"]["labels"]["app.kubernetes.io/managed-by"] == "deploy-record"
+    writes = [
+        r
+        for r in api.requests
+        if r[0] in ("POST", "PATCH", "PUT") and "configmaps" in r[1]
+    ]
+    again = run_tasks(tmp_path, tasks)
+    assert again.returncode == 0
+    assert [
+        r
+        for r in api.requests
+        if r[0] in ("POST", "PATCH", "PUT") and "configmaps" in r[1]
+    ] == writes, "no escribe en una corrida idéntica"
+    # start reads the previous version from the ConfigMap
+    show = [
+        role("deploy_record", "start", **record_cm(api)),
+        {
+            "ansible.builtin.debug": {
+                "msg": "previa={{ deploy_record_previous_version }} estado={{ deploy_record_previous_state }}"
+            }
+        },
+    ]
+    assert "previa=1.4.2 estado=consistente" in run_tasks(tmp_path, show).stdout
+
+
+@needs_kubernetes
+def test_record_configmap_failure_keeps_the_active_version_and_trims_the_log(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    ok = [
+        role("deploy_record", "start", **record_cm(api)),
+        role("deploy_record", "finish", **record_cm(api), deploy_record_result="ok"),
+    ]
+    assert run_tasks(tmp_path, ok).returncode == 0
+    for _ in range(3):
+        failed = [
+            role(
+                "deploy_record",
+                "start",
+                **record_cm(api, deploy_record_version="1.5.0"),
+            ),
+            role(
+                "deploy_record",
+                "finish",
+                **record_cm(
+                    api, deploy_record_version="1.5.0", deploy_record_log_max_entries=2
+                ),
+                deploy_record_result="fallido",
+            ),
+        ]
+        assert run_tasks(tmp_path, failed).returncode == 0
+    cm = api.get("configmaps", "demo", "deploy-record-app-demo")
+    assert cm
+    fact = json.loads(cm["data"]["fact"])
+    assert (
+        fact["version"] == "1.4.2"
+        and fact["resultado"] == "fallido"
+        and fact["estado_nodo"] == "incierto"
+    )
+    lines = [json.loads(x) for x in cm["data"]["log"].splitlines()]
+    assert len(lines) == 2 and all(
+        x["resultado"] == "fallido" and x["version"] == "1.5.0" for x in lines
+    )
+
+
+@needs_kubernetes
+def test_record_configmap_never_stores_secrets(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    tasks = [
+        role("deploy_record", "start", **record_cm(api)),
+        role(
+            "deploy_record",
+            "finish",
+            **record_cm(api),
+            deploy_record_result="ok",
+            deploy_record_secret_sources={"db_password": "central_provider"},
+        ),
+    ]
+    result = run_tasks(tmp_path, tasks)
+    assert result.returncode == 0
+    cm = api.get("configmaps", "demo", "deploy-record-app-demo")
+    assert cm
+    stored = json.dumps(cm)
+    assert (
+        "dummy-token-value" not in stored and "dummy-token-value" not in result.stdout
+    )
+    assert json.loads(cm["data"]["fact"])["secretos_origen"] == {
+        "db_password": "central_provider"
+    }
+
+
+@needs_kubernetes
+def test_record_configmap_write_failure_is_reported(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    api.server.shutdown()  # the simulated API stops answering: the write must fail loudly
+    api.server.server_close()
+    tasks = [
+        role("deploy_record", "finish", **record_cm(api), deploy_record_result="ok")
+    ]
+    result = run_tasks(tmp_path, tasks)
+    assert result.returncode != 0
+
+
+# --- deploy_k8s end to end (fails at the download on purpose) -----------------------------------------
+
+
+def deploy_vars(api: FakeKubeApi, work: Path, **changes: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "target": "localhost",
+        "deploy_k8s_app_name": "app-demo",
+        "deploy_k8s_namespace": "demo",
+        "deploy_k8s_environment": "dev",
+        "deploy_k8s_stack": "deploy-k8s",
+        "deploy_k8s_strategy": "rolling",
+        "deploy_k8s_artifact_url": f"{api.url}/app-demo.tar.gz",
+        "deploy_k8s_artifact_sha256": "0" * 64,
+        "deploy_k8s_manifest_kinds": ["Deployment"],
+        "deploy_k8s_render_manifests": False,
+        "deploy_k8s_restart_after_config": False,
+        "deploy_k8s_restart_targets": [],
+        "deploy_k8s_work_dir": str(work),
+        "deploy_k8s_wait_timeout": 60,
+        "deploy_k8s_cluster": {
+            "name": "demo",
+            "flavor": "vanilla",
+            "api_url": api.url,
+            "auth": "token",
+            "credential_ref": "cluster",
+            "ca_path": api.ca_path,
+        },
+        "deploy_k8s_connectivity_timeout": 5,
+        "deploy_k8s_credentials": {
+            "cluster": {"type": "bearer", "token": "dummy-token-value"}
+        },
+        "deploy_k8s_lock": {
+            "backend": "lease",
+            "name": "app-demo-deploy",
+            "namespace": "demo",
+            "lease_duration_seconds": 120,
+            "holder": "job-1234",
+        },
+        "deploy_k8s_record": {"backend": "configmap", "namespace": "demo"},
+    }
+    values.update(changes)
+    return values
+
+
+def run_deploy(
+    tmp_path: Path, values: dict[str, Any]
+) -> subprocess.CompletedProcess[str]:
+    env = {
+        **os.environ,
+        "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
+        "ANSIBLE_NOCOLOR": "1",
+    }
+    assert ANSIBLE
+    varfile = tmp_path / "vars.json"
+    varfile.write_text(json.dumps(values))
+    command = [
+        ANSIBLE,
+        "-i",
+        "inventories/dev/hosts.yml",
+        "playbooks/deploy-k8s.yml",
+        "-e",
+        f"@{varfile}",
+    ]
+    return subprocess.run(
+        command, cwd=ROOT, env=env, capture_output=True, text=True, check=False
+    )
+
+
+@pytest.fixture
+def tls_api() -> Any:
+    server = FakeKubeApi(tls=True).start()
+    yield server
+    server.stop()
+
+
+@needs_kubernetes
+def test_deploy_k8s_takes_records_and_releases_around_a_failed_deployment(
+    tmp_path: Path, tls_api: FakeKubeApi
+) -> None:
+    result = run_deploy(tmp_path, deploy_vars(tls_api, tmp_path / "work"))
+    assert result.returncode != 0
+    assert "Falló el despliegue en" in result.stdout
+    cm = tls_api.get("configmaps", "demo", "deploy-record-app-demo")
+    assert cm, "el registro queda en el ConfigMap aunque el despliegue falle"
+    assert json.loads(cm["data"]["fact"])["resultado"] == "fallido"
+    assert tls_api.get("leases", "demo", "app-demo-deploy") is None, (
+        "el lease se suelta en el always"
+    )
+    assert (
+        "dummy-token-value" not in result.stdout
+        and "dummy-token-value" not in json.dumps(cm)
+    )
+    # the lock is free again: a second run gets as far as the download too
+    again = run_deploy(tmp_path, deploy_vars(tls_api, tmp_path / "work"))
+    assert (
+        "Hay otro despliegue en curso" not in again.stdout
+        and "Falló el despliegue en" in again.stdout
+    )
+    assert (
+        len(
+            tls_api.get("configmaps", "demo", "deploy-record-app-demo")["data"][
+                "log"
+            ].splitlines()
+        )
+        == 2
+    )
+
+
+@needs_kubernetes
+def test_deploy_k8s_stops_when_another_deployment_holds_the_lease(
+    tmp_path: Path, tls_api: FakeKubeApi
+) -> None:
+    now = "2999-01-01T00:00:00.000000Z"
+    tls_api.objects[("leases", "demo", "app-demo-deploy")] = {
+        "apiVersion": "coordination.k8s.io/v1",
+        "kind": "Lease",
+        "metadata": {
+            "name": "app-demo-deploy",
+            "namespace": "demo",
+            "resourceVersion": "1",
+        },
+        "spec": {
+            "holderIdentity": "job-9999-otrojob1",
+            "leaseDurationSeconds": 900,
+            "renewTime": now,
+            "acquireTime": now,
+            "leaseTransitions": 0,
+        },
+    }
+    result = run_deploy(tmp_path, deploy_vars(tls_api, tmp_path / "work"))
+    assert result.returncode != 0
+    assert (
+        "Hay otro despliegue en curso" in result.stdout
+        and "job-9999-otrojob1" in result.stdout
+    )
+    assert tls_api.get("configmaps", "demo", "deploy-record-app-demo") is None, (
+        "no se abrió el registro ni se tocó nada"
+    )
+    assert (
+        tls_api.get("leases", "demo", "app-demo-deploy")["spec"]["holderIdentity"]
+        == "job-9999-otrojob1"
+    )
+
+
+@needs_kubernetes
+def test_deploy_k8s_preflight_refuses_a_lock_without_permissions(
+    tmp_path: Path, tls_api: FakeKubeApi
+) -> None:
+    tls_api.denied = {("leases", "create")}
+    result = run_deploy(tmp_path, deploy_vars(tls_api, tmp_path / "work"))
+    assert (
+        result.returncode != 0
+        and "Sin permiso" in result.stdout
+        and "create" in result.stdout
+    )
+    assert tls_api.get("leases", "demo", "app-demo-deploy") is None
+    assert tls_api.get("configmaps", "demo", "deploy-record-app-demo") is None
+
+
+def test_deploy_k8s_refuses_an_ephemeral_lock_directory(tmp_path: Path) -> None:
+    server = FakeKubeApi(tls=True).start()
+    try:
+        values = deploy_vars(
+            server,
+            tmp_path / "work",
+            deploy_k8s_lock={
+                "backend": "shared_volume",
+                "name": "app-demo-deploy",
+                "dir": "/tmp",
+                "lease_duration_seconds": 900,
+                "holder": "job-1",
+            },
+            deploy_k8s_record={
+                "backend": "volume",
+                "facts_dir": "/tmp/facts",
+                "log_dir": "/tmp/records",
+            },
+        )
+        result = run_deploy(tmp_path, values)
+    finally:
+        server.stop()
+    if importlib.util.find_spec("kubernetes") is None:
+        pytest.skip(
+            "el cliente Python kubernetes no está instalado: connect no puede abrir la sesión"
+        )
+    assert result.returncode != 0
+    assert "efímera" in result.stdout
+    assert not Path("/tmp/facts").exists() and not Path("/tmp/records").exists()
+
+
+def test_examples_do_not_use_tmp_for_lock_or_record() -> None:
+    files = sorted((ROOT / "vars/deploy-k8s").glob("*.yml")) + sorted(
+        (ROOT / "examples/deploy-k8s-render/vars").glob("*.yml")
+    )
+    assert files
+    for path in files:
+        values = yaml.safe_load(path.read_text())
+        lock, record = values["deploy_k8s_lock"], values["deploy_k8s_record"]
+        assert lock["backend"] in ("lease", "shared_volume"), path
+        assert record["backend"] in ("configmap", "volume"), path
+        for item in (
+            lock.get("dir", ""),
+            record.get("facts_dir", ""),
+            record.get("log_dir", ""),
+        ):
+            assert not str(item).startswith(
+                ("/tmp", "/var/tmp", "/dev/shm", "/etc/ansible")
+            ), (path, item)
+        assert lock["lease_duration_seconds"] > values["deploy_k8s_wait_timeout"], path
+        assert "host" not in lock and "stale_seconds" not in lock, path

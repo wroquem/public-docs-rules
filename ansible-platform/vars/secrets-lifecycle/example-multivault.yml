@@ -14,7 +14,7 @@ strategy_secrets_lifecycle_backend_options:
     api_url: https://admin.example.com
     username_env: SECRETS_ADMIN_USERNAME
     password_env: SECRETS_ADMIN_PASSWORD
-    auth_type: ldap  # Método de inicio de sesión que admita el gestor, por ejemplo ldap o radius.
+    auth_type: ldap  # Método de inicio de sesión: ldap o radius (se normalizan a LDAP y RADIUS) u otro que admita el gestor.
     concurrent_session: false
     validate_certs: true
     timeout: 30

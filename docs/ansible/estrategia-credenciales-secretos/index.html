@@ -200,7 +200,7 @@
 </tr>
 </tbody>
 </table>
-<p>En la API de administración, <code>auth_type</code> es el método de inicio de sesión que admita el gestor (por ejemplo <code>ldap</code> o <code>radius</code>); se usa como segmento <code>&lt;método&gt;</code> de la ruta de <code>Logon</code>.</p>
+<p>En la API de administración, <code>auth_type</code> es el método de inicio de sesión que admita el gestor (por ejemplo <code>ldap</code> o <code>radius</code>); se usa como segmento <code>&lt;método&gt;</code> de la ruta de <code>Logon</code>. Los valores <code>ldap</code> y <code>radius</code> se normalizan a <code>LDAP</code> y <code>RADIUS</code> (sin distinguir mayúsculas) tanto al escribir como al rotar; cualquier otro método se envía tal cual.</p>
 <hr>
 <h3>Escenario A — Inyectar credenciales del proveedor central a <code>deploy_k8s</code></h3>
 <h4>1. Exportar variables de entorno exactas del lookup plugin (<code>plugins/lookup/secret.py</code>)</h4>
@@ -253,13 +253,15 @@ deploy_k8s_credentials:
     token: &quot;{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}&quot;
 # Lock
 deploy_k8s_lock:
-  dir: /tmp
-  host: localhost
-  stale_seconds: 3600
+  backend: lease
+  name: app-demo-deploy
+  namespace: demo
+  lease_duration_seconds: 900
+  holder: &quot;job-{{ awx_job_id | default('manual') }}&quot;
 # Registro
 deploy_k8s_record:
-  facts_dir: /tmp/facts
-  log_dir: /tmp/records
+  backend: configmap
+  namespace: demo
 </code></pre>
 <h4>3. Variante multi-gestor en la misma corrida (<code>ansible-platform/vars/deploy-k8s/example-multivault.yml</code>)</h4>
 <p>Cuando el token del clúster vive en el proveedor central y las credenciales del repositorio de artefactos viven en un gestor compatible con KV v2, basta con indicar <code>backend</code> por campo:</p>
@@ -312,7 +314,7 @@ strategy_secrets_lifecycle_backend_options:
     api_url: https://admin.example.com
     username_env: SECRETS_ADMIN_USERNAME
     password_env: SECRETS_ADMIN_PASSWORD
-    auth_type: ldap  # Método de inicio de sesión que admita el gestor, por ejemplo ldap o radius.
+    auth_type: ldap  # Método de inicio de sesión: ldap o radius (se normalizan a LDAP y RADIUS) u otro que admita el gestor.
     concurrent_session: false
     validate_certs: true
     timeout: 30

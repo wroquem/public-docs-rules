@@ -258,3 +258,84 @@ argument_specs:
           Versiones admitidas. En Windows, el año que aparece en el nombre del sistema (2022, 2025); en Linux, la
           versión mayor (9, 10). Si se omite, no se comprueba la versión.
         elements: str
+  lock:
+    short_description: Exige que el backend del lock sea compartido, persistente y accesible.
+    author:
+      - Equipo de plataforma
+    options:
+      preflight_lock_backend:
+        type: str
+        required: true
+        choices:
+          - lease
+          - shared_volume
+        description: Backend del lock (lease o shared_volume).
+      preflight_lock_name:
+        type: str
+        required: true
+        description: 'Nombre del Lease o prefijo del archivo de lock. Patrón: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$.'
+      preflight_lock_duration_seconds:
+        type: int
+        required: true
+        description: Vigencia del lease en segundos; debe ser de 30 o más y mayor que preflight_lock_min_duration_seconds.
+      preflight_lock_min_duration_seconds:
+        type: int
+        required: false
+        description: >-
+          Segundos que la vigencia debe superar: el paso más largo entre dos renovaciones, por ejemplo deploy_k8s_wait_timeout.
+          Si se omite, 0.
+      preflight_lock_namespace:
+        type: str
+        required: false
+        description: Namespace del Lease. Obligatorio con lease.
+      preflight_lock_connection:
+        type: dict
+        required: false
+        no_log: true
+        description: Sesión con el clúster (la de k8s_ops.connect). Obligatoria con lease; nunca se imprime.
+      preflight_lock_dir:
+        type: path
+        required: false
+        description: >-
+          Directorio del lock. Obligatorio con shared_volume. Patrón: ^/. Debe existir, estar en un punto de montaje distinto
+          de la raíz del contenedor y no ser una ruta efímera.
+      preflight_ephemeral_paths:
+        type: list
+        elements: path
+        required: false
+        description: >-
+          Rutas efímeras adicionales (por ejemplo el directorio de trabajo del despliegue y el del proyecto). Siempre se
+          rechazan /tmp, /var/tmp, /dev/shm, /run, /runner y /home/runner.
+  record:
+    short_description: Exige que el destino del registro de despliegues sea persistente y accesible.
+    author:
+      - Equipo de plataforma
+    options:
+      preflight_record_backend:
+        type: str
+        required: true
+        choices:
+          - configmap
+          - volume
+        description: Destino del registro (configmap o volume).
+      preflight_record_namespace:
+        type: str
+        required: false
+        description: Namespace del ConfigMap. Obligatorio con configmap.
+      preflight_record_connection:
+        type: dict
+        required: false
+        no_log: true
+        description: Sesión con el clúster (la de k8s_ops.connect). Obligatoria con configmap; nunca se imprime.
+      preflight_record_dirs:
+        type: list
+        elements: path
+        required: false
+        description: >-
+          Directorios del fact y del log. Obligatorios con volume; cada uno debe existir, estar en un punto de montaje
+          distinto de la raíz del contenedor y no ser una ruta efímera.
+      preflight_ephemeral_paths:
+        type: list
+        elements: path
+        required: false
+        description: Rutas efímeras adicionales; ver el entry point lock.

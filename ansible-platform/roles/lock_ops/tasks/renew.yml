@@ -1,0 +1,61 @@
+---
+# --------------------------------------------------------------------------------------------------
+# lock_ops | renew: Renueva el lock del despliegue mientras esta corrida siga siendo su dueña.
+#
+# Cuándo usarla: Antes de cada paso largo del despliegue, para que el lease no venza mientras el job corre.
+# Cómo funciona: Actualiza renewTime solo si el dueño del lease sigue siendo lock_ops_holder, con el resourceVersion
+#   (o la generación) leído. Si el dueño cambió o el lock desapareció, falla con «Se perdió el lock del
+#   despliegue» y deja lock_ops_lost en true: la estrategia no debe seguir tocando objetos.
+#
+# Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
+#   Obligatorias: lock_ops_backend, lock_ops_name, lock_ops_holder
+#   Opcionales: lock_ops_namespace y lock_ops_connection (lease), lock_ops_dir (shared_volume)
+# Salida: lock_ops_expires_at (momento en que vence si no se renueva) y lock_ops_lost.
+#
+# Ejemplo (tarea de una estrategia, con valores reales):
+#   - name: Pagos | Renovar el lock del despliegue
+#     ansible.builtin.include_role:
+#       name: lock_ops
+#       tasks_from: renew
+#     vars:
+#       lock_ops_backend: lease
+#       lock_ops_name: pagos-api-deploy
+#       lock_ops_namespace: pagos-prod
+#       lock_ops_holder: job-1234-ab12cd34
+#       lock_ops_connection: '{{ k8s_ops_session }}'
+# --------------------------------------------------------------------------------------------------
+- name: Lock_ops | Validar patrones
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Lock_ops | Renovar el lock
+  deploy_lock:
+    action: renew
+    backend: "{{ lock_ops_backend }}"
+    name: "{{ lock_ops_name }}"
+    namespace: "{{ lock_ops_namespace | default(omit) }}"
+    dir: "{{ lock_ops_dir | default(omit) }}"
+    holder: "{{ lock_ops_holder }}"
+    host: "{{ (lock_ops_connection | default({})).host | default(omit) }}"
+    api_key: "{{ (lock_ops_connection | default({})).api_key | default(omit) }}"
+    ca_cert: "{{ (lock_ops_connection | default({})).ca_cert | default(omit) }}"
+    client_cert: "{{ (lock_ops_connection | default({})).client_cert | default(omit) }}"
+    client_key: "{{ (lock_ops_connection | default({})).client_key | default(omit) }}"
+    kubeconfig: "{{ (lock_ops_connection | default({})).kubeconfig | default(omit) }}"
+    validate_certs: true
+  register: __lock_ops_result
+  failed_when: false
+  changed_when: false
+  check_mode: false
+
+- name: Lock_ops | Anotar si se perdió el lock
+  ansible.builtin.set_fact:
+    lock_ops_lost: "{{ __lock_ops_result.lock_lost | default(false) | bool }}"
+
+- name: Lock_ops | Fallar si no se pudo renovar
+  ansible.builtin.fail:
+    msg: "{{ __lock_ops_result.msg | default('El módulo deploy_lock no devolvió resultado.') }}"
+  when: not (__lock_ops_result.acquired | default(false) | bool)
+
+- name: Lock_ops | Publicar la nueva expiración
+  ansible.builtin.set_fact:
+    lock_ops_expires_at: "{{ __lock_ops_result.expires_at }}"

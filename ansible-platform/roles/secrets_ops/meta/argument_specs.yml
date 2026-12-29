@@ -55,7 +55,8 @@ argument_specs:
           Opciones de conexión de cada gestor de la cadena, indexadas por backend (central_provider, kv_v2 o env),
           incluida la verificación TLS. En central_provider, la lectura usa url, app_id, validate_certs y timeout
           (más client_cert, client_key y reason opcionales); la escritura y la rotación usan api_url, username_env,
-          password_env, auth_type, concurrent_session, validate_certs y timeout.
+          password_env, auth_type (ldap y radius se normalizan a LDAP y RADIUS; otro método se envía tal cual),
+          concurrent_session, validate_certs y timeout.
       secrets_ops_warn_before_days:
         type: int
         required: true

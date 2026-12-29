@@ -1,15 +1,16 @@
 ---
 # --------------------------------------------------------------------------------------------------
-# lock_ops | release: Suelta el lock si lo tiene el dueño indicado.
+# lock_ops | release: Suelta el lock solo si lo tiene la corrida indicada.
 #
 # Cuándo usarla: En el always de la estrategia, para soltar el lock que tomó esta corrida.
-# Cómo funciona: Suelta el lock solo si es del dueño indicado: una corrida que no lo tomó nunca borra el de
-#   otra.
+# Cómo funciona: Suelta el lock solo si el dueño del lease es lock_ops_holder: con el backend lease borra el Lease
+#   con la precondición del resourceVersion leído; con shared_volume publica una generación sin dueño. Una corrida
+#   que no lo tomó, o a la que se lo quitaron, nunca borra el de otra y no falla.
 #
 # Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
-#   Obligatorias: lock_ops_path, lock_ops_owner
-#   Opcionales: ninguna
-# Salida: Ninguna; borra el lock si es de este dueño.
+#   Obligatorias: lock_ops_backend, lock_ops_name, lock_ops_holder
+#   Opcionales: lock_ops_namespace y lock_ops_connection (lease), lock_ops_dir (shared_volume)
+# Salida: lock_ops_released (true si esta corrida soltó el lock).
 #
 # Ejemplo (tarea de una estrategia, con valores reales):
 #   - name: Pagos | Soltar el lock del despliegue
@@ -17,25 +18,40 @@
 #       name: lock_ops
 #       tasks_from: release
 #     vars:
-#       lock_ops_path: /var/lock/despliegues/pagos-api
-#       lock_ops_owner: run-20261129-2315
+#       lock_ops_backend: lease
+#       lock_ops_name: pagos-api-deploy
+#       lock_ops_namespace: pagos-prod
+#       lock_ops_holder: job-1234-ab12cd34
+#       lock_ops_connection: '{{ k8s_ops_session }}'
 # --------------------------------------------------------------------------------------------------
 - name: Lock_ops | Validar patrones
   ansible.builtin.import_tasks: validate.yml
 
-- name: Lock_ops | Leer el dueño del lock
-  ansible.builtin.slurp:
-    src: "{{ __lock_ops_owner_file }}"
-  register: __lock_ops_current
-  failed_when: false
-  check_mode: false
-
 - name: Lock_ops | Soltar el lock
-  ansible.builtin.file:
-    path: "{{ lock_ops_path }}"
-    state: absent
+  deploy_lock:
+    action: release
+    backend: "{{ lock_ops_backend }}"
+    name: "{{ lock_ops_name }}"
+    namespace: "{{ lock_ops_namespace | default(omit) }}"
+    dir: "{{ lock_ops_dir | default(omit) }}"
+    holder: "{{ lock_ops_holder }}"
+    host: "{{ (lock_ops_connection | default({})).host | default(omit) }}"
+    api_key: "{{ (lock_ops_connection | default({})).api_key | default(omit) }}"
+    ca_cert: "{{ (lock_ops_connection | default({})).ca_cert | default(omit) }}"
+    client_cert: "{{ (lock_ops_connection | default({})).client_cert | default(omit) }}"
+    client_key: "{{ (lock_ops_connection | default({})).client_key | default(omit) }}"
+    kubeconfig: "{{ (lock_ops_connection | default({})).kubeconfig | default(omit) }}"
+    validate_certs: true
+  register: __lock_ops_result
+  failed_when: false
   changed_when: false
   check_mode: false
-  when:
-    - __lock_ops_current.content is defined
-    - (__lock_ops_current.content | b64decode | trim) == lock_ops_owner
+
+- name: Lock_ops | Fallar si no se pudo soltar el lock
+  ansible.builtin.fail:
+    msg: "No se pudo soltar el lock: {{ __lock_ops_result.msg | default('el módulo deploy_lock no devolvió resultado.') }}"
+  when: __lock_ops_result.released is not defined
+
+- name: Lock_ops | Publicar si se soltó
+  ansible.builtin.set_fact:
+    lock_ops_released: "{{ __lock_ops_result.released | default(false) | bool }}"

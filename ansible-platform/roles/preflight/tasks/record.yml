@@ -1,0 +1,113 @@
+---
+# --------------------------------------------------------------------------------------------------
+# preflight | record: Exige que el destino del registro de despliegues sea persistente y accesible.
+#
+# Cuándo usarla: Al inicio de la estrategia, antes de abrir el registro, para no perder el fact ni el log al terminar el
+#   contenedor del Execution Environment.
+# Cómo funciona: Con el destino configmap comprueba, con la sesión del clúster, los permisos get, create, update y patch
+#   sobre configmaps en su namespace (revisión de acceso). Con volume exige, para cada directorio, las mismas reglas que
+#   el lock en volumen: existe, es un punto de montaje (o está dentro de uno) distinto de la raíz del contenedor y de
+#   tipo no efímero, no es una ruta efímera y se puede escribir. Solo lee y comprueba, así que corre también en --check.
+#
+# Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
+#   Obligatorias: preflight_record_backend
+#   Opcionales: preflight_record_namespace y preflight_record_connection (configmap), preflight_record_dirs (volume),
+#     preflight_ephemeral_paths
+# Salida: Ninguna; falla si el destino no es persistente o no hay acceso.
+#
+# Ejemplo (tarea de una estrategia, con valores reales):
+#   - name: Pagos | Exigir un registro persistente
+#     ansible.builtin.include_role:
+#       name: preflight
+#       tasks_from: record
+#     vars:
+#       preflight_record_backend: configmap
+#       preflight_record_namespace: pagos-prod
+#       preflight_record_connection: '{{ k8s_ops_session }}'
+# --------------------------------------------------------------------------------------------------
+- name: Preflight | Validar entradas
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Preflight | Exigir un destino de registro válido
+  ansible.builtin.assert:
+    that: preflight_record_backend in ['configmap', 'volume']
+    fail_msg: "preflight_record_backend debe ser configmap o volume."
+    quiet: true
+
+- name: Preflight | Exigir los datos del destino
+  ansible.builtin.assert:
+    that:
+      - preflight_record_backend != 'configmap' or (preflight_record_namespace is defined and preflight_record_connection is defined)
+      - preflight_record_backend != 'volume' or (preflight_record_dirs is defined and preflight_record_dirs | length > 0)
+    fail_msg: "Con configmap se exigen preflight_record_namespace y preflight_record_connection; con volume, preflight_record_dirs."
+    quiet: true
+
+- name: Preflight | Comprobar los permisos sobre los ConfigMap
+  kubernetes.core.k8s:
+    host: "{{ (preflight_record_connection | default({})).host | default(omit) }}"
+    api_key: "{{ (preflight_record_connection | default({})).api_key | default(omit) }}"
+    ca_cert: "{{ (preflight_record_connection | default({})).ca_cert | default(omit) }}"
+    client_cert: "{{ (preflight_record_connection | default({})).client_cert | default(omit) }}"
+    client_key: "{{ (preflight_record_connection | default({})).client_key | default(omit) }}"
+    kubeconfig: "{{ (preflight_record_connection | default({})).kubeconfig | default(omit) }}"
+    validate_certs: true
+    state: present
+    definition:
+      apiVersion: authorization.k8s.io/v1
+      kind: SelfSubjectAccessReview
+      spec:
+        resourceAttributes:
+          namespace: "{{ preflight_record_namespace }}"
+          group: ""
+          resource: configmaps
+          verb: "{{ item }}"
+  loop: [get, create, update, patch]
+  register: __preflight_record_access
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  when: preflight_record_backend == 'configmap'
+
+- name: Preflight | Exigir permisos sobre los ConfigMap
+  ansible.builtin.assert:
+    that:
+      - item.result is defined
+      - item.result.status.allowed | default(false) | bool
+    fail_msg: >-
+      Sin permiso para {{ item.item }} sobre configmaps en el namespace {{ preflight_record_namespace }}
+      ({{ item.msg | default('acceso denegado') }}).
+    quiet: true
+  loop: "{{ __preflight_record_access.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: preflight_record_backend == 'configmap'
+
+- name: Preflight | Comprobar que cada directorio del registro sea un volumen persistente
+  ansible.builtin.include_tasks: volume.yml
+  vars:
+    __preflight_volume_path: "{{ item }}"
+    __preflight_volume_label: registro
+  loop: "{{ preflight_record_dirs | unique }}"
+  when: preflight_record_backend == 'volume'
+
+- name: Preflight | Comprobar que se puede escribir en el directorio del registro
+  ansible.builtin.tempfile:
+    state: file
+    path: "{{ item }}"
+    prefix: .preflight-
+  register: __preflight_record_probe
+  changed_when: false
+  check_mode: false
+  loop: "{{ preflight_record_dirs | unique }}"
+  when: preflight_record_backend == 'volume'
+
+- name: Preflight | Borrar el archivo de prueba
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  changed_when: false
+  check_mode: false
+  loop: "{{ __preflight_record_probe.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: preflight_record_backend == 'volume'

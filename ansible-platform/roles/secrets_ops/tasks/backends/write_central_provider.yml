@@ -32,7 +32,7 @@
       ansible.builtin.uri:
         url: >-
           {{ __admin.api_url | regex_replace('/+$', '') }}/PasswordVault/API/Auth/{{
-           {'ldap': 'LDAP'}.get(__admin.auth_type, __admin.auth_type) }}/Logon
+           __admin.auth_type | central_auth_type }}/Logon
         method: POST
         body_format: json
         body:

@@ -6,12 +6,38 @@
       - deploy_record_app is match('^[a-z0-9]+(-[a-z0-9]+)*$')
       - deploy_record_version is match('^\d+\.\d+\.\d+$')
       - deploy_record_artifact_checksum is match('^[0-9a-f]{64}$')
+    fail_msg: "deploy_record_app debe ser kebab-case, deploy_record_version semver y deploy_record_artifact_checksum sha256."
+    quiet: true
+
+- name: Deploy_record | Exigir un destino de registro válido
+  ansible.builtin.assert:
+    that:
+      - (deploy_record_backend | default('volume')) in ['volume', 'configmap']
+    fail_msg: "deploy_record_backend debe ser volume o configmap."
+    quiet: true
+
+- name: Deploy_record | Exigir los directorios del destino volume
+  ansible.builtin.assert:
+    that:
+      - deploy_record_facts_dir is defined
+      - deploy_record_log_dir is defined
       - deploy_record_facts_dir is match('^(/|[A-Za-z]:)')
       - deploy_record_log_dir is match('^(/|[A-Za-z]:)')
-    fail_msg: >-
-      deploy_record_app debe ser kebab-case, deploy_record_version semver, deploy_record_artifact_checksum sha256
-      y los directorios absolutos (de Linux o de Windows).
+    fail_msg: "Con deploy_record_backend volume se exigen deploy_record_facts_dir y deploy_record_log_dir absolutos (de Linux o de Windows)."
     quiet: true
+  when: (deploy_record_backend | default('volume')) == 'volume'
+
+- name: Deploy_record | Exigir los datos del destino configmap
+  ansible.builtin.assert:
+    that:
+      - deploy_record_namespace is defined
+      - deploy_record_namespace is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+      - deploy_record_connection is defined
+      - deploy_record_connection is mapping
+      - deploy_record_connection | length > 0
+    fail_msg: "Con deploy_record_backend configmap se exigen deploy_record_namespace (DNS-1123) y deploy_record_connection (la sesión de k8s_ops.connect)."
+    quiet: true
+  when: (deploy_record_backend | default('volume')) == 'configmap'
 
 - name: Deploy_record | Exigir un colector https y una CA absoluta
   ansible.builtin.assert:
@@ -38,14 +64,23 @@
     fail_msg: deploy_record_logrotate_dir debe ser absoluto cuando se activa logrotate.
     quiet: true
 
+- name: Deploy_record | Validar el máximo de líneas del registro en ConfigMap
+  ansible.builtin.assert:
+    that: deploy_record_log_max_entries is not defined or deploy_record_log_max_entries | int > 0
+    fail_msg: deploy_record_log_max_entries debe ser un entero positivo.
+    quiet: true
+
 - name: Deploy_record | Fijar la identidad y las rutas del registro
   ansible.builtin.set_fact:
-    __deploy_record_fact_file: "{{ deploy_record_facts_dir }}/deploy_{{ deploy_record_app }}.fact"
-    __deploy_record_log_file: "{{ deploy_record_log_dir }}/{{ deploy_record_app }}.log"
-    # run_id llega como extra var; sin él se usa ANSIBLE_RUN_ID y, si tampoco existe, la marca manual.
+    __deploy_record_backend: "{{ deploy_record_backend | default('volume') }}"
+    __deploy_record_fact_file: "{{ deploy_record_facts_dir | default('') }}/deploy_{{ deploy_record_app }}.fact"
+    __deploy_record_log_file: "{{ deploy_record_log_dir | default('') }}/{{ deploy_record_app }}.log"
+    __deploy_record_cm_name: "deploy-record-{{ deploy_record_app }}"
+    __deploy_record_max_entries: "{{ deploy_record_log_max_entries if deploy_record_log_max_entries is defined else 200 }}"
     __deploy_record_max_bytes: "{{ deploy_record_log_max_bytes if deploy_record_log_max_bytes is defined else 10485760 }}"
     __deploy_record_keep: "{{ deploy_record_log_keep if deploy_record_log_keep is defined else 5 }}"
     __deploy_record_logrotate: "{{ deploy_record_logrotate if deploy_record_logrotate is defined else false }}"
+    # run_id llega como extra var; sin él se usa ANSIBLE_RUN_ID y, si tampoco existe, la marca manual.
     deploy_record_run_id: "{{ run_id if run_id is defined else (lookup('ansible.builtin.env', 'ANSIBLE_RUN_ID') or 'manual') }}"
 
 - name: Deploy_record | Leer el fact local anterior
@@ -53,34 +88,68 @@
     path: "{{ __deploy_record_fact_file }}"
   register: __deploy_record_stat
   check_mode: false
+  when: __deploy_record_backend == 'volume'
 
 - name: Deploy_record | Leer el contenido del fact anterior
   ansible.builtin.slurp:
     src: "{{ __deploy_record_fact_file }}"
   register: __deploy_record_slurp
   check_mode: false
-  when: __deploy_record_stat.stat.exists
+  when: __deploy_record_backend == 'volume' and __deploy_record_stat.stat.exists
+
+# El ConfigMap lleva el fact en data.fact y el log en data.log. No se imprime: solo lleva el contenido del registro.
+- name: Deploy_record | Leer el ConfigMap del registro
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: ConfigMap
+    name: "{{ __deploy_record_cm_name }}"
+    namespace: "{{ deploy_record_namespace }}"
+    host: "{{ (deploy_record_connection | default({})).host | default(omit) }}"
+    api_key: "{{ (deploy_record_connection | default({})).api_key | default(omit) }}"
+    ca_cert: "{{ (deploy_record_connection | default({})).ca_cert | default(omit) }}"
+    client_cert: "{{ (deploy_record_connection | default({})).client_cert | default(omit) }}"
+    client_key: "{{ (deploy_record_connection | default({})).client_key | default(omit) }}"
+    kubeconfig: "{{ (deploy_record_connection | default({})).kubeconfig | default(omit) }}"
+    validate_certs: true
+  register: __deploy_record_cm
+  check_mode: false
+  when: __deploy_record_backend == 'configmap'
+
+# Origen único del estado anterior, sea cual sea el destino: existe o no y su texto JSON.
+- name: Deploy_record | Reunir el estado anterior
+  ansible.builtin.set_fact:
+    __deploy_record_exists: >-
+      {{ __deploy_record_stat.stat.exists if __deploy_record_backend == 'volume'
+         else ((__deploy_record_cm.resources | length > 0) and (__deploy_record_cm.resources[0].data | default({})).fact is defined) }}
+    __deploy_record_raw: >-
+      {{ (__deploy_record_slurp.content | b64decode) if __deploy_record_backend == 'volume' and __deploy_record_stat.stat.exists
+         else ((__deploy_record_cm.resources[0].data | default({})).fact | default('')
+               if __deploy_record_backend == 'configmap' and __deploy_record_cm.resources | length > 0 else '') }}
+    __deploy_record_cm_log: >-
+      {{ ((__deploy_record_cm.resources[0].data | default({})).log | default('')
+          if __deploy_record_backend == 'configmap' and __deploy_record_cm.resources | length > 0 else '') }}
 
 # Un fact ilegible (escritura cortada, edición a mano) no debe romper el cierre en el always: se trata como
 # si no hubiera registro anterior y se avisa. Solo se lee como JSON si tiene forma de objeto JSON.
 - name: Deploy_record | Comprobar que el fact anterior se puede leer
   ansible.builtin.set_fact:
     __deploy_record_parsable: >-
-      {{ __deploy_record_stat.stat.exists
-         and ((__deploy_record_slurp.content | b64decode) is match('(?s)^\s*\{.*\}\s*$')) }}
+      {{ __deploy_record_exists | bool and (__deploy_record_raw is match('(?s)^\s*\{.*\}\s*$')) }}
 
 - name: Deploy_record | Publicar la versión anterior
   ansible.builtin.set_fact:
-    deploy_record_fact_exists: "{{ __deploy_record_stat.stat.exists }}"
-    deploy_record_fact_corrupt: "{{ __deploy_record_stat.stat.exists and not (__deploy_record_parsable | bool) }}"
+    deploy_record_fact_exists: "{{ __deploy_record_exists | bool }}"
+    deploy_record_fact_corrupt: "{{ __deploy_record_exists | bool and not (__deploy_record_parsable | bool) }}"
     deploy_record_previous_version: >-
-      {{ (__deploy_record_slurp.content | b64decode | from_json).get('version', '') if __deploy_record_parsable | bool else '' }}
+      {{ (__deploy_record_raw | from_json).get('version', '') if __deploy_record_parsable | bool else '' }}
     deploy_record_previous_state: >-
-      {{ (__deploy_record_slurp.content | b64decode | from_json).get('estado_nodo', 'consistente') if __deploy_record_parsable | bool else 'incierto' }}
+      {{ (__deploy_record_raw | from_json).get('estado_nodo', 'consistente') if __deploy_record_parsable | bool else 'incierto' }}
     deploy_record_previous_checksum: >-
-      {{ (__deploy_record_slurp.content | b64decode | from_json).get('artifact_checksum', '') if __deploy_record_parsable | bool else '' }}
+      {{ (__deploy_record_raw | from_json).get('artifact_checksum', '') if __deploy_record_parsable | bool else '' }}
 
 - name: Deploy_record | Avisar que el fact anterior no se pudo leer
   ansible.builtin.debug:
-    msg: "AVISO: {{ __deploy_record_fact_file }} no es un JSON válido; se trata como si no hubiera registro anterior y se reescribe."
+    msg: >-
+      AVISO: el fact anterior de {{ __deploy_record_fact_file if __deploy_record_backend == 'volume' else __deploy_record_cm_name }}
+      no es un JSON válido; se trata como si no hubiera registro anterior y se reescribe.
   when: deploy_record_fact_corrupt | bool

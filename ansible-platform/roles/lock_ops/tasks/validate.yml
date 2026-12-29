@@ -1,16 +1,40 @@
 ---
-- name: Lock_ops | Exigir una ruta absoluta
+- name: Lock_ops | Exigir un backend, un nombre y un dueño válidos
   ansible.builtin.assert:
-    that: "lock_ops_path is match('^/')"
-    fail_msg: "lock_ops_path debe ser absoluto (patrón ^/)."
+    that:
+      - lock_ops_backend in ['lease', 'shared_volume']
+      - lock_ops_name is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+      - lock_ops_name | length <= 63
+      - lock_ops_holder is match('^[A-Za-z0-9_.:-]{1,128}$')
+    fail_msg: >-
+      lock_ops_backend debe ser lease o shared_volume, lock_ops_name cumplir ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ (hasta 63
+      caracteres) y lock_ops_holder cumplir ^[A-Za-z0-9_.:-]{1,128}$.
     quiet: true
 
-- name: Lock_ops | Exigir un dueño válido
+- name: Lock_ops | Exigir los datos del backend lease
   ansible.builtin.assert:
-    that: "lock_ops_owner is match('^[A-Za-z0-9_.:-]+$')"
-    fail_msg: "lock_ops_owner debe cumplir ^[A-Za-z0-9_.:-]+$."
+    that:
+      - lock_ops_namespace is defined
+      - lock_ops_namespace is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+      - lock_ops_connection is defined
+      - lock_ops_connection is mapping
+      - lock_ops_connection | length > 0
+    fail_msg: "Con lock_ops_backend lease se exigen lock_ops_namespace (DNS-1123) y lock_ops_connection (la sesión de k8s_ops.connect)."
     quiet: true
+  when: lock_ops_backend == 'lease'
 
-- name: Lock_ops | Fijar el archivo del dueño
-  ansible.builtin.set_fact:
-    __lock_ops_owner_file: "{{ lock_ops_path }}/owner"
+- name: Lock_ops | Exigir los datos del backend shared_volume
+  ansible.builtin.assert:
+    that:
+      - lock_ops_dir is defined
+      - lock_ops_dir is match('^/')
+    fail_msg: "Con lock_ops_backend shared_volume se exige lock_ops_dir absoluto (patrón ^/)."
+    quiet: true
+  when: lock_ops_backend == 'shared_volume'
+
+- name: Lock_ops | Exigir una vigencia válida
+  ansible.builtin.assert:
+    that: lock_ops_lease_duration_seconds | int >= 30
+    fail_msg: "lock_ops_lease_duration_seconds debe ser un entero de 30 o más."
+    quiet: true
+  when: lock_ops_lease_duration_seconds is defined

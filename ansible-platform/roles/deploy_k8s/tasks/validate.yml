@@ -16,18 +16,50 @@
         deploy_k8s_manifest_kinds is not string and deploy_k8s_manifest_kinds | length > 0
       - target is string and target | length > 0
       - ansible_connection is defined and ansible_connection == 'local'
-      - deploy_k8s_lock.host == inventory_hostname or deploy_k8s_lock.host == 'localhost'
       - deploy_k8s_app_name is match('^[a-z0-9]+(-[a-z0-9]+)*$')
       - deploy_k8s_namespace is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
       - deploy_k8s_environment is match('^[a-z0-9]+(-[a-z0-9]+)*$')
       - deploy_k8s_artifact_url is match('^https?://')
       - deploy_k8s_artifact_sha256 is match('^[0-9a-f]{64}$')
       - deploy_k8s_work_dir is match('^/')
-      - deploy_k8s_lock.dir is match('^/')
-      - deploy_k8s_lock.host is match('^[A-Za-z0-9_.-]+$')
       - deploy_k8s_health.url is not defined or (deploy_k8s_health.retries is defined and deploy_k8s_health.delay is defined)
     fail_msg: Entradas de despliegue inválidas.
     quiet: true
+- name: Deploy_k8s | Exigir un lock válido
+  ansible.builtin.assert:
+    that:
+      - (deploy_k8s_lock.backend | default('lease')) in ['lease', 'shared_volume']
+      - deploy_k8s_lock.name is defined and deploy_k8s_lock.name is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+      - deploy_k8s_lock.name | length <= 63
+      - deploy_k8s_lock.holder is defined and deploy_k8s_lock.holder is match('^[A-Za-z0-9_.:-]{1,64}$')
+      - deploy_k8s_lock.lease_duration_seconds is defined and deploy_k8s_lock.lease_duration_seconds | int >= 30
+      - >-
+        (deploy_k8s_lock.backend | default('lease')) != 'lease' or
+        (deploy_k8s_lock.namespace | default(deploy_k8s_namespace)) is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+      - >-
+        (deploy_k8s_lock.backend | default('lease')) != 'shared_volume' or
+        (deploy_k8s_lock.dir is defined and deploy_k8s_lock.dir is match('^/'))
+    fail_msg: >-
+      deploy_k8s_lock inválido: backend lease o shared_volume; name DNS-1123 de hasta 63 caracteres; holder
+      ^[A-Za-z0-9_.:-]{1,64}$; lease_duration_seconds de 30 o más; namespace (lease) DNS-1123; dir (shared_volume) absoluto.
+    quiet: true
+
+- name: Deploy_k8s | Exigir un registro válido
+  ansible.builtin.assert:
+    that:
+      - (deploy_k8s_record.backend | default('configmap')) in ['configmap', 'volume']
+      - >-
+        (deploy_k8s_record.backend | default('configmap')) != 'configmap' or
+        (deploy_k8s_record.namespace | default(deploy_k8s_namespace)) is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+      - >-
+        (deploy_k8s_record.backend | default('configmap')) != 'volume' or
+        (deploy_k8s_record.facts_dir is defined and deploy_k8s_record.facts_dir is match('^/') and
+         deploy_k8s_record.log_dir is defined and deploy_k8s_record.log_dir is match('^/'))
+    fail_msg: >-
+      deploy_k8s_record inválido: backend configmap o volume; namespace (configmap) DNS-1123; facts_dir y log_dir (volume)
+      absolutos.
+    quiet: true
+
 - name: Deploy_k8s | Rechazar credenciales en variables de ejecución
   ansible.builtin.assert:
     that: vars[item] is not defined or not vars[item]
