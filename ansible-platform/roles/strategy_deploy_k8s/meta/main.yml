@@ -8,4 +8,7 @@ galaxy_info:
     - name: EL
       versions: ['9']
   galaxy_tags: [deploy, strategy]
-dependencies: []
+dependencies:
+  - role: inventory_guard_ops
+    inventory_guard_ops_environment_var: deploy_k8s_environment
+    inventory_guard_ops_compare_environment: true

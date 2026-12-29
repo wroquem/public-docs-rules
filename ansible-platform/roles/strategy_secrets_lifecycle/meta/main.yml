@@ -4,4 +4,7 @@ galaxy_info:
   description: Auditoría y rotación de secretos.
   license: proprietary
   min_ansible_version: '2.18'
-dependencies: []
+dependencies:
+  - role: inventory_guard_ops
+    inventory_guard_ops_environment_var: deploy_k8s_environment
+    inventory_guard_ops_compare_environment: false

@@ -788,7 +788,7 @@ def test_record_configmap_write_failure_is_reported(
     assert result.returncode != 0
 
 
-# --- deploy_k8s end to end (fails at the download on purpose) -----------------------------------------
+# --- strategy_deploy_k8s end to end (fails at the download on purpose) -----------------------------------------
 
 
 def deploy_vars(api: FakeKubeApi, work: Path, **changes: Any) -> dict[str, Any]:
@@ -1197,7 +1197,7 @@ def wait_in_steps(
     return [
         deploy_facts(api, holder, interval, deploy_k8s_wait_timeout=wait_timeout),
         *attempt(
-            role("deploy_k8s", "wait_workload"),
+            role("strategy_deploy_k8s", "wait_workload"),
             " lost={{ lock_ops_lost | default(false) }}",
         ),
     ]
@@ -1358,7 +1358,7 @@ def test_health_retries_are_split_and_the_lock_is_renewed_between_steps(
     tasks = [
         deploy_facts(api, "job-1-aaaaaaaa", 4),
         health,
-        *attempt(role("deploy_k8s", "health")),
+        *attempt(role("strategy_deploy_k8s", "health")),
     ]
     result = run_tasks(tmp_path, tasks)
     assert result.returncode == 0, result.stdout
@@ -1428,7 +1428,11 @@ def test_health_that_answers_in_the_first_step_skips_the_rest(
     }
     result = run_tasks(
         tmp_path,
-        [deploy_facts(api, "job-1-aaaaaaaa", 4), health, role("deploy_k8s", "health")],
+        [
+            deploy_facts(api, "job-1-aaaaaaaa", 4),
+            health,
+            role("strategy_deploy_k8s", "health"),
+        ],
     )
     assert result.returncode == 0, result.stdout
     assert result.stdout.count("TASK [flow_ops : Flow_ops | Consultar la URL]") == 1
@@ -1465,7 +1469,7 @@ def test_health_counts_actual_requests(
         [
             deploy_facts(api, "job-1-aaaaaaaa", interval),
             health,
-            *attempt(role("deploy_k8s", "health")),
+            *attempt(role("strategy_deploy_k8s", "health")),
         ],
     )
     assert result.returncode == 0 and "FALLO:" in result.stdout, result.stdout
@@ -1486,7 +1490,9 @@ def test_health_counts_actual_requests(
     "case", ["owned", "lost", "lost_on_renew", "unacquired", "error"]
 )
 def test_close_checks_lock_before_record(tmp_path: Path, case: str) -> None:
-    main = yaml.safe_load((ROOT / "roles/deploy_k8s/tasks/main.yml").read_text())
+    main = yaml.safe_load(
+        (ROOT / "roles/strategy_deploy_k8s/tasks/main.yml").read_text()
+    )
     protected = next(
         task
         for group in main
@@ -1500,7 +1506,7 @@ def test_close_checks_lock_before_record(tmp_path: Path, case: str) -> None:
     role_dir = tmp_path / "roles" / "close_test" / "tasks"
     role_dir.mkdir(parents=True)
     for name in ("renew_lock.yml", "release_lock.yml"):
-        shutil.copy(ROOT / "roles/deploy_k8s/tasks" / name, role_dir / name)
+        shutil.copy(ROOT / "roles/strategy_deploy_k8s/tasks" / name, role_dir / name)
     (role_dir / "main.yml").write_text(
         yaml.safe_dump(
             [protected, {"ansible.builtin.include_tasks": "release_lock.yml"}]
@@ -1546,7 +1552,9 @@ def test_close_checks_lock_before_record(tmp_path: Path, case: str) -> None:
 def test_health_preflight_checks_full_step(
     tmp_path: Path, api: FakeKubeApi, timeout: int, accepted: bool
 ) -> None:
-    main = yaml.safe_load((ROOT / "roles/deploy_k8s/tasks/main.yml").read_text())
+    main = yaml.safe_load(
+        (ROOT / "roles/strategy_deploy_k8s/tasks/main.yml").read_text()
+    )
     task = next(
         item
         for item in main
@@ -1644,12 +1652,18 @@ def test_inventory_environment_is_checked_before_connectivity(
 
 def test_dev_inventory_passes_preflight(tmp_path: Path, api: FakeKubeApi) -> None:
     result = run_deploy(tmp_path, deploy_vars(api, tmp_path))
-    assert "TASK [Comparar ambientes antes de resolver credenciales]" in result.stdout
+    assert (
+        "TASK [inventory_guard_ops : Inventory guard | Comparar ambientes antes de resolver credenciales]"
+        in result.stdout
+    )
     comparison = result.stdout.split(
-        "TASK [Comparar ambientes antes de resolver credenciales]", 1
+        "TASK [inventory_guard_ops : Inventory guard | Comparar ambientes antes de resolver credenciales]",
+        1,
     )[1].split("TASK [", 1)[0]
     assert "ok: [k8s-dev]" in comparison
-    assert "Deploy_k8s | Comprobar conectividad" in result.stdout, result.stdout + result.stderr
+    assert "Deploy_k8s | Comprobar conectividad" in result.stdout, (
+        result.stdout + result.stderr
+    )
     assert "[DEPRECATION WARNING]" not in result.stdout + result.stderr
 
 

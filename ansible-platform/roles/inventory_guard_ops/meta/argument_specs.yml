@@ -1,0 +1,13 @@
+---
+argument_specs:
+  main:
+    short_description: Validar inventario y selección de destino.
+    options:
+      inventory_guard_ops_environment_var:
+        type: str
+        required: true
+        description: Nombre de la variable del ambiente del despliegue.
+      inventory_guard_ops_compare_environment:
+        type: bool
+        required: true
+        description: Indica si se comparan los ambientes.

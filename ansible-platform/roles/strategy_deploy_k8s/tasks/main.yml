@@ -413,7 +413,7 @@
           Falló el despliegue en {{ __deploy_k8s_failed_task }}: {{ __deploy_k8s_failed_message }}.
           Resultado: {{ __deploy_k8s_result }}.
   always:
-    - name: Deploy_k8s | Publicar el resultado
+    - name: Deploy_k8s | Publicar el resultado  # noqa: var-naming[no-role-prefix]
       ansible.builtin.set_fact:
         deploy_k8s_result: "{{ __deploy_k8s_result }}"
     - name: Deploy_k8s | Proteger la limpieza

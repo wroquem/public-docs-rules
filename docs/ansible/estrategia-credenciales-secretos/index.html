@@ -6,14 +6,14 @@
 <p><strong>Repositorio de referencia:</strong> este repositorio (<code>public-docs-rules</code>, rama <code>main</code>) <strong>Directorio base:</strong> <code>ansible-platform/</code> <strong>Alcance:</strong> Gestión de credenciales y ciclo de vida de secretos en Ansible Core puro (sin servidores adicionales), lista para operar hoy con un proveedor central de credenciales, un gestor de secretos compatible con KV v2 y variables de entorno, y portable sin cambios a AAP u otro orquestador. La ejecución ocurre siempre dentro del Execution Environment descrito en la <a href="../golden-path-deploy-k8s/index.html#plano-ejecucion">guía golden path</a>.</p>
 <hr>
 <h2>1. Resumen ejecutivo: qué problema resuelve y por qué es el estándar de la industria</h2>
-<p>Un Golden Path de despliegue (hoy <code>roles/deploy_k8s</code>, mañana los equivalentes para VMs o bases de datos) debe tener una única responsabilidad: <strong>desplegar de forma idempotente y segura</strong>. Si un rol de despliegue incorpora lógica de conexión a un proveedor central de credenciales, renovación de tokens o evaluación de fechas de vencimiento, el acoplamiento rompe la plataforma:</p>
+<p>Un Golden Path de despliegue (hoy <code>roles/strategy_deploy_k8s</code>, mañana los equivalentes para VMs o bases de datos) debe tener una única responsabilidad: <strong>desplegar de forma idempotente y segura</strong>. Si un rol de despliegue incorpora lógica de conexión a un proveedor central de credenciales, renovación de tokens o evaluación de fechas de vencimiento, el acoplamiento rompe la plataforma:</p>
 <ul>
 <li>Cada gestor de secretos nuevo que entre en la organización obliga a modificar, probar y volver a certificar todos los roles de despliegue.  </li>
 <li>Un fallo en una API administrativa de rotación bloquea despliegues operativos que solo necesitaban leer una credencial vigente.  </li>
 <li>Los permisos mínimos de despliegue (solo lectura de credenciales) se mezclan con permisos privilegiados de escritura y rotación.</li>
 </ul>
 <h3>Cero servidores ni licencias nuevas que instalar</h3>
-<p>Toda la estrategia corre en <strong>Ansible Core puro</strong> con código propio versionado dentro de <code>ansible-platform/</code>. No requiere desplegar agentes, proxies ni servidores adicionales. El día en que se adopte Red Hat AAP u otro orquestador, el contrato de entrada del Golden Path (<code>deploy_k8s_credentials</code>) permanece idéntico sin tocar una sola línea de <code>roles/deploy_k8s</code>.</p>
+<p>Toda la estrategia corre en <strong>Ansible Core puro</strong> con código propio versionado dentro de <code>ansible-platform/</code>. No requiere desplegar agentes, proxies ni servidores adicionales. El día en que se adopte Red Hat AAP u otro orquestador, el contrato de entrada del Golden Path (<code>deploy_k8s_credentials</code>) permanece idéntico sin tocar una sola línea de <code>roles/strategy_deploy_k8s</code>.</p>
 <hr>
 <h2>2. La Arquitectura de 3 Planos Desacoplados</h2>
 <p>La plataforma separa de forma estricta <strong>usar</strong> una credencial, <strong>inyectarla</strong> en memoria y <strong>gestionar su ciclo de vida</strong>:</p>
@@ -30,7 +30,7 @@
 <tbody>
 <tr>
 <td><strong>Plano 1 — Despliegue</strong></td>
-<td><code>roles/deploy_k8s</code>, <code>roles/file_ops</code>, <code>roles/k8s_ops</code>, <code>playbooks/deploy-k8s.yml</code></td>
+<td><code>roles/strategy_deploy_k8s</code>, <code>roles/file_ops</code>, <code>roles/k8s_ops</code>, <code>playbooks/deploy-k8s.yml</code></td>
 <td>Desplegar artefactos y manifiestos usando credenciales ya resueltas en memoria.</td>
 <td>En cada despliegue (CI/CD o manual).</td>
 <td><strong>0 % (ciego).</strong> Solo conoce el mapa <code>deploy_k8s_credentials</code>.</td>
@@ -93,8 +93,8 @@
 <li><strong><code>central_provider</code>:</strong> regla determinista. El último segmento es el objeto; el penúltimo es el contenedor y se pasa a mayúsculas; un primer segmento adicional (el ámbito) solo clasifica la ruta. Se admiten dos o tres segmentos. Así, <code>cluster/ocp-dev/sa-deploy-app-demo</code> consulta el contenedor <code>OCP-DEV</code> y el objeto <code>sa-deploy-app-demo</code>, y <code>artifacts/repo-user</code> consulta <code>ARTIFACTS</code> y <code>repo-user</code>.</li>
 </ul>
 <p>La misma regla vive en <code>plugins/lookup/secret.py</code> (Plano 2) y en los filtros <code>secret_path_valid</code>, <code>central_parts</code> y <code>central_query</code> de <code>roles/secrets_ops/filter_plugins/secrets_metadata.py</code> (Plano 3), con pruebas para la traducción en ambos.</p>
-<h3>Detalle del Plano 1 — Despliegue (<code>roles/deploy_k8s</code>)</h3>
-<p><code>roles/deploy_k8s</code> es completamente ciego al proveedor central de credenciales, al gestor compatible con KV v2 y a las variables de entorno. Su único contrato de entrada para autenticación consiste en:</p>
+<h3>Detalle del Plano 1 — Despliegue (<code>roles/strategy_deploy_k8s</code>)</h3>
+<p><code>roles/strategy_deploy_k8s</code> es completamente ciego al proveedor central de credenciales, al gestor compatible con KV v2 y a las variables de entorno. Su único contrato de entrada para autenticación consiste en:</p>
 <ul>
 <li><code>deploy_k8s_credentials</code> (diccionario obligatorio, <code>required: true</code>, <code>no_log: true</code>): mapa nombrado donde cada clave representa una credencial resuelta.  </li>
 <li><code>deploy_k8s_cluster.credential_ref</code> (referencia al mapa para autenticar contra la API del clúster).  </li>
@@ -129,7 +129,7 @@
 </table>
 <p><strong>Política de fallo rápido de autenticación:</strong> si el servidor de artefactos responde <code>401</code> o <code>403</code> durante la descarga autenticada, la ejecución falla con <code>ERR_AUTH_REJECTED</code> sin reintentar la descarga. No reintenta con la misma credencial para evitar bloqueos de cuenta en directorios corporativos o ruido en alertas de seguridad.</p>
 <h3>Detalle del Plano 2 — Inyección en el borde en memoria (<code>plugins/lookup/secret.py</code>)</h3>
-<p>El lookup plugin <code>secret</code> se ejecuta dentro del contenedor del Execution Environment (habilitado vía <code>lookup_plugins = ./plugins/lookup</code> en <code>ansible-platform/ansible.cfg</code>) al evaluar el YAML de entrada (<code>vars/deploy-k8s/*.yml</code>). En plataformas como AAP o CI/CD, este mismo plano puede sustituirse por un External Credential Plugin o un pre-paso CLI sin cambiar <code>deploy_k8s</code>.</p>
+<p>El lookup plugin <code>secret</code> se ejecuta dentro del contenedor del Execution Environment (habilitado vía <code>lookup_plugins = ./plugins/lookup</code> en <code>ansible-platform/ansible.cfg</code>) al evaluar el YAML de entrada (<code>vars/deploy-k8s/*.yml</code>). En plataformas como AAP o CI/CD, este mismo plano puede sustituirse por un External Credential Plugin o un pre-paso CLI sin cambiar <code>strategy_deploy_k8s</code>.</p>
 <ul>
 <li><strong>Registro extensible:</strong> mantiene un diccionario global <code>ADAPTERS</code> y la función <code>register_adapter(name, handler)</code>.  </li>
 <li><strong>Tres adaptadores incluidos de serie:</strong> <code>central_provider</code>, <code>kv_v2</code> y <code>env</code>.  </li>
@@ -202,7 +202,7 @@
 </table>
 <p>En la API de administración, <code>auth_type</code> es el método de inicio de sesión que admita el gestor (por ejemplo <code>ldap</code> o <code>radius</code>); se usa como segmento <code>&lt;método&gt;</code> de la ruta de <code>Logon</code>. Los valores <code>ldap</code> y <code>radius</code> se normalizan a <code>LDAP</code> y <code>RADIUS</code> (sin distinguir mayúsculas) tanto al escribir como al rotar; cualquier otro método se envía tal cual.</p>
 <hr>
-<h3>Escenario A — Inyectar credenciales del proveedor central a <code>deploy_k8s</code></h3>
+<h3>Escenario A — Inyectar credenciales del proveedor central a <code>strategy_deploy_k8s</code></h3>
 <h4>1. Exportar variables de entorno exactas del lookup plugin (<code>plugins/lookup/secret.py</code>)</h4>
 <pre tabindex="0"><code class="language-sh">export ANSIBLE_SECRET_BACKEND=central_provider
 export ANSIBLE_SECRET_CENTRAL_URL=https://central.example.com
@@ -360,7 +360,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml -i inventories/dev/hosts.y
 </ul>
 <hr>
 <h2>5. Cómo conectar cualquier otro gestor mañana (Patrón Adaptador en 3 pasos)</h2>
-<p>Si mañana la empresa incorpora un gestor de secretos de una nube pública u otro gestor interno, <strong>nunca se modifica <code>roles/deploy_k8s</code> ni <code>roles/strategy_secrets_lifecycle</code></strong>. Solo se extienden los adaptadores:</p>
+<p>Si mañana la empresa incorpora un gestor de secretos de una nube pública u otro gestor interno, <strong>nunca se modifica <code>roles/strategy_deploy_k8s</code> ni <code>roles/strategy_secrets_lifecycle</code></strong>. Solo se extienden los adaptadores:</p>
 <ol>
 <li><strong>Inyección en el borde (Plano 2):</strong> escribir una función adaptadora en <code>ansible-platform/plugins/lookup/secret.py</code> con firma <code>(term: str, kwargs: dict[str, Any]) -&gt; str</code>, que valide la ruta genérica con <code>secret_path</code>, la traduzca a la sintaxis nativa y la registre con <code>register_adapter("&lt;nuevo_backend&gt;", handler)</code>. Añadir sus pruebas unitarias, incluida la traducción, en <code>plugins/lookup/tests/test_secret.py</code>.  </li>
 <li><strong>Ciclo de vida (Plano 3, solo si requiere auditoría o rotación):</strong> crear <code>ansible-platform/roles/secrets_ops/tasks/backends/&lt;nuevo_backend&gt;.yml</code> (y, si aplica escritura o rotación, <code>write_&lt;nuevo_backend&gt;.yml</code> y <code>rotate_&lt;nuevo_backend&gt;.yml</code>), añadir <code>&lt;nuevo_backend&gt;</code> a <code>choices</code> en <code>roles/secrets_ops/meta/argument_specs.yml</code> y en el campo <code>backend</code> de <code>roles/strategy_secrets_lifecycle/meta/argument_specs.yml</code>.  </li>
@@ -384,7 +384,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml -i inventories/dev/hosts.y
 <h3>Fase 0 — Base cero en Ansible Core puro</h3>
 <p>Opere sin servidores ni licencias adicionales de automatización:</p>
 <ol>
-<li><strong>Plano 1:</strong> los Golden Paths agnósticos, incluido <code>roles/deploy_k8s</code>, reciben <code>deploy_k8s_credentials</code> ya resuelto y las referencias <code>deploy_k8s_cluster.credential_ref</code> y, si corresponde, <code>deploy_k8s_artifact_credential_ref</code>.</li>
+<li><strong>Plano 1:</strong> los Golden Paths agnósticos, incluido <code>roles/strategy_deploy_k8s</code>, reciben <code>deploy_k8s_credentials</code> ya resuelto y las referencias <code>deploy_k8s_cluster.credential_ref</code> y, si corresponde, <code>deploy_k8s_artifact_credential_ref</code>.</li>
 <li><strong>Plano 2:</strong> CI o el nodo de control exporta las variables <code>ANSIBLE_SECRET_*</code> y las credenciales de acceso que correspondan, y <code>ansible-navigator</code> las pasa al contenedor. El inventario del ambiente evalúa <code>lookup('secret', ...)</code> mediante <code>plugins/lookup/secret.py</code>. Ejecute <code>ansible-navigator run</code> desde <code>ansible-platform/</code>, como en el escenario A de la sección 4.</li>
 <li><strong>Plano 3:</strong> CI programado o cron ejecuta <code>playbooks/secrets-lifecycle.yml</code> en modo <code>audit</code> o <code>rotate</code>, con su propio archivo de variables y credenciales de mínimo privilegio; siga el escenario B de la sección 4.</li>
 </ol>
@@ -443,4 +443,5 @@ injectors:
 </table>
 <p>Una instalación que ya usa AAP puede ejecutar el mismo repositorio en Core local, recuperación ante desastres o CI, o retirar AAP definitivamente en minutos si el nodo de control con <code>ansible-navigator</code>, la imagen, el acceso a los gestores y los permisos ya están preparados. Cambie únicamente el inyector del Plano 2 y el programador del Plano 3; valide ambos antes de retirar la programación anterior.</p>
 <p><strong>Regla de oro contra la dependencia de proveedor:</strong> no incorpore colecciones <code>awx.*</code> ni <code>ansible.controller.*</code>, ni lookups exclusivos de Controller, en playbooks de negocio o roles atómicos o estratégicos. Mantenga toda integración específica de AAP en la configuración del borde.</p>
+<p>La dependencia <code>inventory_guard_ops</code> valida el inventario, el límite y el ambiente antes de resolver credenciales. <code>strategy_deploy_k8s</code> repite las comprobaciones de un solo host y de ambiente al iniciar sus tareas, como segunda barrera para cuando el rol se invoca por otra vía.</p>
 </main></body></html>

@@ -8,23 +8,23 @@
 
 .vbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0}.vtitle{font-weight:600}.zoom-open,.zoom-dialog button{min-width:44px;min-height:44px;padding:8px 14px;border:1px solid #244f99;border-radius:5px;background:#fff;color:#17396f;font:600 16px system-ui;cursor:pointer}button:focus-visible{outline:3px solid #111;outline-offset:2px}.zoom-hint{display:none;color:#505966;font-size:14px}figure svg{cursor:zoom-in}.zoom-dialog{position:fixed;inset:0;width:100vw;height:100vh;width:100dvw;height:100dvh;max-width:100vw;max-height:100vh;max-width:100dvw;max-height:100dvh;min-width:0;min-height:0;margin:0;padding:0;border:0;background:#fff;color:#1f2430}.zoom-dialog[open]{display:flex;flex-direction:column}.zoom-dialog::backdrop{background:#000}.zoom-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px;background:#eef3fb}.zoom-toolbar strong{flex:1 0 100%;min-width:0;overflow-wrap:anywhere}.zoom-stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;touch-action:none;background:#e2e8f0;cursor:grab}.zoom-stage:active{cursor:grabbing}.zoom-stage svg{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none}@media(max-width:600px){figure{margin-left:0;margin-right:0}figure svg{min-width:1000px}.zoom-hint{display:block;width:100%}}
 </style></head><body><header class="top"><div class="wrap"><h1>Golden path de despliegue con Ansible</h1>
-<p>Tres capas de código dentro de un plano de ejecución: cómo se arman las capas, cómo corren en el Execution Environment, cómo viaja cada variable desde el JSON y cómo <code>deploy_k8s</code> aplica manifiestos de Kubernetes con una sola estrategia.</p>
+<p>Tres capas de código dentro de un plano de ejecución: cómo se arman las capas, cómo corren en el Execution Environment, cómo viaja cada variable desde el JSON y cómo <code>strategy_deploy_k8s</code> aplica manifiestos de Kubernetes con una sola estrategia.</p>
 </div></header><main class="wrap"><nav aria-label="Documentos relacionados"><a href="../../../index.html">Inicio</a> · <a href="../../openshift/buenas-practicas-despliegue-oc-api/index.html">OpenShift y API</a> · <a href="../../kubernetes/buenas-practicas-objetos-yaml/index.html">Objetos YAML</a> · <a href="../../ansible/golden-path-deploy-k8s/index.html">Golden path Ansible</a> · <a href="../estrategia-credenciales-secretos/index.html">Credenciales y secretos</a> · <a href="index.md">Versión Markdown</a></nav><div class="note">Sustituye los nombres, URL y checksums de ejemplo por los del entorno destino. Proporciona las credenciales mediante el entorno o una credencial de AAP.</div>
 <h2>Qué es el golden path</h2>
 <p>El Golden Path tiene un único playbook, <code>playbooks/deploy-k8s.yml</code>, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm.</p>
-<p>Usa este camino repetible para desplegar manifiestos: el orquestador (Job Template de AAP/AWX o pipeline de CI) lanza el playbook dentro de un Execution Environment, y el playbook delgado llama a un único rol estratégico, publicado como <code>deploy_k8s</code>. Ese rol coordina los roles atómicos <code>file_ops</code>, <code>archive_ops</code>, <code>lock_ops</code> y <code>k8s_ops</code> y el rol de registro del despliegue <code>deploy_record</code> para gestionar artefactos, operaciones y registro. Las credenciales se resuelven y se inyectan fuera del rol estratégico.</p>
+<p>Usa este camino repetible para desplegar manifiestos: el orquestador (Job Template de AAP/AWX o pipeline de CI) lanza el playbook dentro de un Execution Environment, y el playbook delgado llama a un único rol estratégico, publicado como <code>strategy_deploy_k8s</code>. Ese rol coordina los roles atómicos <code>file_ops</code>, <code>archive_ops</code>, <code>lock_ops</code> y <code>k8s_ops</code> y el rol de registro del despliegue <code>deploy_record</code> para gestionar artefactos, operaciones y registro. Las credenciales se resuelven y se inyectan fuera del rol estratégico.</p>
 <h2>Arquitectura: tres planos desacoplados</h2>
-<figure><svg role="img" viewbox="0 0 1100 240" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Arquitectura: tres planos desacoplados</title><rect width="1100" height="240" fill="#eef3fb"></rect><text x="24" y="40" fill="#1f2430" font-size="18">Inyección: Orquestador, AAP o CI/CD → credenciales y referencias → Despliegue</text><text x="24" y="80" fill="#1f2430" font-size="18">Ciclo de vida separado → mantiene credenciales en el gestor de secretos → Inyección</text><text x="24" y="120" fill="#1f2430" font-size="18">Despliegue: deploy_k8s → manifiestos por API → Kubernetes</text><text x="24" y="160" fill="#1f2430" font-size="18">Secretos de aplicación: agente, inyector o driver CSI del gestor de secretos → Kubernetes</text></svg><figcaption>Arquitectura: tres planos desacoplados</figcaption></figure>
+<figure><svg role="img" viewbox="0 0 1100 240" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Arquitectura: tres planos desacoplados</title><rect width="1100" height="240" fill="#eef3fb"></rect><text x="24" y="40" fill="#1f2430" font-size="18">Inyección: Orquestador, AAP o CI/CD → credenciales y referencias → Despliegue</text><text x="24" y="80" fill="#1f2430" font-size="18">Ciclo de vida separado → mantiene credenciales en el gestor de secretos → Inyección</text><text x="24" y="120" fill="#1f2430" font-size="18">Despliegue: strategy_deploy_k8s → manifiestos por API → Kubernetes</text><text x="24" y="160" fill="#1f2430" font-size="18">Secretos de aplicación: agente, inyector o driver CSI del gestor de secretos → Kubernetes</text></svg><figcaption>Arquitectura: tres planos desacoplados</figcaption></figure>
 <ol>
-<li><strong>Plano de Despliegue:</strong> <code>deploy_k8s</code> usa credenciales ya resueltas, con 0 % de acceso a gestores de secretos y 0 % de ciclo de vida de secretos. El contrato universal es <code>&lt;rol&gt;_credentials</code>, un mapa nombrado, y <code>credential_ref</code> para seleccionar una entrada. Falla rápido si falta la credencial, es inválida o el destino la rechaza.</li>
+<li><strong>Plano de Despliegue:</strong> <code>strategy_deploy_k8s</code> usa credenciales ya resueltas, con 0 % de acceso a gestores de secretos y 0 % de ciclo de vida de secretos. El contrato universal es <code>&lt;rol&gt;_credentials</code>, un mapa nombrado, y <code>credential_ref</code> para seleccionar una entrada. Falla rápido si falta la credencial, es inválida o el destino la rechaza.</li>
 <li><strong>Plano de Inyección:</strong> Un orquestador, AAP con credenciales externas o CI/CD resuelve e inyecta los valores. En Ansible Core puro, el archivo de variables del borde puede usar <code>lookup('secret', ...)</code> contra un proveedor central de credenciales, un gestor de secretos compatible con KV v2 o variables de entorno.</li>
 <li><strong>Plano de Ciclo de Vida de Secretos:</strong> una estrategia separada usa <code>secrets_ops</code> para escritura, rotación y vencimientos, y <code>k8s_ops</code> con <code>token_check</code> y <code>token_renew</code> cuando corresponda. Para secretos de aplicación en runtime, usa el agente del gestor de secretos en VMs y su inyector o el driver CSI en Kubernetes. External Secrets Operator se contempla solo para escenarios Kubernetes con varios gestores.</li>
 </ol>
 <p>El mismo contrato de mapa nombrado y referencias aplica a otros Golden Paths, como los de servidores tradicionales y bases de datos.</p>
 <section id="capas"><h2>Las capas, de abajo hacia arriba</h2>
 <p><strong>Cadena de ejecución del golden path</strong></p>
-<figure tabindex="0"><div class="vbar"><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: Cadena de ejecución del golden path">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span></div><svg role="img" viewbox="0 0 1000 155" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Cadena de ejecución del golden path</title><rect fill="#eef3fb" height="155" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">Orquestador (Job Template de AAP/AWX o pipeline de CI) → lanza dentro del Execution Environment</text><text fill="#1f2430" font-size="18" x="24" y="80">playbook → rol estratégico deploy_k8s → adaptador OpenShift → roles atómicos → API del clúster</text><text fill="#1f2430" font-size="18" x="24" y="115">Inventario y variables de aplicación alimentan la estrategia y cada operación.</text></svg><figcaption>Cadena de ejecución del golden path</figcaption></figure>
-<p>El estándar tiene tres capas de código. Los roles atómicos hacen una sola cosa; el rol estratégico los encadena con preflight, <code>block</code>, <code>rescue</code> y <code>always</code>; el playbook delgado solo llama al rol estratégico. El estándar nombra los roles estratégicos <code>strategy_*</code> y los atómicos <code>*_ops</code>. Esta guía describe los roles publicados por su responsabilidad: <code>deploy_k8s</code> es el rol estratégico que orquesta el despliegue y <code>deploy_record</code> registra el inicio y el cierre del despliegue. Las tres capas se ejecutan siempre dentro de un Execution Environment (EE). El EE no es una cuarta capa: es el plano de ejecución, que define dónde y con qué herramientas corre el código (no las variables). El orquestador lanza la ejecución, recibe el JSON, aporta inventario y credenciales y selecciona la imagen del EE. Consulta <a href="#plano-ejecucion">Plano de ejecución: Execution Environment</a>.</p>
+<figure tabindex="0"><div class="vbar"><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: Cadena de ejecución del golden path">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span></div><svg role="img" viewbox="0 0 1000 155" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Cadena de ejecución del golden path</title><rect fill="#eef3fb" height="155" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="45">Orquestador (Job Template de AAP/AWX o pipeline de CI) → lanza dentro del Execution Environment</text><text fill="#1f2430" font-size="18" x="24" y="80">playbook → rol estratégico strategy_deploy_k8s → adaptador OpenShift → roles atómicos → API del clúster</text><text fill="#1f2430" font-size="18" x="24" y="115">Inventario y variables de aplicación alimentan la estrategia y cada operación.</text></svg><figcaption>Cadena de ejecución del golden path</figcaption></figure>
+<p>El estándar tiene tres capas de código. Los roles atómicos hacen una sola cosa; el rol estratégico los encadena con preflight, <code>block</code>, <code>rescue</code> y <code>always</code>; el playbook delgado solo llama al rol estratégico. El estándar nombra los roles estratégicos <code>strategy_*</code> y los atómicos <code>*_ops</code>. Esta guía describe los roles publicados por su responsabilidad: <code>strategy_deploy_k8s</code> es el rol estratégico que orquesta el despliegue y <code>deploy_record</code> registra el inicio y el cierre del despliegue. Las tres capas se ejecutan siempre dentro de un Execution Environment (EE). El EE no es una cuarta capa: es el plano de ejecución, que define dónde y con qué herramientas corre el código (no las variables). El orquestador lanza la ejecución, recibe el JSON, aporta inventario y credenciales y selecciona la imagen del EE. Consulta <a href="#plano-ejecucion">Plano de ejecución: Execution Environment</a>.</p>
 <p><strong>Tres capas de código dentro del plano de ejecución</strong></p>
 <figure aria-label="Tres capas de código dentro del plano de ejecución" class="viewer" data-h="1570" data-w="1640" id="v-capas" tabindex="0">
 <div class="vbar"><span class="vtitle">Tres capas de código dentro del plano de ejecución</span><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: Tres capas de código dentro del plano de ejecución">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span>
@@ -86,9 +86,9 @@
 <text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" x="208.0" y="743.0">Playbook  deploy-k8s.yml</text>
 <text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="208.0" y="769.0">No tiene lógica. Recibe el destino (el alias del inventario) y llama al rol de estrategia. Las extra_vars ya son globales en todo el run.</text>
 <rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="183.7" x="208.0" y="792.0"></rect>
-<text fill="#0284C7" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="218.0" y="809.5">hosts: k8s_deploy_targets</text>
+<text fill="#0284C7" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="218.0" y="809.5">hosts: localhost,all</text>
 <rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="222.7" x="401.7" y="792.0"></rect>
-<text fill="#0284C7" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="411.7" y="809.5">roles: deploy_k8s</text>
+<text fill="#0284C7" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="13" font-weight="600" text-anchor="start" x="411.7" y="809.5">roles: strategy_deploy_k8s</text>
 <line stroke="#6B645C" stroke-linecap="round" stroke-width="2.2" x1="860.0" x2="860.0" y1="844.0" y2="869.0"></line>
 <polygon fill="#6B645C" points="860.0,880.0 854.0,869.0 866.0,869.0"></polygon>
 <rect fill="#FFFFFF" height="22.0" rx="11" ry="11" stroke="#6B645C" stroke-width="1" width="56.8" x="901.6" y="851.0"></rect>
@@ -96,7 +96,7 @@
 <rect fill="#FFFBEB" filter="url(#diag0-shadowSoft)" height="137.0" rx="18" ry="18" stroke="#FCD9A0" stroke-width="1.4" width="1400.0" x="120.0" y="884.0"></rect>
 <circle cx="164.0" cy="924.0" fill="#D97706" r="24"></circle>
 <text fill="#FFFFFF" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="26" font-weight="700" text-anchor="middle" x="164.0" y="933.0">2</text>
-<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" x="208.0" y="924.0">Rol estratégico  publicado como deploy_k8s</text>
+<text fill="#1A1814" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" x="208.0" y="924.0">Rol estratégico  publicado como strategy_deploy_k8s</text>
 <text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" x="208.0" y="950.0">1. Preflight valida parámetros y conectividad; el rol estratégico encadena los roles y recupera ante fallos.</text>
 <rect fill="#FFFFFF" height="26.0" rx="8" ry="8" width="68.8" x="208.0" y="973.0"></rect>
 <text fill="#D97706" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" x="218.0" y="990.5">classify</text>
@@ -474,7 +474,7 @@ ansible-navigator:
     - &lt;rol_estrategico&gt;
 </code></pre>
 <p>La primera oleada, de un solo host, actúa como canario. Si en una oleada falla más del porcentaje indicado, el play se detiene antes de tocar los hosts restantes. Sustituye <code>&lt;rol_estrategico&gt;</code> por el rol estratégico del Golden Path.</p>
-<p><strong>Golden Path de Kubernetes.</strong> <code>playbooks/deploy-k8s.yml</code> usa <code>hosts: k8s_deploy_targets</code>, un grupo con un solo host lógico por ambiente que se ejecuta en local dentro del Execution Environment: hay un solo host, así que <code>forks</code>, <code>strategy</code> y <code>serial</code> no aportan paralelismo dentro del job. La escala se obtiene lanzando varios jobs: despliegues de aplicaciones distintas corren en paralelo, limitados por la capacidad del orquestador, y <code>lock_ops.acquire</code> rechaza un segundo despliegue concurrente de la misma aplicación con «Hay otro despliegue en curso», sin esperar ni encolar. Cada job corre en un contenedor de Execution Environment efímero: un lock en el sistema de archivos del contenedor, por ejemplo en <code>/tmp</code>, desaparece con él y no lo ve ningún otro job, así que no excluye nada. Por eso el lock es un lease con dueño, tiempo de vida que se renueva mientras el job corre y adquisición atómica, guardado en un almacén compartido y persistente: por defecto un <code>Lease</code> de <code>coordination.k8s.io/v1</code> en el clúster destino o, como alternativa, un volumen compartido y persistente. El preflight rechaza un backend que no lo sea. Consulta <a href="#lock-despliegue">Lock del despliegue</a>. El registro del despliegue (fact y log) también va a un destino persistente fuera del contenedor: consulta <a href="#deploy-record-archivos">Qué escribe deploy_record</a>.</p>
+<p><strong>Golden Path de Kubernetes.</strong> <code>playbooks/deploy-k8s.yml</code> usa <code>hosts: localhost,all</code>, y el grupo k8s_deploy_targets contiene un solo host lógico por ambiente que se ejecuta en local dentro del Execution Environment: hay un solo host, así que <code>forks</code>, <code>strategy</code> y <code>serial</code> no aportan paralelismo dentro del job. La escala se obtiene lanzando varios jobs: despliegues de aplicaciones distintas corren en paralelo, limitados por la capacidad del orquestador, y <code>lock_ops.acquire</code> rechaza un segundo despliegue concurrente de la misma aplicación con «Hay otro despliegue en curso», sin esperar ni encolar. Cada job corre en un contenedor de Execution Environment efímero: un lock en el sistema de archivos del contenedor, por ejemplo en <code>/tmp</code>, desaparece con él y no lo ve ningún otro job, así que no excluye nada. Por eso el lock es un lease con dueño, tiempo de vida que se renueva mientras el job corre y adquisición atómica, guardado en un almacén compartido y persistente: por defecto un <code>Lease</code> de <code>coordination.k8s.io/v1</code> en el clúster destino o, como alternativa, un volumen compartido y persistente. El preflight rechaza un backend que no lo sea. Consulta <a href="#lock-despliegue">Lock del despliegue</a>. El registro del despliegue (fact y log) también va a un destino persistente fuera del contenedor: consulta <a href="#deploy-record-archivos">Qué escribe deploy_record</a>.</p>
 <p><strong>Golden Paths sobre flotas de servidores.</strong> Un play que opera sobre un grupo de hosts por SSH declara <code>forks</code> dimensionado, <code>strategy: linear</code>, <code>serial</code> por oleadas y <code>max_fail_percentage</code>. Limita con <code>throttle</code> las tareas que tocan un recurso compartido. La clave SSH y <code>known_hosts</code> llegan al contenedor por montaje de solo lectura o por la credencial de máquina de AAP.</p>
 <h3 id="ee-comandos">Comandos de ejecución</h3>
 <p>La imagen, el motor y las variables salen de <code>ansible-navigator.yml</code>; no uses <code>--eei</code> cuando la imagen ya está fijada por digest en ese archivo. Ejecuta los comandos desde <code>ansible-platform</code>. <code>ansible-navigator</code> pasa a <code>ansible-playbook</code> los parámetros que no reconoce, como <code>--extra-vars</code>, <code>--check</code> y <code>--diff</code>.</p>
@@ -725,7 +725,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <p>El ejemplo concreto es el despliegue de <code>app-demo</code> <code>1.4.2</code>, con <code>namespace: demo</code>. En cada capa se muestra la <strong>clave y el valor</strong>. La variable solo cambia de nombre al llegar al rol atómico, por ejemplo <code>file_ops_</code>, <code>k8s_ops_</code> o <code>deploy_record_</code>.</p>
 <figure aria-label="Árbol de variables: del Job Template a los roles atómicos" class="viewer" data-h="6140" data-w="1600" id="v-arbol-variables" tabindex="0">
 <div class="vbar"><span class="vtitle">Árbol de variables: del Job Template a los roles atómicos</span><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: Árbol de variables">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span></div>
-<div class="vstage"><svg role="img" viewbox="0 0 1200 690" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Árbol de variables: del Job Template a los roles atómicos</title><rect width="1200" height="690" fill="#F3F0E8"></rect><text x="24" y="40" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 1: vars/deploy-k8s/dev.yml o variables de aplicación guardadas por administradores en el Job Template</text><text x="24" y="79" fill="#1f2430" font-family="sans-serif" font-size="19">variables de aplicación y artefacto;</text><text x="24" y="118" fill="#1f2430" font-family="sans-serif" font-size="19">deploy_k8s_connectivity_timeout, deploy_k8s_lock y deploy_k8s_record</text><text x="24" y="157" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 2: credenciales del gestor de secretos en el entorno; nunca en Git ni archivos de variables</text><text x="24" y="196" fill="#1f2430" font-family="sans-serif" font-size="19">ANSIBLE_SECRET_* para el lookup en el borde de Ansible Core</text><text x="24" y="235" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 3: inventario: conexión, namespace y referencias de credenciales</text><text x="24" y="274" fill="#1f2430" font-family="sans-serif" font-size="19">↓ Las tres entradas</text><text x="24" y="313" fill="#1f2430" font-family="sans-serif" font-size="19">playbooks/deploy-k8s.yml: hosts: k8s_deploy_targets</text><text x="24" y="352" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="391" fill="#1f2430" font-family="sans-serif" font-size="19">deploy_k8s traduce sus entradas</text><text x="24" y="430" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="469" fill="#1f2430" font-family="sans-serif" font-size="19">preflight → lock_ops → deploy_record → file_ops → archive_ops → k8s_ops</text><text x="24" y="508" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="547" fill="#1f2430" font-family="sans-serif" font-size="19">API del clúster: validar, aplicar y verificar rollout</text><text x="24" y="586" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="625" fill="#1f2430" font-family="sans-serif" font-size="19">Recuperación, limpieza y deploy_k8s_result</text></svg></div><figcaption>Árbol de variables: del Job Template a los roles atómicos</figcaption></figure>
+<div class="vstage"><svg role="img" viewbox="0 0 1200 690" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Árbol de variables: del Job Template a los roles atómicos</title><rect width="1200" height="690" fill="#F3F0E8"></rect><text x="24" y="40" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 1: vars/deploy-k8s/dev.yml o variables de aplicación guardadas por administradores en el Job Template</text><text x="24" y="79" fill="#1f2430" font-family="sans-serif" font-size="19">variables de aplicación y artefacto;</text><text x="24" y="118" fill="#1f2430" font-family="sans-serif" font-size="19">deploy_k8s_connectivity_timeout, deploy_k8s_lock y deploy_k8s_record</text><text x="24" y="157" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 2: credenciales del gestor de secretos en el entorno; nunca en Git ni archivos de variables</text><text x="24" y="196" fill="#1f2430" font-family="sans-serif" font-size="19">ANSIBLE_SECRET_* para el lookup en el borde de Ansible Core</text><text x="24" y="235" fill="#1f2430" font-family="sans-serif" font-size="19">Entrada 3: inventario: conexión, namespace y referencias de credenciales</text><text x="24" y="274" fill="#1f2430" font-family="sans-serif" font-size="19">↓ Las tres entradas</text><text x="24" y="313" fill="#1f2430" font-family="sans-serif" font-size="19">playbooks/deploy-k8s.yml: hosts: localhost,all</text><text x="24" y="352" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="391" fill="#1f2430" font-family="sans-serif" font-size="19">strategy_deploy_k8s traduce sus entradas</text><text x="24" y="430" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="469" fill="#1f2430" font-family="sans-serif" font-size="19">preflight → lock_ops → deploy_record → file_ops → archive_ops → k8s_ops</text><text x="24" y="508" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="547" fill="#1f2430" font-family="sans-serif" font-size="19">API del clúster: validar, aplicar y verificar rollout</text><text x="24" y="586" fill="#1f2430" font-family="sans-serif" font-size="19">↓</text><text x="24" y="625" fill="#1f2430" font-family="sans-serif" font-size="19">Recuperación, limpieza y deploy_k8s_result</text></svg></div><figcaption>Árbol de variables: del Job Template a los roles atómicos</figcaption></figure>
 <p>En el paso 1, <code>k8s_ops.connect</code> usa la credencial seleccionada por <code>deploy_k8s_cluster.credential_ref</code>, resuelta fuera del rol.</p>
 <h3>Variables de entrada: dónde se llenan</h3>
 <p>En <code>vars/deploy-k8s/dev.yml</code>, pasado con <code>--extra-vars @vars/deploy-k8s/dev.yml</code>, o en las variables de aplicación configuradas por administradores en el Job Template. Solo los campos de la survey están disponibles al lanzar. Las excepciones de inventario y entorno se indican en la tabla.</p>
@@ -1081,48 +1081,48 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <tbody>
 <tr>
 <td><code>file_ops_checksum, file_ops_dest, file_ops_mode, file_ops_paths, file_ops_url, file_ops_url_password, file_ops_url_username</code></td>
-<td>deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
 <td>file_ops</td>
 </tr>
 <tr>
 <td><code>k8s_ops_api_url, k8s_ops_api_version, k8s_ops_auth, k8s_ops_ca_path, k8s_ops_chart_ref, k8s_ops_classified, k8s_ops_client_cert, k8s_ops_client_key, k8s_ops_cluster, k8s_ops_connection, k8s_ops_definition, k8s_ops_directory, k8s_ops_flavor, k8s_ops_force_conflicts, k8s_ops_kind, k8s_ops_kinds, k8s_ops_name, k8s_ops_namespace, k8s_ops_password, k8s_ops_reject_jinja, k8s_ops_release_name, k8s_ops_release_namespace, k8s_ops_render_dir, k8s_ops_result, k8s_ops_session, k8s_ops_state, k8s_ops_token, k8s_ops_username, k8s_ops_values_files, k8s_ops_wait_timeout</code></td>
-<td>deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
 <td>k8s_ops</td>
 </tr>
 
 <tr>
 <td><code>deploy_record_app, deploy_record_artifact_checksum, deploy_record_environment, deploy_record_facts_dir, deploy_record_log_dir, deploy_record_result, deploy_record_stack, deploy_record_strategy, deploy_record_version</code></td>
-<td>deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
 <td>deploy_record</td>
 </tr>
 <tr>
 <td><code>lock_ops_acquired, lock_ops_lost, lock_ops_expires_at, lock_ops_released</code></td>
-<td>deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
 <td>lock_ops</td>
 </tr>
 <tr>
 <td><code>archive_ops_dest, archive_ops_remote_src, archive_ops_src</code></td>
-<td>deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
 <td>archive_ops</td>
 </tr>
 <tr>
 <td><code>preflight_connectivity_timeout, preflight_endpoints, preflight_required_vars</code></td>
-<td>deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
 <td>preflight</td>
 </tr>
 <tr>
 <td><code>postflight_content, postflight_delay, postflight_retries, postflight_status_code, postflight_url</code></td>
-<td>deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
 <td>postflight</td>
 </tr>
 <tr>
 <td><code>__deploy_k8s_access, __deploy_k8s_applied, __deploy_k8s_clean, __deploy_k8s_config_changed, __deploy_k8s_definition, __deploy_k8s_dir, __deploy_k8s_failed_message, __deploy_k8s_failed_task, __deploy_k8s_lock, __deploy_k8s_lock_first, __deploy_k8s_prepared, __deploy_k8s_restart_candidates, __deploy_k8s_restart_previous, __deploy_k8s_result, __deploy_k8s_rollback_error, __deploy_k8s_rollback_errors, __deploy_k8s_run_id, __deploy_k8s_workload_changed, __deploy_k8s_workloads</code></td>
-<td>deploy_k8s</td>
-<td>deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
 </tr>
 <tr>
 <td><code>deploy_k8s_result</code></td>
-<td>deploy_k8s</td>
+<td>strategy_deploy_k8s</td>
 <td>Playbook y consumidor del resultado</td>
 </tr>
 </tbody>
@@ -1130,59 +1130,13 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <h3>El playbook que recibe esas variables</h3>
 <p>El inventario selecciona el ambiente y el playbook fija el grupo. La conexión llega desde group_vars; la aplicación puede llegar desde extra_vars. Ansible da precedencia a extra_vars; el control del lanzamiento debe impedir que se proporcionen variables de conexión o internas.</p>
 <h3>deploy-k8s.yml</h3>
-<p>El primer play usa <code>hosts: localhost</code> para comprobar que el grupo existe y contiene exactamente un host. Sin esta guarda, un grupo vacío haría que Ansible omitiera el play de despliegue y terminara con éxito.</p>
+<p>El play incluye localhost y los hosts del inventario para que las guardas también fallen si falta el destino o el límite lo excluye. La dependencia inventory_guard_ops valida el grupo, el límite y los ambientes antes de resolver credenciales; después excluye los hosts que no son el destino. La conexión proviene del inventario.</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
-- name: Verificar el inventario del ambiente
-  hosts: localhost
-  connection: local
-  gather_facts: false
-  tasks:
-    - name: Exigir exactamente un host en k8s_deploy_targets
-      ansible.builtin.assert:
-        that: groups.get(&#x27;k8s_deploy_targets&#x27;, []) | length == 1
-        fail_msg: &gt;-
-          El grupo k8s_deploy_targets del inventario debe tener exactamente un host; tiene
-          {{ groups.get(&#x27;k8s_deploy_targets&#x27;, []) | length }}. Usa -i inventories/&lt;ambiente&gt;/hosts.yml.
-        quiet: true
-
-- name: Verificar los hosts seleccionados
-  hosts: all
-  gather_facts: false
-  tasks:
-    - name: Exigir que el límite incluya el host de despliegue
-      ansible.builtin.assert:
-        that: groups.get(&#x27;k8s_deploy_targets&#x27;, []) | intersect(ansible_play_hosts_all) | length == 1
-        fail_msg: El límite debe incluir el único host de k8s_deploy_targets.
-        quiet: true
-      run_once: true
-      delegate_to: localhost
-
-# deploy-k8s.yml
 - name: Desplegar manifiestos Kubernetes
-  hosts: k8s_deploy_targets
+  hosts: localhost,all
   gather_facts: false
-  pre_tasks:
-    - name: Exigir exactamente un host en el inventario
-      ansible.builtin.assert:
-        that: groups.get(&#x27;k8s_deploy_targets&#x27;, []) | length == 1
-        fail_msg: &gt;-
-          El grupo k8s_deploy_targets del inventario debe tener exactamente un host; tiene
-          {{ groups.get(&#x27;k8s_deploy_targets&#x27;, []) | length }}.
-        quiet: true
-    - name: Exigir inventario por ambiente
-      ansible.builtin.assert:
-        that: k8s_inventory_environment is defined and k8s_inventory_environment is string and k8s_inventory_environment | length &gt; 0
-        fail_msg: El inventario no es un inventario por ambiente del golden path; falta k8s_inventory_environment.
-        quiet: true
-    - name: Comparar ambientes antes de resolver credenciales
-      ansible.builtin.assert:
-        that: deploy_k8s_environment is defined and k8s_inventory_environment == deploy_k8s_environment
-        fail_msg: &gt;-
-          Ambiente del inventario {{ k8s_inventory_environment }} distinto del despliegue
-          {{ deploy_k8s_environment | default(&#x27;no definido&#x27;) }}.
-        quiet: true
   roles:
-    - deploy_k8s
+    - strategy_deploy_k8s
 </code></pre>
 <h4 id="ejecutar-playbook">Ejecutar el playbook</h4>
 <p>Configura la conexión en el inventario y las variables de aplicación en <code>vars/deploy-k8s/dev.yml</code>. <code>ansible-navigator</code> toma la imagen y el entorno de <code>ansible-navigator.yml</code>; consulta <a href="#ee-comandos">Comandos de ejecución</a>.</p>
@@ -1292,7 +1246,7 @@ resources:
 </code></pre>
 <p>En AAP, configura el Job Template con el playbook, inventario, credenciales y variables. El plano de inyección resuelve la autenticación y la entrega al rol; el adaptador recibe la URL y la credencial ya resuelta y devuelve una conexión para consultar, aplicar y verificar los objetos. El resultado de la estrategia se publica en <code>deploy_k8s_result</code>.</p>
 <h3>Inventario por ambiente</h3><p>Los módulos <code>kubernetes.core</code> corren en el Execution Environment y llaman a la API por HTTPS sin SSH. El host lógico usa conexión local. El localhost implícito no pertenece al grupo <code>k8s_deploy_targets</code>, así que no recibe sus group_vars. Un parámetro libre <code>hosts:</code> con una variable pasada por <code>-e</code> puede seleccionar por error otro host o el grupo <code>all</code>.</p>
-<p>El inventario del ambiente es la fuente de verdad de <code>deploy_k8s_namespace</code>, <code>deploy_k8s_cluster</code> y <code>deploy_k8s_credentials</code>. CI revisa YAML y JSON bajo <code>vars/</code> y <code>examples/</code>, ejemplos Markdown de la guía y de <code>examples/</code>, y paquetes comprimidos versionados; rechaza también claves <code>ansible_*</code> y excluye el inventario raíz y ejemplos identificados de inventario y no inspecciona entradas arbitrarias ni archivos generados fuera del repositorio. Los ejemplos de lanzamiento documentados también se prueban. El rol <code>deploy_k8s</code> valida presencia mediante argument_specs, el patrón DNS del namespace antes de la conectividad; <code>k8s_ops</code> valida HTTPS de la API y patrones adicionales antes de conectar al clúster. Estas validaciones no detectan overrides: <code>hostvars</code> también refleja extra-vars. Ansible da mayor precedencia a extra-vars que a group_vars, por lo que el playbook no impide por sí mismo sustituir la conexión. En AAP/AWX desactiva Prompt on launch para extra variables y limita la survey a variables de aplicación; restringe la edición de la plantilla y del inventario a administradores autorizados. En ansible-navigator usa únicamente el archivo de aplicación revisado del comando documentado, sin añadir <code>-e</code> de conexión ni variables internas. La verificación TLS siempre está activa; <code>ca_path</code> selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa <code>deploy_k8s_namespace</code>.</p>
+<p>El inventario del ambiente es la fuente de verdad de <code>deploy_k8s_namespace</code>, <code>deploy_k8s_cluster</code> y <code>deploy_k8s_credentials</code>. CI revisa YAML y JSON bajo <code>vars/</code> y <code>examples/</code>, ejemplos Markdown de la guía y de <code>examples/</code>, y paquetes comprimidos versionados; rechaza también claves <code>ansible_*</code> y excluye el inventario raíz y ejemplos identificados de inventario y no inspecciona entradas arbitrarias ni archivos generados fuera del repositorio. Los ejemplos de lanzamiento documentados también se prueban. El rol <code>strategy_deploy_k8s</code> valida presencia mediante argument_specs, el patrón DNS del namespace antes de la conectividad; <code>k8s_ops</code> valida HTTPS de la API y patrones adicionales antes de conectar al clúster. Estas validaciones no detectan overrides: <code>hostvars</code> también refleja extra-vars. Ansible da mayor precedencia a extra-vars que a group_vars, por lo que el playbook no impide por sí mismo sustituir la conexión. En AAP/AWX desactiva Prompt on launch para extra variables y limita la survey a variables de aplicación; restringe la edición de la plantilla y del inventario a administradores autorizados. En ansible-navigator usa únicamente el archivo de aplicación revisado del comando documentado, sin añadir <code>-e</code> de conexión ni variables internas. La verificación TLS siempre está activa; <code>ca_path</code> selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa <code>deploy_k8s_namespace</code>.</p>
 <p>Contenido de <code>inventories/dev/hosts.yml</code>:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
 # Inventario del ambiente dev: un host lógico por clúster, con conexión local desde el Execution Environment.
@@ -1328,13 +1282,13 @@ deploy_k8s_credentials:
 <p>El paso 6 es <code>k8s_ops.render_manifests</code> (opcional): se ejecuta solo con <code>deploy_k8s_render_manifests: true</code>; con <code>false</code>  se omite y <code>classify</code> lee <code>extraido/</code>. Con el renderizado opcional desactivado, los manifiestos descargados deben ser artefactos finales, generados antes del despliegue. Resuelve las diferencias entre entornos en CI con overlays de kustomize o <code>helm template</code> y verifica el artefacto mediante SHA-256. Ansible aplica los manifiestos finales; rechaza cualquier marcador sin resolver, como <code>{{ }}</code>, <code>${ }</code> o <code>&lt;...&gt;</code>, antes de consultar o aplicar objetos en el clúster.</p>
 <p><strong>Secuencia de despliegue y recuperación</strong></p>
 <figure tabindex="0"><div class="vbar"><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: Secuencia de despliegue y recuperación">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span></div><svg role="img" viewbox="0 0 1000 190" width="100%" xmlns="http://www.w3.org/2000/svg"><title>Secuencia de despliegue y recuperación</title><rect fill="#eef3fb" height="190" width="1000"></rect><text fill="#1f2430" font-size="18" x="24" y="35">Job Template → playbook → preflight, lock_ops y deploy_record.start</text><text fill="#1f2430" font-size="18" x="24" y="70">Descargar → extraer → k8s_ops.render_manifests (opcional) → clasificar</text><text fill="#1f2430" font-size="18" x="24" y="105">Comprobar permisos → dry-run → aplicar → verificar rollout</text><text fill="#1f2430" font-size="18" x="24" y="140">Si falla: rescue → restaurar cuando corresponda → always: limpieza y cierre</text></svg><figcaption>Secuencia de despliegue y recuperación</figcaption></figure>
-<p><code>deploy_k8s</code> aplica los manifiestos del paquete. Las piezas de la estrategia incluyen <code>k8s_ops.classify</code>, <code>k8s_ops.rollout_restart</code> y el propio rol de estrategia; recibe las credenciales resueltas del plano de inyección.</p>
-<p>deploy_k8s: flujo con block, rescue y always</p>
-<p><strong>deploy_k8s: flujo con block, rescue y always</strong></p>
-<figure aria-label="deploy_k8s: flujo con block, rescue y always" class="viewer" data-h="2648" data-w="1400" id="v-estrategia" tabindex="0">
-<div class="vbar"><span class="vtitle">deploy_k8s: flujo con block, rescue y always</span><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: deploy_k8s: flujo con block, rescue y always">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span>
+<p><code>strategy_deploy_k8s</code> aplica los manifiestos del paquete. Las piezas de la estrategia incluyen <code>k8s_ops.classify</code>, <code>k8s_ops.rollout_restart</code> y el propio rol de estrategia; recibe las credenciales resueltas del plano de inyección.</p>
+<p>strategy_deploy_k8s: flujo con block, rescue y always</p>
+<p><strong>strategy_deploy_k8s: flujo con block, rescue y always</strong></p>
+<figure aria-label="strategy_deploy_k8s: flujo con block, rescue y always" class="viewer" data-h="2648" data-w="1400" id="v-estrategia" tabindex="0">
+<div class="vbar"><span class="vtitle">strategy_deploy_k8s: flujo con block, rescue y always</span><button class="zoom-open" type="button" aria-label="Ampliar / Zoom: strategy_deploy_k8s: flujo con block, rescue y always">Ampliar / Zoom</button><span class="zoom-hint">Toca Ampliar / Zoom para ver el diagrama completo.</span>
 </div>
-<div class="vstage"><svg role="img" viewbox="0 0 1400 2648" width="100%" xmlns="http://www.w3.org/2000/svg"><title>deploy_k8s: flujo con block, rescue y always</title>
+<div class="vstage"><svg role="img" viewbox="0 0 1400 2648" width="100%" xmlns="http://www.w3.org/2000/svg"><title>strategy_deploy_k8s: flujo con block, rescue y always</title>
 <defs>
 <filter height="124%" id="diag3-shadow-4" width="116%" x="-8%" y="-8%"><fedropshadow dx="0" dy="2" flood-color="#1A1814" flood-opacity="0.08" stddeviation="3.5"></fedropshadow></filter>
 <filter height="120%" id="diag3-shadowSoft-4" width="112%" x="-6%" y="-6%"><fedropshadow dx="0" dy="1" flood-color="#1A1814" flood-opacity="0.06" stddeviation="2"></fedropshadow></filter>
@@ -1346,7 +1300,7 @@ deploy_k8s_credentials:
 <rect fill="#0F766E" height="24.0" opacity="0.95" rx="5" ry="5" width="24.0" x="86.1" y="70.1"></rect>
 <rect fill="none" height="24.0" rx="5" ry="5" stroke="#F3F0E8" stroke-width="1.5" width="24.0" x="86.1" y="70.1"></rect>
 <text fill="#1E3A8A" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.12em" text-anchor="start" x="112.0" y="78.0">ROL DE ESTRATEGIA  ·  OPENSHIFT</text>
-<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="26" font-weight="600" text-anchor="start" x="76.0" y="124.0">deploy_k8s</text>
+<text fill="#1A1814" font-family="'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace" font-size="26" font-weight="600" text-anchor="start" x="76.0" y="124.0">strategy_deploy_k8s</text>
 <text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" x="76.0" y="154.0">k8s_ops.classify valida los YAML y los kinds exactos y agrupa por namespace y kind</text>
 <text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" x="76.0" y="176.0">para determinar el orden de aplicación, el reinicio y la espera de los objetos.</text>
 <rect fill="#FFFBEB" height="370.0" rx="16" ry="16" stroke="#D97706" stroke-width="1.2" width="1272.0" x="64.0" y="216.0"></rect>
@@ -1550,8 +1504,8 @@ deploy_k8s_credentials:
 <text fill="#3F3A34" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" x="76.0" y="2542.0">classify rechaza marcadores sin resolver, exige kinds exactos y clasifica antes de consultar o aplicar objetos; la sesión se abre en el preflight y check_access va después de classify dentro del block.</text>
 </svg>
 </div>
-<figcaption>deploy_k8s: flujo con block, rescue y always</figcaption></figure>
-<p><strong>Pasos de deploy_k8s</strong></p>
+<figcaption>strategy_deploy_k8s: flujo con block, rescue y always</figcaption></figure>
+<p><strong>Pasos de strategy_deploy_k8s</strong></p>
 <div class="tw"><table>
 <thead>
 <tr>
@@ -1787,7 +1741,7 @@ rules:
 <tr>
 <td>Marcadores Jinja y codificación</td>
 <td><code>classify_jinja.yml</code> con el filtro <code>jinja_marker</code> de <code>classify_metadata.py</code></td>
-<td>Con <code>k8s_ops_reject_jinja: true</code> (lo que pasa <code>deploy_k8s</code>), ningún YAML contiene <code>{{</code>, <code>{%</code> ni <code>{#</code>; con la opción en false (valor por defecto del rol) no se revisan esas aperturas. En ambos casos todos los archivos son UTF-8 válido. El mensaje indica el archivo sin revelar su contenido.</td>
+<td>Con <code>k8s_ops_reject_jinja: true</code> (lo que pasa <code>strategy_deploy_k8s</code>), ningún YAML contiene <code>{{</code>, <code>{%</code> ni <code>{#</code>; con la opción en false (valor por defecto del rol) no se revisan esas aperturas. En ambos casos todos los archivos son UTF-8 válido. El mensaje indica el archivo sin revelar su contenido.</td>
 <td>Detiene la ejecución antes de consultar o aplicar objetos en el clúster.</td>
 </tr>
 <tr>
@@ -1884,7 +1838,7 @@ rules:
 </section><section id="conectividad"><h2>Conectividad desde el Execution Environment</h2>
 <p>El playbook corre con conexión local dentro del contenedor del Execution Environment, ya sea en un nodo de ejecución de AAP, en un pod de un container group o en el nodo de control con <code>ansible-navigator</code> (consulta <a href="#plano-ejecucion">Plano de ejecución</a>). Todo el tráfico saliente sale desde ese contenedor: la resolución externa de credenciales y la descarga hacia el repositorio de artefactos por HTTPS, y las operaciones hacia la API del clúster por el puerto configurado.</p>
 <h3 id="preflight-conectividad">Preflight de conectividad</h3>
-<p>Ejecuta el preflight como paso 1 de <code>deploy_k8s</code>. Valida los parámetros y comprueba el repositorio y la API del clúster con <code>deploy_k8s_connectivity_timeout</code>. Si falta un parámetro o un destino no responde, identifica el parámetro o <code>host:puerto</code>. Con la conectividad comprobada, el mismo paso abre la sesión con el clúster (<code>k8s_ops.connect</code>) y comprueba el lock y el registro; consulta <a href="#preflight-destinos">Preflight del lock y del registro</a>.</p>
+<p>Ejecuta el preflight como paso 1 de <code>strategy_deploy_k8s</code>. Valida los parámetros y comprueba el repositorio y la API del clúster con <code>deploy_k8s_connectivity_timeout</code>. Si falta un parámetro o un destino no responde, identifica el parámetro o <code>host:puerto</code>. Con la conectividad comprobada, el mismo paso abre la sesión con el clúster (<code>k8s_ops.connect</code>) y comprueba el lock y el registro; consulta <a href="#preflight-destinos">Preflight del lock y del registro</a>.</p>
 <pre class="code" tabindex="0"><code class="language-yaml">- name: Deploy_k8s | Comprobar conectividad
   ansible.builtin.include_role:
     name: preflight
@@ -2031,7 +1985,7 @@ rules:
 </tbody>
 </table></div>
 </section><section id="render-helm"><h2>Renderizado opcional con Helm (k8s_ops.render_manifests)</h2>
-<p>El renderizado con Helm es un paso opcional integrado en el flujo de tareas del golden path de <code>deploy_k8s</code>, controlado por <code>deploy_k8s_render_manifests</code> (booleano obligatorio en las variables del entorno). Con <code>true</code>, la estrategia ejecuta la tarea atómica <code>k8s_ops.render_manifests</code> después de <code>archive_ops.extract</code> y entrega <code>renderizado/</code> a <code>k8s_ops.classify</code>. Con <code>false</code>, omite el paso y <code>classify</code> lee los manifiestos ya renderizados de <code>extraido/</code>.</p>
+<p>El renderizado con Helm es un paso opcional integrado en el flujo de tareas del golden path de <code>strategy_deploy_k8s</code>, controlado por <code>deploy_k8s_render_manifests</code> (booleano obligatorio en las variables del entorno). Con <code>true</code>, la estrategia ejecuta la tarea atómica <code>k8s_ops.render_manifests</code> después de <code>archive_ops.extract</code> y entrega <code>renderizado/</code> a <code>k8s_ops.classify</code>. Con <code>false</code>, omite el paso y <code>classify</code> lee los manifiestos ya renderizados de <code>extraido/</code>.</p>
 <h3 id="render-transporte">Transporte y contenido del paquete</h3>
 <p>Usa el mismo transporte: <code>deploy_k8s_artifact_url</code> y <code>deploy_k8s_artifact_sha256</code> de un <code>.tar.gz</code>, descargado con <code>file_ops</code> (<code>download</code> o <code>download_auth</code>) y extraído con <code>archive_ops</code> (<code>extract</code>).</p>
 <div class="tw"><table>
@@ -2080,7 +2034,8 @@ rules:
 │   ├── k8s_ops/
 │   │   └── tasks/
 │   │       └── render_manifests.yml
-│   └── deploy_k8s/
+│   ├── inventory_guard_ops/
+│   └── strategy_deploy_k8s/
 ├── inventories/
 ├── playbooks/
 └── vars/
@@ -2285,7 +2240,7 @@ rules:
 <p>El resultado combinado se valida contra <code>values.schema.json</code> antes de generar los manifiestos.</p>
 <h3 id="render-implementacion">Implementación en los roles atómicos</h3>
 <p>Implementa el renderizado en <code>roles/k8s_ops/tasks/render_manifests.yml</code> con el módulo nativo <code>kubernetes.core.helm_template</code>, sin scripts propios ni tareas <code>command</code> o <code>shell</code>, y declara sus parámetros en <code>meta/argument_specs.yml</code> de <code>k8s_ops</code>.</p>
-<p><code>deploy_k8s</code> crea el directorio <code>renderizado/</code> (modo <code>0700</code>) y ejecuta la tarea <code>Deploy_k8s | Renderizar manifiestos</code> después de extraer el artefacto y antes de <code>classify</code>, ambos solo cuando <code>deploy_k8s_render_manifests</code> es <code>true</code>:</p>
+<p><code>strategy_deploy_k8s</code> crea el directorio <code>renderizado/</code> (modo <code>0700</code>) y ejecuta la tarea <code>Deploy_k8s | Renderizar manifiestos</code> después de extraer el artefacto y antes de <code>classify</code>, ambos solo cuando <code>deploy_k8s_render_manifests</code> es <code>true</code>:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">- name: Deploy_k8s | Renderizar manifiestos
   ansible.builtin.include_role:
     name: k8s_ops
@@ -2352,7 +2307,7 @@ podman run --rm &quot;${EE_REF}&quot; ansible-doc kubernetes.core.helm_template
 <h2>Credenciales inyectadas</h2>
 <ul>
 <li>El invocador resuelve la credencial externamente mediante el lookup o la credencial AAP y la inyecta en el mapa nombrado.</li>
-<li><code>deploy_k8s</code> valida la referencia, el tipo y los campos requeridos antes de conectar. Si falta o es inválida, falla rápido; si el destino la rechaza, falla el despliegue.</li>
+<li><code>strategy_deploy_k8s</code> valida la referencia, el tipo y los campos requeridos antes de conectar. Si falta o es inválida, falla rápido; si el destino la rechaza, falla el despliegue.</li>
 <li>La rotación, la comprobación de vencimiento y la escritura corresponden al plano de ciclo de vida separado.</li>
 </ul>
 <h2>Recuperación ante fallos</h2>
@@ -2373,7 +2328,7 @@ podman run --rm &quot;${EE_REF}&quot; ansible-doc kubernetes.core.helm_template
 <p>El Golden Path usa un mismo gestor de secretos en dos planos con permisos distintos:</p>
 <ul>
 <li><strong>Plano de inyección (lectura en el borde):</strong> el lookup <code>secret</code> en Ansible Core o la credencial externa del orquestador resuelven el valor y lo inyectan en el mapa <code>deploy_k8s_credentials</code>. Solo lectura.</li>
-<li><strong>Plano de ciclo de vida (escritura y rotación):</strong> una estrategia separada escribe, rota y audita vencimientos con <code>secrets_ops</code>. <code>deploy_k8s</code> nunca escribe en el gestor.</li>
+<li><strong>Plano de ciclo de vida (escritura y rotación):</strong> una estrategia separada escribe, rota y audita vencimientos con <code>secrets_ops</code>. <code>strategy_deploy_k8s</code> nunca escribe en el gestor.</li>
 </ul>
 <p>Ambos planos corren dentro del Execution Environment: la imagen aporta las herramientas y el entorno aporta la configuración de red y CA; nunca llegan valores secretos en la imagen ni en Git.</p>
 <h3 id="lectura-varias-credenciales">Resolución de varias credenciales</h3>
@@ -2590,7 +2545,7 @@ artifacts/repo-password
 <li><code>mode: rotate</code> procesa los secretos próximos a vencer o vencidos, o aquellos con <code>force_rotate: true</code>, siempre que su estrategia no sea <code>none</code>. <code>rotation_strategy: vault_managed</code> solicita al gestor la operación de cambio de la credencial; <code>rotation_strategy: renew_and_write</code> toma la credencial renovada externamente de la variable indicada por <code>renew_env</code> y la escribe en el gestor mediante la API de actualización de valor.</li>
 </ul>
 <h2 id="adaptador-secretos">Adaptador de secretos (lookup plugin secret)</h2>
-<p>El lookup resuelve cada credencial cuando Ansible evalúa la variable que la necesita, sin acoplar <code>deploy_k8s</code> a un gestor. Frente a un rol previo que carga todos los secretos al inicio y los guarda con <code>set_fact</code>, el lookup evalúa cada credencial de forma diferida (just-in-time), solo cuando la tarea que la usa la necesita, registra el valor para enmascararlo en la salida y no obliga a encadenar roles ni a pasar credenciales entre ellos. Permite evaluación diferida y registra cada valor para enmascararlo cuando <code>register_secret</code> está disponible. No elimina la necesidad de <code>no_log</code>: con ansible-core anterior a 2.19 el plugin continúa sin registrar el valor, por lo que las tareas que lo manipulan deben proteger su salida.</p>
+<p>El lookup resuelve cada credencial cuando Ansible evalúa la variable que la necesita, sin acoplar <code>strategy_deploy_k8s</code> a un gestor. Frente a un rol previo que carga todos los secretos al inicio y los guarda con <code>set_fact</code>, el lookup evalúa cada credencial de forma diferida (just-in-time), solo cuando la tarea que la usa la necesita, registra el valor para enmascararlo en la salida y no obliga a encadenar roles ni a pasar credenciales entre ellos. Permite evaluación diferida y registra cada valor para enmascararlo cuando <code>register_secret</code> está disponible. No elimina la necesidad de <code>no_log</code>: con ansible-core anterior a 2.19 el plugin continúa sin registrar el valor, por lo que las tareas que lo manipulan deben proteger su salida.</p>
 <p>La lectura es responsabilidad del lookup en Ansible Core o de una credencial externa del orquestador en AAP. Una estrategia separada usa <code>secrets_ops</code> para escritura, rotación y comprobación de vencimiento con <code>secrets_ops_warn_before_days</code>; el lookup no escribe ni valida vencimientos.</p>
 <h3>Archivos y flujo</h3>
 <pre class="code" tabindex="0"><code class="language-text">ansible-platform/
@@ -2599,7 +2554,7 @@ artifacts/repo-password
 ├── plugins/lookup/secret.py
 ├── plugins/lookup/README.md
 ├── vars/deploy-k8s/dev.yml
-└── roles/deploy_k8s/
+└── roles/strategy_deploy_k8s/
     ├── meta/argument_specs.yml
     └── tasks/
 </code></pre>
@@ -2667,12 +2622,12 @@ lookup_plugins = ./plugins/lookup
 <p>La verificación TLS está activa por defecto y el timeout predeterminado es 30 segundos. El término del lookup es la ruta del secreto; en KV es relativa al mount.</p>
 <h3>Varios gestores y nuevos adaptadores</h3>
 <p>Para conectar el proveedor central de credenciales, configura <code>ANSIBLE_SECRET_BACKEND</code> y las variables <code>ANSIBLE_SECRET_*</code> de URL e identidad de la aplicación; añade las de certificado y clave de cliente cuando se use mTLS. Todas llegan al contenedor por <code>environment-variables.pass</code> de <a href="#ee-configuracion"><code>ansible-navigator.yml</code></a>.</p>
-<p><code>vars/deploy-k8s/example-multivault.yml</code> combina en una sola ejecución el clúster desde el backend predeterminado y las credenciales de artefactos desde otro backend, seleccionado por lookup con <code>backend=</code>. Así no hay que modificar <code>deploy_k8s</code>.</p>
+<p><code>vars/deploy-k8s/example-multivault.yml</code> combina en una sola ejecución el clúster desde el backend predeterminado y las credenciales de artefactos desde otro backend, seleccionado por lookup con <code>backend=</code>. Así no hay que modificar <code>strategy_deploy_k8s</code>.</p>
 <p>Para añadir mañana un gestor, por ejemplo un gestor de secretos de una nube pública:</p>
 <ol>
 <li>Implementa en <code>plugins/lookup/secret.py</code> un handler que reciba la ruta y las opciones, valide sus entradas y resuelva el valor.</li>
 <li>Regístralo con <code>register_adapter(name, handler)</code> y documenta y prueba sus opciones y errores.</li>
-<li>Si necesita ciclo de vida, añade las tareas del backend en <code>roles/secrets_ops/tasks/backends/&lt;backend&gt;.yml</code> y su contrato en <code>roles/secrets_ops/meta/argument_specs.yml</code>, con las pruebas correspondientes. Conserva las interfaces de <code>secrets_ops</code>: no es necesario tocar <code>deploy_k8s</code> ni <code>strategy_secrets_lifecycle</code>.</li>
+<li>Si necesita ciclo de vida, añade las tareas del backend en <code>roles/secrets_ops/tasks/backends/&lt;backend&gt;.yml</code> y su contrato en <code>roles/secrets_ops/meta/argument_specs.yml</code>, con las pruebas correspondientes. Conserva las interfaces de <code>secrets_ops</code>: no es necesario tocar <code>strategy_deploy_k8s</code> ni <code>strategy_secrets_lifecycle</code>.</li>
 </ol>
 <h3>Ansible Core con un gestor de secretos</h3>
 <p>El nodo de control o el pipeline define el entorno y <code>ansible-navigator</code> lo pasa al contenedor del EE. Sustituye los ejemplos por los valores autorizados:</p>
@@ -2723,7 +2678,7 @@ inventories/dev/group_vars/k8s_deploy_targets.yml
 vars/deploy-k8s/dev.yml
 playbooks/deploy-k8s.yml
 </code></pre>
-<p>El inventario del ambiente es la fuente de verdad de <code>deploy_k8s_namespace</code>, <code>deploy_k8s_cluster</code> y <code>deploy_k8s_credentials</code>. CI revisa YAML y JSON bajo <code>vars/</code> y <code>examples/</code>, ejemplos Markdown de la guía y de <code>examples/</code>, y paquetes comprimidos versionados; rechaza también claves <code>ansible_*</code> y excluye el inventario raíz y ejemplos identificados de inventario y no inspecciona entradas arbitrarias ni archivos generados fuera del repositorio. Los ejemplos de lanzamiento documentados también se prueban. El rol <code>deploy_k8s</code> valida presencia mediante argument_specs, el patrón DNS del namespace antes de la conectividad; <code>k8s_ops</code> valida HTTPS de la API y patrones adicionales antes de conectar al clúster. Estas validaciones no detectan overrides: <code>hostvars</code> también refleja extra-vars. Ansible da mayor precedencia a extra-vars que a group_vars, por lo que el playbook no impide por sí mismo sustituir la conexión. En AAP/AWX desactiva Prompt on launch para extra variables y limita la survey a variables de aplicación; restringe la edición de la plantilla y del inventario a administradores autorizados. En ansible-navigator usa únicamente el archivo de aplicación revisado del comando documentado, sin añadir <code>-e</code> de conexión ni variables internas. La verificación TLS siempre está activa; <code>ca_path</code> selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa <code>deploy_k8s_namespace</code>.</p>
+<p>El inventario del ambiente es la fuente de verdad de <code>deploy_k8s_namespace</code>, <code>deploy_k8s_cluster</code> y <code>deploy_k8s_credentials</code>. CI revisa YAML y JSON bajo <code>vars/</code> y <code>examples/</code>, ejemplos Markdown de la guía y de <code>examples/</code>, y paquetes comprimidos versionados; rechaza también claves <code>ansible_*</code> y excluye el inventario raíz y ejemplos identificados de inventario y no inspecciona entradas arbitrarias ni archivos generados fuera del repositorio. Los ejemplos de lanzamiento documentados también se prueban. El rol <code>strategy_deploy_k8s</code> valida presencia mediante argument_specs, el patrón DNS del namespace antes de la conectividad; <code>k8s_ops</code> valida HTTPS de la API y patrones adicionales antes de conectar al clúster. Estas validaciones no detectan overrides: <code>hostvars</code> también refleja extra-vars. Ansible da mayor precedencia a extra-vars que a group_vars, por lo que el playbook no impide por sí mismo sustituir la conexión. En AAP/AWX desactiva Prompt on launch para extra variables y limita la survey a variables de aplicación; restringe la edición de la plantilla y del inventario a administradores autorizados. En ansible-navigator usa únicamente el archivo de aplicación revisado del comando documentado, sin añadir <code>-e</code> de conexión ni variables internas. La verificación TLS siempre está activa; <code>ca_path</code> selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa <code>deploy_k8s_namespace</code>.</p>
 <p>Contenido de <code>inventories/dev/hosts.yml</code>:</p>
 <pre class="code" tabindex="0"><code class="language-yaml">---
 # Inventario del ambiente dev: un host lógico por clúster, con conexión local desde el Execution Environment.
