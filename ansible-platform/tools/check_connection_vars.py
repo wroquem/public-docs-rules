@@ -1,6 +1,7 @@
 """Check that distributed variable files do not define inventory connection keys."""
 
 import json
+import re
 import sys
 import tarfile
 from pathlib import Path
@@ -40,6 +41,38 @@ def parse_content(content: str, name: str) -> set[str]:
     return set().union(*(find_forbidden(doc) for doc in yaml.safe_load_all(content)))
 
 
+def check_markdown(path: Path) -> set[str]:
+    """Inspect fenced YAML and JSON examples, excluding labeled inventory examples."""
+    content = path.read_text(encoding="utf-8")
+    blocks = re.finditer(
+        r"(?m)^```(?:yaml|yml|json)\s*\n(.*?)^```\s*$", content, re.DOTALL
+    )
+    found: set[str] = set()
+    for block in blocks:
+        preceding = content[: block.start()].rstrip().splitlines()
+        if preceding and preceding[-1] in {
+            "<!-- checker: inventory -->",
+            "<!-- checker: configuration -->",
+        }:
+            continue
+        for line in block.group(1).splitlines():
+            match = re.match(r'^\s*["\']?([a-zA-Z_][a-zA-Z_0-9]*)["\']?\s*:', line)
+            if match:
+                key = match.group(1)
+                if key in FORBIDDEN or (key.startswith("ansible_")):
+                    found.add(key)
+        # JSON commonly places several keys on one line.
+        try:
+            found.update(find_forbidden(json.loads(block.group(1))))
+        except json.JSONDecodeError:
+            try:
+                found.update(parse_content(block.group(1), "example.yml"))
+            except yaml.YAMLError:
+                # Some documentation blocks are intentionally incomplete fragments.
+                pass
+    return found
+
+
 def check(root: Path) -> list[str]:
     """Check YAML under vars directories and examples, failing closed on parse errors."""
     paths: set[Path] = set()
@@ -51,14 +84,20 @@ def check(root: Path) -> list[str]:
         "**/vars/**/*.json",
         "examples/**/*.json",
         "examples/**/*.tar.gz",
+        "examples/**/*.md",
     ):
         paths.update(root.glob(pattern))
+    guide = root.parent / "docs/ansible/golden-path-deploy-k8s/index.md"
+    if guide.is_file():
+        paths.add(guide)
     errors = []
     for path in sorted(paths):
-        if "inventories" in path.relative_to(root).parts:
+        if path.is_relative_to(root / "inventories"):
             continue
         try:
-            if path.name.endswith(".tar.gz"):
+            if path.suffix == ".md":
+                keys = check_markdown(path)
+            elif path.name.endswith(".tar.gz"):
                 keys = set()
                 with tarfile.open(path, "r:gz") as archive:
                     for member in archive:

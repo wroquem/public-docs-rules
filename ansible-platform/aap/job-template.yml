@@ -7,14 +7,14 @@
   tasks:
     - name: Aplicar plantilla y survey
       awx.awx.job_template:
-        name: deploy-k8s
+        name: "{{ controller_template_name }}"
         job_type: run
         organization: "{{ controller_organization }}"
         inventory: "{{ controller_inventory }}"
         project: "{{ controller_project }}"
         execution_environment: "{{ controller_execution_environment }}"
         playbook: playbooks/deploy-k8s.yml
-        extra_vars: "{{ lookup('ansible.builtin.file', '../vars/deploy-k8s/dev.yml') | from_yaml }}"
+        extra_vars: "{{ lookup('ansible.builtin.file', controller_vars_file) | from_yaml }}"
         ask_variables_on_launch: false
         survey_enabled: true
         survey_spec:

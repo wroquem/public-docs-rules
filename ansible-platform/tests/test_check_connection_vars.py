@@ -60,3 +60,27 @@ def test_invalid_json_fails(tmp_path: Path) -> None:
     path.parent.mkdir()
     path.write_text("not-json: true\n", encoding="utf-8")
     assert checker.check(tmp_path)
+
+
+def test_markdown_and_inventory_scope(tmp_path: Path) -> None:
+    examples = tmp_path / "examples/inventories"
+    examples.mkdir(parents=True)
+    (examples / "bad.yml").write_text("deploy_k8s_cluster: {}\n")
+    (examples / "case.md").write_text(
+        "Menciona deploy_k8s_cluster sin definirlo.\n\n"
+        "<!-- checker: inventory -->\n\n```yaml\ndeploy_k8s_cluster: {}\n```\n\n"
+        "```yaml\nansible_host: example\n```\n"
+    )
+    errors = checker.check(tmp_path)
+    assert len(errors) == 2
+    assert any("ansible_host" in error for error in errors)
+    assert any("deploy_k8s_cluster" in error for error in errors)
+
+
+def test_markdown_inline_mapping_and_guide(tmp_path: Path) -> None:
+    root = tmp_path / "ansible-platform"
+    root.mkdir()
+    guide = tmp_path / "docs/ansible/golden-path-deploy-k8s/index.md"
+    guide.parent.mkdir(parents=True)
+    guide.write_text("```yaml\napp: {deploy_k8s_credentials: {}}\n```\n")
+    assert "deploy_k8s_credentials" in checker.check(root)[0]
