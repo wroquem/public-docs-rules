@@ -1,6 +1,6 @@
 # k8s_ops
 
-Opera recursos de Kubernetes y OpenShift desde el nodo de control (`k8s_control`). `connect` arma la sesión con un adaptador por sabor de clúster (vanilla, openshift, eks, aks, gke, oke) y comprueba que el clúster es del sabor declarado; las operaciones sobre recursos reciben esa sesión en `k8s_ops_connection` y usan `kubernetes.core`.
+Opera recursos de Kubernetes y OpenShift desde el host lógico local del inventario dentro del Execution Environment. `connect` arma la sesión con un adaptador por sabor de clúster (vanilla, openshift, eks, aks, gke, oke) y comprueba que el clúster es del sabor declarado; las operaciones sobre recursos reciben esa sesión en `k8s_ops_connection` y usan `kubernetes.core`.
 
 **Manejo de errores:** rol primitivo, atómico e idempotente. Propaga los errores de operación: el error sube a la estrategia que lo incluyó, que es la única que hace rollback. Ver [Modelo de manejo de errores](../README.md#modelo-de-manejo-de-errores).
 

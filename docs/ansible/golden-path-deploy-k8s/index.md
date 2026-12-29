@@ -233,9 +233,6 @@ interpreter_python = auto_silent
 retry_files_enabled = False
 display_args_to_stdout = False
 
-[inventory]
-host_pattern_mismatch = error
-
 [privilege_escalation]
 become = False
 
@@ -345,7 +342,7 @@ Las rutas de origen (`src`) de los montajes pertenecen al nodo de control y las 
 
 La primera oleada, de un solo host, actúa como canario. Si en una oleada falla más del porcentaje indicado, el play se detiene antes de tocar los hosts restantes. Sustituye `<rol_estrategico>` por el rol estratégico del Golden Path.
 
-**Golden Path de Kubernetes.** `playbooks/deploy-k8s.yml` usa `hosts: localhost` o el nodo de control con conexión local: hay un solo host, así que `forks`, `strategy` y `serial` no aportan paralelismo dentro del job. La escala se obtiene lanzando varios jobs: despliegues de aplicaciones distintas corren en paralelo, limitados por la capacidad del orquestador, y `lock_ops.acquire` rechaza un segundo despliegue concurrente de la misma aplicación con «Hay otro despliegue en curso», sin esperar ni encolar. Cada job corre en un contenedor de Execution Environment efímero: un lock en el sistema de archivos del contenedor, por ejemplo en `/tmp`, desaparece con él y no lo ve ningún otro job, así que no excluye nada. Por eso el lock es un lease con dueño, tiempo de vida que se renueva mientras el job corre y adquisición atómica, guardado en un almacén compartido y persistente: por defecto un `Lease` de `coordination.k8s.io/v1` en el clúster destino o, como alternativa, un volumen compartido y persistente. El preflight rechaza un backend que no lo sea. Consulta [Lock del despliegue](#lock-despliegue). El registro del despliegue (fact y log) también va a un destino persistente fuera del contenedor: consulta [Qué escribe deploy_record](#deploy-record-archivos).
+**Golden Path de Kubernetes.** `playbooks/deploy-k8s.yml` usa `hosts: k8s_deploy_targets`, un grupo con un solo host lógico por ambiente que se ejecuta en local dentro del Execution Environment: hay un solo host, así que `forks`, `strategy` y `serial` no aportan paralelismo dentro del job. La escala se obtiene lanzando varios jobs: despliegues de aplicaciones distintas corren en paralelo, limitados por la capacidad del orquestador, y `lock_ops.acquire` rechaza un segundo despliegue concurrente de la misma aplicación con «Hay otro despliegue en curso», sin esperar ni encolar. Cada job corre en un contenedor de Execution Environment efímero: un lock en el sistema de archivos del contenedor, por ejemplo en `/tmp`, desaparece con él y no lo ve ningún otro job, así que no excluye nada. Por eso el lock es un lease con dueño, tiempo de vida que se renueva mientras el job corre y adquisición atómica, guardado en un almacén compartido y persistente: por defecto un `Lease` de `coordination.k8s.io/v1` en el clúster destino o, como alternativa, un volumen compartido y persistente. El preflight rechaza un backend que no lo sea. Consulta [Lock del despliegue](#lock-despliegue). El registro del despliegue (fact y log) también va a un destino persistente fuera del contenedor: consulta [Qué escribe deploy_record](#deploy-record-archivos).
 
 **Golden Paths sobre flotas de servidores.** Un play que opera sobre un grupo de hosts por SSH declara `forks` dimensionado, `strategy: linear`, `serial` por oleadas y `max_fail_percentage`. Limita con `throttle` las tareas que tocan un recurso compartido. La clave SSH y `known_hosts` llegan al contenedor por montaje de solo lectura o por la credencial de máquina de AAP.
 
@@ -632,6 +629,8 @@ Estas variables las crea la estrategia durante la ejecución; no las escribas en
 El inventario selecciona el ambiente y el playbook fija el grupo. Las variables llegan al rol directamente desde las extra_vars. Las extra_vars son globales y pisan group_vars, host_vars y los valores del rol.
 
 ### deploy-k8s.yml
+
+El primer play usa `hosts: localhost` para comprobar que el grupo existe y contiene exactamente un host. Sin esta guarda, un grupo vacío haría que Ansible omitiera el play de despliegue y terminara con éxito.
 
 ```yaml
 ---
@@ -1275,7 +1274,7 @@ Implementa el renderizado en `roles/k8s_ops/tasks/render_manifests.yml` con el m
 ```
 
 ```yaml
-# roles/k8s_ops/tasks/render_manifests.yml
+---
 - name: K8s_ops | Verificar chart y archivos de valores
   ansible.builtin.stat:
     path: "{{ item }}"

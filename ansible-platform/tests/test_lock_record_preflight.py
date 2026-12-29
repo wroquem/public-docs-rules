@@ -1542,6 +1542,7 @@ def test_health_preflight_checks_full_step(
 
 @pytest.mark.parametrize("hosts", [[], ["uno", "dos"]])
 def test_inventory_requires_exactly_one_host(tmp_path: Path, hosts: list[str]) -> None:
+    assert ANSIBLE is not None
     inventory = tmp_path / "hosts.yml"
     inventory.write_text(yaml.safe_dump({"all": {"children": {"k8s_deploy_targets": {"hosts": {h: {"ansible_connection": "local"} for h in hosts}}}}}))
     result = subprocess.run(
@@ -1555,6 +1556,7 @@ def test_inventory_requires_exactly_one_host(tmp_path: Path, hosts: list[str]) -
 
 @pytest.mark.parametrize("environment", [None, "qa"])
 def test_inventory_environment_is_checked_before_connectivity(tmp_path: Path, environment: str | None, api: FakeKubeApi) -> None:
+    assert ANSIBLE is not None
     inventory = tmp_path / "hosts.yml"
     host: dict[str, Any] = {"ansible_connection": "local"}
     if environment is not None:
