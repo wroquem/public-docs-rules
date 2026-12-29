@@ -8,7 +8,11 @@ job_template:
   ask_credential_on_launch: false
   ask_limit_on_launch: false
   ask_execution_environment_on_launch: false
-  job_slicing: 0
+  allow_simultaneous: true
+  job_slice_count: 1
+  instance_groups:
+  - golden-path-containers
+  - golden-path-vms
   survey_enabled: true
 survey_spec:
   name: Solicitud Golden Path

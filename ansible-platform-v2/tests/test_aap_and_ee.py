@@ -42,3 +42,28 @@ def test_survey_includes_only_common_variables() -> None:
         question for question in questions if question["variable"] == "gp_adapter"
     )
     assert adapter["required"] is False
+
+
+def test_concurrency_configuration() -> None:
+    template = yaml.safe_load((ROOT / "aap/job-template-platform.yml").read_text())[
+        "job_template"
+    ]
+    assert template["allow_simultaneous"] is True
+    assert template["job_slice_count"] == 1
+    groups = yaml.safe_load((ROOT / "aap/container-group.yml").read_text())
+    assert template["instance_groups"] == [
+        groups["container_group"]["name"],
+        groups["instance_group"]["name"],
+    ]
+    assert groups["container_group"]["is_container_group"] is True
+    assert groups["instance_group"]["is_container_group"] is False
+    for group in groups.values():
+        assert group["max_concurrent_jobs"] > 0
+        assert group["max_forks"] > 0
+    pod = yaml.safe_load(groups["container_group"]["pod_spec_override"])
+    spec = pod["spec"]
+    assert spec["securityContext"]["runAsNonRoot"] is True
+    assert spec["serviceAccountName"]
+    container = spec["containers"][0]
+    assert "@sha256:" in container["image"]
+    assert set(container["resources"]) == {"requests", "limits"}

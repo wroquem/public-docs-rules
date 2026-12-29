@@ -2,7 +2,7 @@
 
 > **Estado: implementación v2**: consulta el [archivo de versiones](../v1/README.md), la [guía v1](../v1/golden-path-deploy-k8s/index.md), la [guía vigente de despliegue](../golden-path-deploy-k8s/index.md) y la [estrategia vigente de credenciales y secretos](../estrategia-credenciales-secretos/index.md).
 
-[Inicio](../../../index.html) · [Contrato de despliegue](contrato-deployment.md) · [Ejemplos completos](ejemplos/index.md) · [Catálogo de adaptadores](adaptadores/index.md) · [Versión HTML](index.html)
+[Inicio](../../../index.html) · [Contrato de despliegue](contrato-deployment.md) · [Ejemplos completos](ejemplos/index.md) · [Catálogo de adaptadores](adaptadores/index.md) · [Concurrencia](concurrencia.md) · [Versión HTML](index.html)
 
 ## Contexto y problema
 
@@ -128,7 +128,8 @@ job_template:
   ask_credential_on_launch: false
   ask_limit_on_launch: false
   ask_execution_environment_on_launch: false
-  job_slicing: 0
+  allow_simultaneous: true
+  job_slice_count: 1
   survey_enabled: true
 survey_spec:
   name: Solicitud Golden Path
@@ -949,9 +950,7 @@ La v2 usa un job template y un entorno de ejecución de plataforma para las cuat
 
 ## Concurrencia y locks
 
-Permitir concurrencia entre proyectos distintos y adquirir un lock distribuido por ambiente, proyecto y familia; en BD, por base destino. Usar lease con expiración, liberar solo el lock propio y rechazar un `gp_request_id` repetido. Una cancelación forzada puede impedir `always`: un proceso de reconciliación expira locks y marca registros abiertos como interrumpidos.
-
-El backend del lock debe ofrecer adquisición atómica y lease renovable durante ejecuciones largas. La clave y el dueño se verifican al liberar; un lease vencido no autoriza a un job antiguo a liberar el lock de otro. Las solicitudes repetidas requieren una política idempotente persistente, incluso después de terminar el job.
+El JT permite concurrencia. El lock actual usa archivos locales; database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado falla, el lease no se renueva y el registro de solicitudes es local. La coordinación entre nodos requiere un backend compartido aún no implementado. Consulta [concurrencia](concurrencia.md) para límites, capacidad y slicing.
 
 ## Auditoría y registro de despliegue
 

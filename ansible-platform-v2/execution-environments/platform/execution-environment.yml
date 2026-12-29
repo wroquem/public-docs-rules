@@ -1,5 +1,4 @@
 ---
-# Decisión abierta: se recomiendan dos EE; registro OCI neutro.
 version: 3
 images:
   base_image:
@@ -7,3 +6,6 @@ images:
 dependencies:
   galaxy: requirements.yml
   python: requirements.txt
+additional_build_steps:
+  prepend_final:
+  - COPY --from=docker.io/alpine/helm:3.16.4 /usr/bin/helm /usr/local/bin/helm
