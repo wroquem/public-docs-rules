@@ -1538,3 +1538,41 @@ def test_health_preflight_checks_full_step(
     assert (result.returncode == 0) == accepted, result.stdout
     if not accepted:
         assert "un tramo de salud dura hasta 20 s" in result.stdout
+
+
+@pytest.mark.parametrize("hosts", [[], ["uno", "dos"]])
+def test_inventory_requires_exactly_one_host(tmp_path: Path, hosts: list[str]) -> None:
+    inventory = tmp_path / "hosts.yml"
+    inventory.write_text(yaml.safe_dump({"all": {"children": {"k8s_deploy_targets": {"hosts": {h: {"ansible_connection": "local"} for h in hosts}}}}}))
+    result = subprocess.run(
+        [ANSIBLE, "-i", str(inventory), "playbooks/deploy-k8s.yml"],
+        cwd=ROOT, env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")},
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode != 0
+    assert "debe tener exactamente un host" in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("environment", [None, "qa"])
+def test_inventory_environment_is_checked_before_connectivity(tmp_path: Path, environment: str | None, api: FakeKubeApi) -> None:
+    inventory = tmp_path / "hosts.yml"
+    host: dict[str, Any] = {"ansible_connection": "local"}
+    if environment is not None:
+        host["k8s_inventory_environment"] = environment
+    inventory.write_text(yaml.safe_dump({"all": {"children": {"k8s_deploy_targets": {"hosts": {"test": host}}}}}))
+    varfile = tmp_path / "vars.json"
+    varfile.write_text(json.dumps(deploy_vars(api, tmp_path)))
+    result = subprocess.run(
+        [ANSIBLE, "-i", str(inventory), "playbooks/deploy-k8s.yml", "-e", f"@{varfile}"],
+        cwd=ROOT, env={**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")},
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode != 0
+    assert ("inventario por ambiente" if environment is None else "distinto del despliegue") in result.stdout + result.stderr
+    assert "Comprobar conectividad" not in result.stdout
+
+
+def test_dev_inventory_passes_preflight(tmp_path: Path, api: FakeKubeApi) -> None:
+    result = run_deploy(tmp_path, deploy_vars(api, tmp_path))
+    assert "Deploy_k8s | Comparar ambientes" in result.stdout
+    assert "Deploy_k8s | Comprobar conectividad" in result.stdout

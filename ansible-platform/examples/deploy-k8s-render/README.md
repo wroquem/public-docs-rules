@@ -58,7 +58,7 @@ examples/deploy-k8s-render/
 ## Limitaciones del render
 
 - **No es verificable con `--check`.** Con `deploy_k8s_render_manifests: true`, `helm_template` y la extracción del paquete no producen salida en check mode, así que una corrida con `--check` no valida el flujo con render. Verifique con `--syntax-check`, con `helm lint`, `helm template` y `kubeconform` (ver "Validar sin clúster") y con el dry-run server-side del rol.
-- **El chart y `helm` deben existir en el host donde corre el render**, que es el host `target` del playbook (`hosts: "{{ target }}"`), no necesariamente el nodo de control. En ese host debe estar `charts/k8s-app` (`playbook_dir/../charts/k8s-app`) y el binario `helm` en el PATH. La descarga, la extracción, el render y `k8s_ops.classify` (búsqueda y lectura de los manifiestos) corren en ese mismo host, así que un target remoto funciona igual que `localhost`.
+- **El chart y `helm` deben existir en el Execution Environment**, donde corre localmente el host lógico de `k8s_deploy_targets`. Allí también corren la descarga, extracción y clasificación.
 - **El PVC se crea, pero el chart no lo monta en el Deployment.** Los casos `10-pvc` y `11-completo` demuestran el render y la aplicación del PVC, no el consumo del volumen por el Pod.
 - **Recalcule el SHA-256 tras sustituir las referencias `secretref://`.** Al sustituirlas y volver a empaquetar cambia el contenido del `.tar.gz`: use en `deploy_k8s_artifact_sha256` el SHA-256 del artefacto definitivo, el que se carga, que `construir_paquetes.py --resolver` muestra y guarda en `<caso>.sha256`. El que trae `vars/` corresponde al paquete con las referencias sin sustituir.
 
@@ -126,7 +126,7 @@ ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @examp
 ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml -e @examples/deploy-k8s-render/vars/11-completo.yml
 ```
 
-El caso `11-completo` es de prod: en un despliegue real use el inventario y las credenciales de prod. `target: localhost` exige conexión local y que `helm` esté en el PATH del control node.
+El caso `11-completo` es de prod: en un despliegue real use el inventario y las credenciales de prod. El host lógico usa conexión local y `helm` debe estar en el PATH del Execution Environment.
 
 ## Validar sin clúster
 
