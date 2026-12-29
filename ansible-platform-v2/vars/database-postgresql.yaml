@@ -1,0 +1,58 @@
+# Primer documento: .deploy/golden-path.yaml
+---
+# Tipo: string; obligatorio; propósito: Identifica la versión del contrato.
+# Formato: Solo goldenpath.example.com/v2alpha1.
+apiVersion: goldenpath.example.com/v2alpha1
+# Tipo: string; obligatorio; propósito: Identifica el tipo de documento.
+# Formato: Solo GoldenPathDeployment.
+kind: GoldenPathDeployment
+# Tipo: object; obligatorio; propósito: Agrupa la identidad del proyecto.
+# Formato: Objeto con los campos indicados.
+metadata:
+  # Tipo: string; obligatorio; propósito: Identifica el proyecto y coincide con la solicitud.
+  # Formato: Expresión: ^[a-z0-9][a-z0-9-]*$; longitud máxima 100.
+  name: orders
+# Tipo: object; obligatorio; propósito: Selecciona la familia y su adaptador.
+# Formato: Objeto con los campos indicados.
+spec:
+  # Tipo: string; obligatorio; propósito: Selecciona la familia solicitada.
+  # Formato: Uno de: k8s, linux, api, database.
+  family: database
+  # Tipo: string; obligatorio; propósito: Selecciona el adaptador solicitado.
+  # Formato: Linux: nodejs, python, websphere o weblogic; database: oracle, postgresql, teradata o mongodb.
+  adapter: postgresql
+# Segundo documento: .deploy/database.yaml
+---
+# Tipo: string; obligatorio; propósito: Clasifica el motor como relacional o no relacional.
+# Formato: Solo relational.
+database_type: relational
+# Tipo: string; obligatorio; propósito: Selecciona el motor de base de datos.
+# Formato: Solo postgresql.
+engine: postgresql
+# Tipo: object; obligatorio; propósito: Agrupa los recursos y la herramienta de migración.
+# Formato: Objeto con los campos indicados.
+migration:
+  # Tipo: string; obligatorio; propósito: Selecciona la herramienta de migración.
+  # Formato: Solo liquibase.
+  tool: liquibase
+  # Tipo: string; obligatorio; propósito: Identifica el changelog dentro de .deploy/.
+  # Formato: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud máxima 512.
+  changelog: changelog/db.changelog-master.yaml
+  # Tipo: array; opcional; propósito: Selecciona los contextos del changelog.
+  # Formato: elementos únicos; elementos: longitud mínima 1; longitud máxima 512.
+  contexts: [prod]
+# Tipo: string; obligatorio; propósito: Selecciona un destino autorizado del inventario.
+# Formato: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud máxima 512.
+target_ref: orders-primary
+# Tipo: string; obligatorio; propósito: Define la política de reversión de migraciones.
+# Formato: Solo manual.
+rollback_policy: manual
+# Tipo: object; obligatorio; propósito: Agrupa los parámetros de ejecución de migraciones.
+# Formato: Objeto con los campos indicados.
+execution:
+  # Tipo: string; obligatorio; propósito: Selecciona el comando autorizado de migración.
+  # Formato: Expresión: ^/[^\n]+$.
+  command: /usr/local/bin/db-migrate
+  # Tipo: string; obligatorio; propósito: Identifica el historial de migraciones.
+  # Formato: Expresión: ^[a-zA-Z0-9_]+$.
+  history: orders_migration_history

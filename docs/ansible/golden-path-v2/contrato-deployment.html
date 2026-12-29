@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es-PE"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Contrato de despliegue</title><style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1f2430;--mut:#505966;--line:#c9ced8;--acc:#244f99;--warn:#805800;--warnbg:#fff7e0;--code:#f2f4f7;--alt:#eef3fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header.top{background:var(--card);border-bottom:1px solid var(--line);padding:28px 20px 18px}.wrap{max-width:1120px;margin:0 auto;padding:0 20px}main.wrap{padding-bottom:60px}h1{font-size:28px}h2{font-size:23px;margin-top:46px;border-bottom:2px solid var(--acc)}h3{font-size:18px;margin-top:28px}h4{font-size:16px}a{color:var(--acc)}nav.toc,.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:14px 0}.note{background:var(--warnbg);border-left:4px solid var(--warn);padding:10px 14px}.info{background:var(--alt);border-left:4px solid var(--acc);padding:10px 14px}table{border-collapse:collapse;width:100%;background:var(--card);margin:12px 0}th,td{border:1px solid var(--line);padding:7px;text-align:left;vertical-align:top}th{background:#eef1f6}caption{text-align:left;font-weight:bold;padding:8px}code{background:var(--code);font-family:monospace}pre{background:#1f2430;color:#fff;padding:14px;overflow:auto}pre code{background:none;color:inherit}.wide,figure{overflow:auto}figure svg{display:block;min-width:760px;width:100%;height:auto}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.badge{display:inline-block;padding:3px 7px}footer{color:var(--mut);text-align:center}a:focus-visible,[tabindex]:focus-visible{outline:3px solid #111;outline-offset:2px}
+
+.vbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0}.vtitle{font-weight:600}.zoom-open,.zoom-dialog button{min-width:44px;min-height:44px;padding:8px 14px;border:1px solid #244f99;border-radius:5px;background:#fff;color:#17396f;font:600 16px system-ui;cursor:pointer}button:focus-visible{outline:3px solid #111;outline-offset:2px}.zoom-hint{display:none;color:#505966;font-size:14px}figure svg{cursor:zoom-in}.zoom-dialog{position:fixed;inset:0;width:100vw;height:100vh;width:100dvw;height:100dvh;max-width:100vw;max-height:100vh;max-width:100dvw;max-height:100dvh;min-width:0;min-height:0;margin:0;padding:0;border:0;background:#fff;color:#1f2430}.zoom-dialog[open]{display:flex;flex-direction:column}.zoom-dialog::backdrop{background:#000}.zoom-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px;background:#eef3fb}.zoom-toolbar strong{flex:1 0 100%;min-width:0;overflow-wrap:anywhere}.zoom-stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;touch-action:none;background:#e2e8f0;cursor:grab}.zoom-stage:active{cursor:grabbing}.zoom-stage svg{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none}@media(max-width:600px){figure{margin-left:0;margin-right:0}figure svg{min-width:1000px}.zoom-hint{display:block;width:100%}}
+.tw{overflow-x:auto}
+</style></head><body><main class="wrap"><p><a href="index.html">Golden Path v2</a></p>
+<h1>Contrato de despliegue del proyecto</h1>
+<p>El proyecto conserva exactamente dos archivos de configuración bajo <code>.deploy/</code>: el índice fijo <code>.deploy/golden-path.yaml</code> y el archivo nativo de su familia. El job template recibe proyecto, ref, familia, adaptador cuando corresponde, entorno e ID de solicitud; las credenciales se resuelven externamente. Los valores de implementación proceden del archivo nativo y el inventario conserva el catálogo de destinos autorizados.</p>
+<p><code>apiVersion</code> es la única versión del contrato. Actualmente el esquema y el cargador solo aceptan <code>goldenpath.example.com/v2alpha1</code>; no hay negociación ni conversión implementadas. Como política de mantenimiento, un cambio incompatible requiere una nueva <code>apiVersion</code>. Durante la transición, el esquema y el cargador deben admitir explícitamente tanto la versión anterior como la nueva; la anterior solo se retira en un cambio incompatible posterior. Esta política describe trabajo futuro, no soporte ya implementado.</p>
+<p>El índice debe coincidir con proyecto, familia y adaptador de la solicitud. OpenAPI, changelogs y scripts de migración son recursos referenciados, no archivos de configuración adicionales. Sus rutas permanecen dentro de <code>.deploy/</code> y se rechazan enlaces simbólicos. Los esquemas JSON son la fuente de verdad.</p>
+<h2>Índice común: golden-path.yaml</h2>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>apiVersion</code></td><td>string</td><td>Obligatorio</td><td>Solo goldenpath.example.com/v2alpha1</td><td>Identifica la versión del contrato</td></tr>
+<tr><td><code>kind</code></td><td>string</td><td>Obligatorio</td><td>Solo GoldenPathDeployment</td><td>Identifica el tipo de documento</td></tr>
+<tr><td><code>metadata</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la identidad del proyecto</td></tr>
+<tr><td><code>metadata.name</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-z0-9][a-z0-9-]*$</code>; longitud máxima 100</td><td>Identifica el proyecto y coincide con la solicitud</td></tr>
+<tr><td><code>spec</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Selecciona la familia y su adaptador</td></tr>
+<tr><td><code>spec.family</code></td><td>string</td><td>Obligatorio</td><td>Uno de: k8s, linux, api, database</td><td>Selecciona la familia solicitada</td></tr>
+<tr><td><code>spec.adapter</code></td><td>string</td><td>Obligatorio para linux y database; prohibido para k8s y api</td><td>Linux: nodejs, python, websphere o weblogic; database: oracle, postgresql, teradata o mongodb</td><td>Selecciona el adaptador solicitado</td></tr>
+</table></div>
+<h2>api — api.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/api.yaml">Plantilla api</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>api</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración de publicación en el gateway</td></tr>
+<tr><td><code>api.definition</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el recurso OpenAPI dentro de .deploy/</td></tr>
+<tr><td><code>api.route</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/</code>; longitud máxima 512</td><td>Indica la ruta publicada en el gateway</td></tr>
+<tr><td><code>api.policy</code></td><td>string</td><td>Obligatorio</td><td>longitud mínima 1; longitud máxima 512</td><td>Selecciona la política del gateway</td></tr>
+<tr><td><code>api.rate_limit</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1</td><td>Fija el límite de solicitudes del gateway</td></tr>
+<tr><td><code>api.authentication</code></td><td>string</td><td>Obligatorio</td><td>Uno de: none, jwt, api_key</td><td>Selecciona el método de autenticación del gateway</td></tr>
+<tr><td><code>target_ref</code></td><td>string</td><td>Opcional</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Selecciona un destino autorizado del inventario</td></tr>
+<tr><td><code>healthcheck</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura la comprobación de salud del gateway</td></tr>
+<tr><td><code>healthcheck.url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de salud del gateway</td></tr>
+<tr><td><code>healthcheck.status_codes</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos: mínimo 100; máximo 599</td><td>Enumera los códigos HTTP considerados saludables</td></tr>
+<tr><td><code>healthcheck.timeout</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1</td><td>Limita en segundos la espera de salud</td></tr>
+</table></div>
+<h2>database / mongodb — database.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/database-mongodb.yaml">Plantilla database-mongodb</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo nonrelational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
+<tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo mongodb</td><td>Selecciona el motor de base de datos</td></tr>
+<tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
+<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo native</td><td>Selecciona la herramienta de migración</td></tr>
+<tr><td><code>migration.scripts</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos únicos; elementos: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Enumera los scripts dentro de .deploy/</td></tr>
+<tr><td><code>target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Selecciona un destino autorizado del inventario</td></tr>
+<tr><td><code>rollback_policy</code></td><td>string</td><td>Obligatorio</td><td>Solo manual</td><td>Define la política de reversión de migraciones</td></tr>
+<tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
+<tr><td><code>execution.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de migración</td></tr>
+<tr><td><code>execution.history</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_]+$</code></td><td>Identifica el historial de migraciones</td></tr>
+</table></div>
+<h2>database / oracle — database.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/database-oracle.yaml">Plantilla database-oracle</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo relational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
+<tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo oracle</td><td>Selecciona el motor de base de datos</td></tr>
+<tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
+<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo liquibase</td><td>Selecciona la herramienta de migración</td></tr>
+<tr><td><code>migration.changelog</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el changelog dentro de .deploy/</td></tr>
+<tr><td><code>migration.contexts</code></td><td>array</td><td>Opcional</td><td>elementos únicos; elementos: longitud mínima 1; longitud máxima 512</td><td>Selecciona los contextos del changelog</td></tr>
+<tr><td><code>target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Selecciona un destino autorizado del inventario</td></tr>
+<tr><td><code>rollback_policy</code></td><td>string</td><td>Obligatorio</td><td>Solo manual</td><td>Define la política de reversión de migraciones</td></tr>
+<tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
+<tr><td><code>execution.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de migración</td></tr>
+<tr><td><code>execution.history</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_]+$</code></td><td>Identifica el historial de migraciones</td></tr>
+</table></div>
+<h2>database / postgresql — database.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/database-postgresql.yaml">Plantilla database-postgresql</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo relational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
+<tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo postgresql</td><td>Selecciona el motor de base de datos</td></tr>
+<tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
+<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo liquibase</td><td>Selecciona la herramienta de migración</td></tr>
+<tr><td><code>migration.changelog</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el changelog dentro de .deploy/</td></tr>
+<tr><td><code>migration.contexts</code></td><td>array</td><td>Opcional</td><td>elementos únicos; elementos: longitud mínima 1; longitud máxima 512</td><td>Selecciona los contextos del changelog</td></tr>
+<tr><td><code>target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Selecciona un destino autorizado del inventario</td></tr>
+<tr><td><code>rollback_policy</code></td><td>string</td><td>Obligatorio</td><td>Solo manual</td><td>Define la política de reversión de migraciones</td></tr>
+<tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
+<tr><td><code>execution.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de migración</td></tr>
+<tr><td><code>execution.history</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_]+$</code></td><td>Identifica el historial de migraciones</td></tr>
+</table></div>
+<h2>database / teradata — database.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/database-teradata.yaml">Plantilla database-teradata</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo relational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
+<tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo teradata</td><td>Selecciona el motor de base de datos</td></tr>
+<tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
+<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo bteq</td><td>Selecciona la herramienta de migración</td></tr>
+<tr><td><code>migration.scripts</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos únicos; elementos: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Enumera los scripts dentro de .deploy/</td></tr>
+<tr><td><code>target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Selecciona un destino autorizado del inventario</td></tr>
+<tr><td><code>rollback_policy</code></td><td>string</td><td>Obligatorio</td><td>Solo manual</td><td>Define la política de reversión de migraciones</td></tr>
+<tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
+<tr><td><code>execution.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de migración</td></tr>
+<tr><td><code>execution.history</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_]+$</code></td><td>Identifica el historial de migraciones</td></tr>
+</table></div>
+<h2>k8s — values.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/k8s.yaml">Plantilla k8s</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>replicaCount</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1</td><td>Fija el número de réplicas</td></tr>
+<tr><td><code>image</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica la imagen del contenedor</td></tr>
+<tr><td><code>image.repository</code></td><td>string</td><td>Obligatorio</td><td>longitud mínima 1; longitud máxima 512</td><td>Indica el repositorio de la imagen</td></tr>
+<tr><td><code>image.digest</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^sha256:[a-f0-9]{64}$</code></td><td>Fija el digest inmutable de la imagen</td></tr>
+<tr><td><code>service</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura el servicio de Kubernetes</td></tr>
+<tr><td><code>service.port</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1; máximo 65535</td><td>Indica el puerto del servicio</td></tr>
+<tr><td><code>secretRefs</code></td><td>object</td><td>Obligatorio</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
+</table></div>
+<h2>linux / nodejs — linux.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/linux-nodejs.yaml">Plantilla linux-nodejs</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>common</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración compartida de Linux</td></tr>
+<tr><td><code>common.artifact</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica el artefacto a desplegar</td></tr>
+<tr><td><code>common.artifact.type</code></td><td>string</td><td>Obligatorio</td><td>Uno de: tgz</td><td>Indica el formato del artefacto</td></tr>
+<tr><td><code>common.artifact.ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^oci://[A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64}$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el artefacto OCI por digest</td></tr>
+<tr><td><code>common.artifact.digest</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^sha256:[a-f0-9]{64}$</code></td><td>Verifica el contenido del artefacto</td></tr>
+<tr><td><code>common.target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Selecciona un destino autorizado del inventario</td></tr>
+<tr><td><code>common.service</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la identidad de ejecución del servicio</td></tr>
+<tr><td><code>common.service.name</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Identifica el servicio que se administra</td></tr>
+<tr><td><code>common.service.user</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-z_][a-z0-9_-]*$</code></td><td>Indica el usuario de ejecución del servicio</td></tr>
+<tr><td><code>common.ports</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los puertos del servicio</td></tr>
+<tr><td><code>common.ports.application</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1; máximo 65535</td><td>Indica el puerto de la aplicación</td></tr>
+<tr><td><code>common.healthcheck</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura la comprobación de salud del servicio</td></tr>
+<tr><td><code>common.healthcheck.url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de la comprobación de salud</td></tr>
+<tr><td><code>common.healthcheck.status_codes</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos: mínimo 100; máximo 599</td><td>Enumera los códigos HTTP considerados saludables</td></tr>
+<tr><td><code>common.healthcheck.timeout</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1</td><td>Limita en segundos la espera de salud</td></tr>
+<tr><td><code>common.paths</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa las rutas del despliegue</td></tr>
+<tr><td><code>common.paths.deploy</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/opt/[a-zA-Z0-9_/-]+$</code></td><td>Indica el directorio de instalación</td></tr>
+<tr><td><code>nodejs</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración del adaptador nodejs</td></tr>
+<tr><td><code>nodejs.runtime</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura el runtime del adaptador</td></tr>
+<tr><td><code>nodejs.runtime.process_manager</code></td><td>string</td><td>Obligatorio</td><td>Uno de: pm2, systemd</td><td>Selecciona el gestor de procesos</td></tr>
+<tr><td><code>nodejs.runtime.entrypoint</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Indica el punto de entrada de la aplicación</td></tr>
+<tr><td><code>nodejs.env</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: longitud máxima 4096</td><td>Define variables de entorno no secretas</td></tr>
+<tr><td><code>nodejs.secret_refs</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
+</table></div>
+<h2>linux / python — linux.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/linux-python.yaml">Plantilla linux-python</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>common</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración compartida de Linux</td></tr>
+<tr><td><code>common.artifact</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica el artefacto a desplegar</td></tr>
+<tr><td><code>common.artifact.type</code></td><td>string</td><td>Obligatorio</td><td>Uno de: wheel</td><td>Indica el formato del artefacto</td></tr>
+<tr><td><code>common.artifact.ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^oci://[A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64}$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el artefacto OCI por digest</td></tr>
+<tr><td><code>common.artifact.digest</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^sha256:[a-f0-9]{64}$</code></td><td>Verifica el contenido del artefacto</td></tr>
+<tr><td><code>common.target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Selecciona un destino autorizado del inventario</td></tr>
+<tr><td><code>common.service</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la identidad de ejecución del servicio</td></tr>
+<tr><td><code>common.service.name</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Identifica el servicio que se administra</td></tr>
+<tr><td><code>common.service.user</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-z_][a-z0-9_-]*$</code></td><td>Indica el usuario de ejecución del servicio</td></tr>
+<tr><td><code>common.ports</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los puertos del servicio</td></tr>
+<tr><td><code>common.ports.application</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1; máximo 65535</td><td>Indica el puerto de la aplicación</td></tr>
+<tr><td><code>common.healthcheck</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura la comprobación de salud del servicio</td></tr>
+<tr><td><code>common.healthcheck.url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de la comprobación de salud</td></tr>
+<tr><td><code>common.healthcheck.status_codes</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos: mínimo 100; máximo 599</td><td>Enumera los códigos HTTP considerados saludables</td></tr>
+<tr><td><code>common.healthcheck.timeout</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1</td><td>Limita en segundos la espera de salud</td></tr>
+<tr><td><code>common.paths</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa las rutas del despliegue</td></tr>
+<tr><td><code>common.paths.deploy</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/opt/[a-zA-Z0-9_/-]+$</code></td><td>Indica el directorio de instalación</td></tr>
+<tr><td><code>python</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración del adaptador python</td></tr>
+<tr><td><code>python.runtime</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura el runtime del adaptador</td></tr>
+<tr><td><code>python.runtime.server</code></td><td>string</td><td>Obligatorio</td><td>longitud mínima 1; longitud máxima 512</td><td>Selecciona el servidor de aplicaciones</td></tr>
+<tr><td><code>python.runtime.entrypoint</code></td><td>string</td><td>Obligatorio</td><td>longitud mínima 1; longitud máxima 512</td><td>Indica el punto de entrada de la aplicación</td></tr>
+<tr><td><code>python.env</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: longitud máxima 4096</td><td>Define variables de entorno no secretas</td></tr>
+<tr><td><code>python.secret_refs</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
+</table></div>
+<h2>linux / weblogic — linux.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/linux-weblogic.yaml">Plantilla linux-weblogic</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>common</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración compartida de Linux</td></tr>
+<tr><td><code>common.artifact</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica el artefacto a desplegar</td></tr>
+<tr><td><code>common.artifact.type</code></td><td>string</td><td>Obligatorio</td><td>Uno de: ear, war</td><td>Indica el formato del artefacto</td></tr>
+<tr><td><code>common.artifact.ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^oci://[A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64}$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el artefacto OCI por digest</td></tr>
+<tr><td><code>common.artifact.digest</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^sha256:[a-f0-9]{64}$</code></td><td>Verifica el contenido del artefacto</td></tr>
+<tr><td><code>common.target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Selecciona un destino autorizado del inventario</td></tr>
+<tr><td><code>common.service</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la identidad de ejecución del servicio</td></tr>
+<tr><td><code>common.service.name</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Identifica el servicio que se administra</td></tr>
+<tr><td><code>common.service.user</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-z_][a-z0-9_-]*$</code></td><td>Indica el usuario de ejecución del servicio</td></tr>
+<tr><td><code>common.ports</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los puertos del servicio</td></tr>
+<tr><td><code>common.ports.application</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1; máximo 65535</td><td>Indica el puerto de la aplicación</td></tr>
+<tr><td><code>common.healthcheck</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura la comprobación de salud del servicio</td></tr>
+<tr><td><code>common.healthcheck.url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de la comprobación de salud</td></tr>
+<tr><td><code>common.healthcheck.status_codes</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos: mínimo 100; máximo 599</td><td>Enumera los códigos HTTP considerados saludables</td></tr>
+<tr><td><code>common.healthcheck.timeout</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1</td><td>Limita en segundos la espera de salud</td></tr>
+<tr><td><code>common.paths</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa las rutas del despliegue</td></tr>
+<tr><td><code>common.paths.deploy</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/opt/[a-zA-Z0-9_/-]+$</code></td><td>Indica el directorio de instalación</td></tr>
+<tr><td><code>weblogic</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración del adaptador weblogic</td></tr>
+<tr><td><code>weblogic.secret_refs</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
+<tr><td><code>weblogic.runtime</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura el runtime del adaptador</td></tr>
+<tr><td><code>weblogic.runtime.type</code></td><td>string</td><td>Obligatorio</td><td>Solo weblogic</td><td>Identifica el runtime de aplicación</td></tr>
+<tr><td><code>weblogic.runtime.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de despliegue</td></tr>
+<tr><td><code>weblogic.runtime.cluster</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Identifica el clúster de aplicación</td></tr>
+<tr><td><code>weblogic.runtime.admin_url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de administración del runtime</td></tr>
+</table></div>
+<h2>linux / websphere — linux.yaml</h2>
+<p><a href="../../../ansible-platform-v2/vars/linux-websphere.yaml">Plantilla linux-websphere</a></p>
+<div class="tw"><table>
+<tr><th>Atributo</th><th>Tipo</th><th>Obligatorio / opcional</th><th>Valores permitidos o formato</th><th>Propósito</th></tr>
+<tr><td><code>common</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración compartida de Linux</td></tr>
+<tr><td><code>common.artifact</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Identifica el artefacto a desplegar</td></tr>
+<tr><td><code>common.artifact.type</code></td><td>string</td><td>Obligatorio</td><td>Uno de: ear, war</td><td>Indica el formato del artefacto</td></tr>
+<tr><td><code>common.artifact.ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^oci://[A-Za-z0-9._:/-]+@sha256:[0-9a-f]{64}$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el artefacto OCI por digest</td></tr>
+<tr><td><code>common.artifact.digest</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^sha256:[a-f0-9]{64}$</code></td><td>Verifica el contenido del artefacto</td></tr>
+<tr><td><code>common.target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Selecciona un destino autorizado del inventario</td></tr>
+<tr><td><code>common.service</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la identidad de ejecución del servicio</td></tr>
+<tr><td><code>common.service.name</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Identifica el servicio que se administra</td></tr>
+<tr><td><code>common.service.user</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-z_][a-z0-9_-]*$</code></td><td>Indica el usuario de ejecución del servicio</td></tr>
+<tr><td><code>common.ports</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los puertos del servicio</td></tr>
+<tr><td><code>common.ports.application</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1; máximo 65535</td><td>Indica el puerto de la aplicación</td></tr>
+<tr><td><code>common.healthcheck</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura la comprobación de salud del servicio</td></tr>
+<tr><td><code>common.healthcheck.url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de la comprobación de salud</td></tr>
+<tr><td><code>common.healthcheck.status_codes</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos: mínimo 100; máximo 599</td><td>Enumera los códigos HTTP considerados saludables</td></tr>
+<tr><td><code>common.healthcheck.timeout</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1</td><td>Limita en segundos la espera de salud</td></tr>
+<tr><td><code>common.paths</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa las rutas del despliegue</td></tr>
+<tr><td><code>common.paths.deploy</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/opt/[a-zA-Z0-9_/-]+$</code></td><td>Indica el directorio de instalación</td></tr>
+<tr><td><code>websphere</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa la configuración del adaptador websphere</td></tr>
+<tr><td><code>websphere.secret_refs</code></td><td>object</td><td>Opcional</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
+<tr><td><code>websphere.runtime</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura el runtime del adaptador</td></tr>
+<tr><td><code>websphere.runtime.type</code></td><td>string</td><td>Obligatorio</td><td>Solo websphere</td><td>Identifica el runtime de aplicación</td></tr>
+<tr><td><code>websphere.runtime.command</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^/[^\n]+$</code></td><td>Selecciona el comando autorizado de despliegue</td></tr>
+<tr><td><code>websphere.runtime.cluster</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^[a-zA-Z0-9_-]+$</code></td><td>Identifica el clúster de aplicación</td></tr>
+<tr><td><code>websphere.runtime.admin_url</code></td><td>string</td><td>Obligatorio</td><td>Formato: uri</td><td>Indica la URL de administración del runtime</td></tr>
+</table></div>
+</main></body></html>

@@ -1,0 +1,55 @@
+# Primer documento: .deploy/golden-path.yaml
+---
+# Tipo: string; obligatorio; propósito: Identifica la versión del contrato.
+# Formato: Solo goldenpath.example.com/v2alpha1.
+apiVersion: goldenpath.example.com/v2alpha1
+# Tipo: string; obligatorio; propósito: Identifica el tipo de documento.
+# Formato: Solo GoldenPathDeployment.
+kind: GoldenPathDeployment
+# Tipo: object; obligatorio; propósito: Agrupa la identidad del proyecto.
+# Formato: Objeto con los campos indicados.
+metadata:
+  # Tipo: string; obligatorio; propósito: Identifica el proyecto y coincide con la solicitud.
+  # Formato: Expresión: ^[a-z0-9][a-z0-9-]*$; longitud máxima 100.
+  name: orders
+# Tipo: object; obligatorio; propósito: Selecciona la familia y su adaptador.
+# Formato: Objeto con los campos indicados.
+spec:
+  # Tipo: string; obligatorio; propósito: Selecciona la familia solicitada.
+  # Formato: Uno de: k8s, linux, api, database.
+  family: api
+# Segundo documento: .deploy/api.yaml
+---
+# Tipo: object; obligatorio; propósito: Agrupa la configuración de publicación en el gateway.
+# Formato: Objeto con los campos indicados.
+api:
+  # Tipo: string; obligatorio; propósito: Identifica el recurso OpenAPI dentro de .deploy/.
+  # Formato: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud máxima 512.
+  definition: openapi.yaml
+  # Tipo: string; obligatorio; propósito: Indica la ruta publicada en el gateway.
+  # Formato: Expresión: ^/; longitud máxima 512.
+  route: /orders
+  # Tipo: string; obligatorio; propósito: Selecciona la política del gateway.
+  # Formato: longitud mínima 1; longitud máxima 512.
+  policy: standard
+  # Tipo: integer; obligatorio; propósito: Fija el límite de solicitudes del gateway.
+  # Formato: mínimo 1.
+  rate_limit: 100
+  # Tipo: string; obligatorio; propósito: Selecciona el método de autenticación del gateway.
+  # Formato: Uno de: none, jwt, api_key.
+  authentication: jwt
+# Tipo: string; opcional; propósito: Selecciona un destino autorizado del inventario.
+# Formato: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud máxima 512.
+target_ref: gateway-prod
+# Tipo: object; obligatorio; propósito: Configura la comprobación de salud del gateway.
+# Formato: Objeto con los campos indicados.
+healthcheck:
+  # Tipo: string; obligatorio; propósito: Indica la URL de salud del gateway.
+  # Formato: Formato: uri.
+  url: https://gateway-dev.example.com/health
+  # Tipo: array; obligatorio; propósito: Enumera los códigos HTTP considerados saludables.
+  # Formato: mínimo de elementos 1; elementos: mínimo 100; máximo 599.
+  status_codes: [200]
+  # Tipo: integer; obligatorio; propósito: Limita en segundos la espera de salud.
+  # Formato: mínimo 1.
+  timeout: 30

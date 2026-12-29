@@ -2,11 +2,11 @@
 
 > **Estado: implementación v2**: consulta el [archivo de versiones](../v1/README.md), la [guía v1](../v1/golden-path-deploy-k8s/index.md), la [guía vigente de despliegue](../golden-path-deploy-k8s/index.md) y la [estrategia vigente de credenciales y secretos](../estrategia-credenciales-secretos/index.md).
 
-[Inicio](../../../index.html) · [Ejemplos completos](ejemplos/index.md) · [Catálogo de adaptadores](adaptadores/index.md) · [Versión HTML](index.html)
+[Inicio](../../../index.html) · [Contrato de despliegue](contrato-deployment.md) · [Ejemplos completos](ejemplos/index.md) · [Catálogo de adaptadores](adaptadores/index.md) · [Versión HTML](index.html)
 
 ## Contexto y problema
 
-Una plataforma de desarrolladores (IDP) solo se comunica con Ansible Automation Platform (AAP) por API. Usa un contrato JSON para cuatro familias: Kubernetes, Linux, API y base de datos. Windows es un track aparte, por definir. Cada proyecto conserva su configuración en `.deploy/`. Un solo playbook de interfaz recibe la solicitud y delega la ejecución.
+Una plataforma de desarrolladores (IDP) solo se comunica con Ansible Automation Platform (AAP) por API. Usa un contrato JSON para cuatro familias: Kubernetes, Linux, API y base de datos. Cada proyecto conserva su configuración en `.deploy/`. Un solo playbook de interfaz recibe la solicitud y delega la ejecución.
 
 ## Decisiones
 
