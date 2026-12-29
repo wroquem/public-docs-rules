@@ -4,11 +4,12 @@
 #
 # Cuándo usarla: Para bajar un archivo por HTTP(S) verificando su SHA-256 (nunca sin checksum).
 # Cómo funciona: Descarga con get_url exigiendo el SHA-256: si el destino ya tiene ese checksum no vuelve a
-#   bajarlo.
+#   bajarlo. file_ops_timeout es el timeout de la conexión; file_ops_total_timeout acota la duración total de la
+#   descarga (la tarea se interrumpe al vencer) y, si se omite, no hay límite total.
 #
 # Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
 #   Obligatorias: file_ops_url, file_ops_dest, file_ops_checksum
-#   Opcionales: file_ops_owner, file_ops_group, file_ops_mode, file_ops_timeout
+#   Opcionales: file_ops_owner, file_ops_group, file_ops_mode, file_ops_timeout, file_ops_total_timeout
 # Salida: file_ops_result (resultado del módulo: changed, failed y los datos que devuelve).
 #
 # Ejemplo (tarea de una estrategia, con valores reales):
@@ -36,4 +37,5 @@
     group: "{{ file_ops_group | default(omit) }}"
     mode: "{{ file_ops_mode | default(omit) }}"
     timeout: "{{ file_ops_timeout | default(omit) }}"
+  timeout: "{{ file_ops_total_timeout | default(0) }}"
   register: file_ops_result

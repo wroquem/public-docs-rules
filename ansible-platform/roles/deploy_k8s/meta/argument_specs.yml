@@ -71,8 +71,16 @@ argument_specs:
         required: true
       deploy_k8s_wait_timeout:
         type: int
-        description: Tiempo máximo en segundos de cada rollout.
+        description: >-
+          Tiempo máximo en segundos de cada rollout, sumados todos los tramos de espera (un tercio de la vigencia del
+          lease, con renovación al terminar cada tramo). Debe ser positivo.
         required: true
+      deploy_k8s_download_timeout:
+        type: int
+        required: false
+        description: >-
+          Segundos máximos de la descarga del artefacto; al vencer, la descarga se interrumpe y falla. Debe ser positivo y
+          menor que la vigencia del lease menos un tercio de ella. Si se omite rige ese límite menos un segundo.
       deploy_k8s_cluster:
         type: dict
         required: true
@@ -146,8 +154,10 @@ argument_specs:
             type: int
             required: true
             description: >-
-              Segundos que el lease sigue vigente sin renovarse. Mínimo 30 y mayor que deploy_k8s_wait_timeout: el dueño lo
-              renueva entre pasos, no durante la espera de un rollout. Si el job muere, vence solo.
+              Segundos que el lease sigue vigente sin renovarse. Mínimo 30 y mayor que deploy_k8s_wait_timeout. El dueño lo
+              renueva entre pasos y, en las esperas largas (rollout y salud), al terminar cada tramo de un tercio de la
+              vigencia (mínimo 10 s). La descarga y cada intento de salud no se trocean: cada uno debe durar menos que la
+              vigencia menos ese tercio. Si el job muere, vence solo.
           holder:
             type: str
             required: true
@@ -224,3 +234,10 @@ argument_specs:
             type: int
             required: false
             description: Segundos entre comprobaciones de salud.
+          timeout:
+            type: int
+            required: false
+            description: >-
+              Segundos máximos de cada petición de salud. Si se omite rigen 10. Un intento dura hasta timeout más delay y debe ser
+              menor que la vigencia del lease menos un tercio de ella. Los reintentos se agrupan en tramos de un tercio de la
+              vigencia y el lock se renueva entre tramos.

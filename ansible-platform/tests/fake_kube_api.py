@@ -1,4 +1,4 @@
-"""Minimal Kubernetes API server for tests: Lease, ConfigMap and SelfSubjectAccessReview.
+"""Minimal Kubernetes API server for tests: Lease, ConfigMap, Deployment and SelfSubjectAccessReview.
 
 It implements what the kubernetes client and kubernetes.core need: discovery, resourceVersion with
 409 on stale writes, 409 when creating an existing object, delete preconditions and merge patches.
@@ -43,6 +43,18 @@ API_RESOURCES: dict[str, dict[str, Any]] = {
             },
         ],
     },
+    "apps/v1": {
+        "groupVersion": "apps/v1",
+        "resources": [
+            {
+                "name": "deployments",
+                "singularName": "deployment",
+                "namespaced": True,
+                "kind": "Deployment",
+                "verbs": ["get", "list", "create", "patch", "update", "delete"],
+            },
+        ],
+    },
     "authorization.k8s.io/v1": {
         "groupVersion": "authorization.k8s.io/v1",
         "resources": [
@@ -56,9 +68,9 @@ API_RESOURCES: dict[str, dict[str, Any]] = {
         ],
     },
 }
-GROUPS = ["coordination.k8s.io", "authorization.k8s.io"]
+GROUPS = ["coordination.k8s.io", "apps", "authorization.k8s.io"]
 PATH = re.compile(
-    r"^/(?:api/v1|apis/coordination\.k8s\.io/v1)/namespaces/(?P<ns>[^/]+)/(?P<res>leases|configmaps)(?:/(?P<name>[^/?]+))?$"
+    r"^/(?:api/v1|apis/(?:coordination\.k8s\.io|apps)/v1)/namespaces/(?P<ns>[^/]+)/(?P<res>leases|configmaps|deployments)(?:/(?P<name>[^/?]+))?$"
 )
 
 

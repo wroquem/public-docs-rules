@@ -302,6 +302,14 @@ argument_specs:
         type: int
         required: true
         description: Segundos que se espera el despliegue antes de fallar.
+      k8s_ops_allow_pending:
+        type: bool
+        required: false
+        default: false
+        description: >-
+          Si es true, vencer k8s_ops_wait_timeout no falla: la operación publica k8s_ops_pending en true y no evalúa el
+          resultado, para que quien llama espere por tramos (por ejemplo renovando un lock entre tramos). Cualquier otro
+          error sigue fallando. Por defecto es false y el comportamiento no cambia.
       k8s_ops_expected_image:
         type: str
         required: false

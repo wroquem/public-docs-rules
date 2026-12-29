@@ -6,6 +6,8 @@ Execution Environment image carries; they are skipped when that client is not in
 
 from __future__ import annotations
 
+import datetime
+import http.server
 import importlib.util
 import json
 import os
@@ -14,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -1020,3 +1023,382 @@ def test_volume_accepts_nfs() -> None:
     spec.loader.exec_module(module)
     mounts = "1 0 0:1 / /data rw - nfs server:/data rw\n"
     assert not module.volume_problems("/data/locks", mounts, [])
+
+
+# --- the lease follows long waits: preflight rules and renewal by steps -------------------------------
+
+
+@needs_kubernetes
+def test_preflight_lock_renew_interval_and_steps_must_fit_the_lease(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    ok = preflight_lease(
+        api,
+        preflight_lock_renew_interval_seconds=300,
+        preflight_lock_steps=[{"name": "la descarga", "seconds": 599}],
+    )
+    assert run_tasks(tmp_path, [ok]).returncode == 0
+    too_long = preflight_lease(
+        api,
+        preflight_lock_renew_interval_seconds=300,
+        preflight_lock_steps=[{"name": "la descarga", "seconds": 600}],
+    )
+    result = run_tasks(tmp_path, [too_long])
+    assert result.returncode != 0
+    assert "la descarga dura hasta 600 s" in result.stdout
+    for interval in (0, 900, 1000):
+        bad = preflight_lease(api, preflight_lock_renew_interval_seconds=interval)
+        result = run_tasks(tmp_path, [bad])
+        assert result.returncode != 0
+        assert "preflight_lock_renew_interval_seconds" in result.stdout
+    # the existing rule stays: the duration still has to exceed the longest configured step
+    assert (
+        run_tasks(
+            tmp_path,
+            [
+                preflight_lease(
+                    api,
+                    preflight_lock_duration_seconds=500,
+                    preflight_lock_renew_interval_seconds=100,
+                )
+            ],
+        ).returncode
+        != 0
+    )
+
+
+def ready_deployment() -> dict[str, Any]:
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {"name": "app-demo", "namespace": "demo", "generation": 1},
+        "spec": {
+            "replicas": 1,
+            "selector": {"matchLabels": {"app": "app-demo"}},
+            "template": {"spec": {"containers": [{"name": "app", "image": "img:1"}]}},
+        },
+        "status": {
+            "replicas": 1,
+            "availableReplicas": 1,
+            "updatedReplicas": 1,
+            "readyReplicas": 1,
+            "observedGeneration": 1,
+            "conditions": [
+                {
+                    "type": "Progressing",
+                    "status": "True",
+                    "reason": "NewReplicaSetAvailable",
+                }
+            ],
+        },
+    }
+
+
+def unfinished_deployment() -> dict[str, Any]:
+    pending = ready_deployment()
+    pending["status"] = {
+        "replicas": 1,
+        "availableReplicas": 0,
+        "unavailableReplicas": 1,
+        "updatedReplicas": 1,
+        "observedGeneration": 1,
+        "conditions": [
+            {"type": "Progressing", "status": "True", "reason": "ReplicaSetUpdated"}
+        ],
+    }
+    return pending
+
+
+def put_lease(
+    api: FakeKubeApi,
+    holder: str,
+    duration: int,
+    renewed: datetime.datetime | None = None,
+) -> None:
+    moment = (renewed or datetime.datetime.now(datetime.UTC)).strftime(
+        "%Y-%m-%dT%H:%M:%S.%fZ"
+    )
+    api.version += 1
+    api.objects[("leases", "demo", "app-demo-deploy")] = {
+        "apiVersion": "coordination.k8s.io/v1",
+        "kind": "Lease",
+        "metadata": {
+            "name": "app-demo-deploy",
+            "namespace": "demo",
+            "resourceVersion": str(api.version),
+        },
+        "spec": {
+            "holderIdentity": holder,
+            "leaseDurationSeconds": duration,
+            "renewTime": moment,
+            "acquireTime": moment,
+            "leaseTransitions": 0,
+        },
+    }
+
+
+def deploy_facts(
+    api: FakeKubeApi, holder: str, interval: int, **extra: Any
+) -> dict[str, Any]:
+    return {
+        "ansible.builtin.set_fact": {
+            "k8s_ops_session": conn(api),
+            "deploy_k8s_lock": {"name": "app-demo-deploy"},
+            "__deploy_k8s_lock_backend": "lease",
+            "__deploy_k8s_lock_namespace": "demo",
+            "__deploy_k8s_lock_dir": "",
+            "__deploy_k8s_lock_holder": holder,
+            "__deploy_k8s_lock_first": "localhost",
+            "__deploy_k8s_lock_renew_interval": interval,
+            "__workload": {
+                "kind": "Deployment",
+                "name": "app-demo",
+                "namespace": "demo",
+            },
+            **extra,
+        }
+    }
+
+
+def wait_in_steps(
+    api: FakeKubeApi, holder: str, interval: int, wait_timeout: int
+) -> list[dict[str, Any]]:
+    return [
+        deploy_facts(api, holder, interval, deploy_k8s_wait_timeout=wait_timeout),
+        *attempt(
+            role("deploy_k8s", "wait_workload"),
+            " lost={{ lock_ops_lost | default(false) }}",
+        ),
+    ]
+
+
+def finish_after(api: FakeKubeApi, seconds: float) -> threading.Thread:
+    """Make the Deployment finish its rollout after some seconds, like a slow cluster."""
+
+    def work() -> None:
+        time.sleep(seconds)
+        with api.lock:
+            api.objects[("deployments", "demo", "app-demo")] = ready_deployment()
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    return thread
+
+
+@needs_kubernetes
+def test_rollout_wait_longer_than_the_lease_keeps_the_lease_with_step_renewals(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    """The rollout ends 20 s in, the lease lasts 12 s and nobody renews it between steps: only the renewals at the end
+    of each step keep it, so another run still cannot take it afterwards."""
+    api.objects[("deployments", "demo", "app-demo")] = unfinished_deployment()
+    put_lease(api, "job-1-aaaaaaaa", 12)
+    started = time.monotonic()
+    ending = finish_after(api, 20)
+    result = run_tasks(tmp_path, wait_in_steps(api, "job-1-aaaaaaaa", 2, 60))
+    ending.join()
+    assert result.returncode == 0, result.stdout
+    assert "FALLO" not in result.stdout, result.stdout
+    assert time.monotonic() - started > 12, "la espera duró más que la vigencia"
+    renewals = [r for r in api.requests if r[0] == "PUT" and "leases" in r[1]]
+    assert len(renewals) >= 4, "una renovación al empezar y otra al terminar cada tramo"
+    reads = [
+        r
+        for r in api.requests
+        if r[0] == "GET" and r[1].endswith("/deployments/app-demo")
+    ]
+    assert len(reads) < 14, "al terminar el rollout no se encadenan más tramos"
+    lease = api.get("leases", "demo", "app-demo-deploy")
+    assert lease and lease["spec"]["holderIdentity"] == "job-1-aaaaaaaa"
+    other = role(
+        "lock_ops",
+        "acquire",
+        **LEASE,
+        lock_ops_holder="job-2-bbbbbbbb",
+        lock_ops_connection=conn(api),
+        lock_ops_lease_duration_seconds=30,
+    )
+    taken = run_tasks(tmp_path, attempt(other))
+    assert (
+        "FALLO: Hay otro despliegue en curso: el lock app-demo-deploy lo tiene job-1-aaaaaaaa"
+        in taken.stdout
+    ), taken.stdout
+
+
+@needs_kubernetes
+def test_rollout_wait_stops_without_reverting_when_the_lock_is_lost_during_it(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    api.objects[("deployments", "demo", "app-demo")] = unfinished_deployment()
+    put_lease(api, "job-1-aaaaaaaa", 12)
+
+    def steal() -> None:
+        time.sleep(3)
+        with api.lock:
+            lease = api.objects[("leases", "demo", "app-demo-deploy")]
+            lease["spec"]["holderIdentity"] = "job-9-otrojob1"
+            api.version += 1
+            lease["metadata"]["resourceVersion"] = str(api.version)
+
+    thief = threading.Thread(target=steal, daemon=True)
+    thief.start()
+    result = run_tasks(tmp_path, wait_in_steps(api, "job-1-aaaaaaaa", 2, 60))
+    thief.join()
+    assert result.returncode == 0, result.stdout
+    assert "FALLO: Se perdió el lock del despliegue" in result.stdout, result.stdout
+    assert "lost=True" in result.stdout
+    reads = [
+        r
+        for r in api.requests
+        if r[0] == "GET" and r[1].endswith("/deployments/app-demo")
+    ]
+    assert 0 < len(reads) <= 6, (
+        "la espera se detuvo en el primer tramo, no siguió hasta 60 s"
+    )
+    lease = api.get("leases", "demo", "app-demo-deploy")
+    assert lease and lease["spec"]["holderIdentity"] == "job-9-otrojob1"
+
+
+@needs_kubernetes
+def test_rollout_wait_times_out_after_the_whole_wait_timeout(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    api.objects[("deployments", "demo", "app-demo")] = unfinished_deployment()
+    put_lease(api, "job-1-aaaaaaaa", 60)
+    result = run_tasks(tmp_path, wait_in_steps(api, "job-1-aaaaaaaa", 4, 6))
+    assert result.returncode == 0, result.stdout
+    assert (
+        "FALLO: Failed to gather information about Deployment(s) even after waiting for"
+        in result.stdout
+    ), result.stdout
+    assert "lost=False" in result.stdout
+
+
+@needs_kubernetes
+def test_rollout_status_reports_pending_only_when_asked(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    api.objects[("deployments", "demo", "app-demo")] = unfinished_deployment()
+    status = {
+        "k8s_ops_connection": conn(api),
+        "k8s_ops_name": "app-demo",
+        "k8s_ops_namespace": "demo",
+        "k8s_ops_wait_timeout": 1,
+    }
+    show = {"ansible.builtin.debug": {"msg": "pending={{ k8s_ops_pending }}"}}
+    tolerant = run_tasks(
+        tmp_path,
+        [role("k8s_ops", "rollout_status", **status, k8s_ops_allow_pending=True), show],
+    )
+    assert tolerant.returncode == 0, tolerant.stdout
+    assert "pending=True" in tolerant.stdout
+    strict = run_tasks(tmp_path, attempt(role("k8s_ops", "rollout_status", **status)))
+    assert (
+        "FALLO: Failed to gather information about Deployment(s) even after waiting for"
+        in strict.stdout
+    )
+    assert "pending=" not in strict.stdout, (
+        "sin k8s_ops_allow_pending no hay tramos: falla"
+    )
+    api.objects[("deployments", "demo", "app-demo")] = ready_deployment()
+    done = run_tasks(
+        tmp_path,
+        [role("k8s_ops", "rollout_status", **status, k8s_ops_allow_pending=True), show],
+    )
+    assert done.returncode == 0 and "pending=False" in done.stdout, done.stdout
+
+
+@needs_kubernetes
+def test_health_retries_are_split_and_the_lock_is_renewed_between_steps(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    put_lease(api, "job-1-aaaaaaaa", 60)
+    health = {
+        "ansible.builtin.set_fact": {
+            "deploy_k8s_health": {
+                "url": "http://127.0.0.1:1/health",
+                "retries": 4,
+                "delay": 1,
+            },
+            "__deploy_k8s_health_timeout": 1,
+            "__deploy_k8s_health_attempt_seconds": 2,
+        }
+    }
+    tasks = [
+        deploy_facts(api, "job-1-aaaaaaaa", 4),
+        health,
+        *attempt(role("deploy_k8s", "health")),
+    ]
+    result = run_tasks(tmp_path, tasks)
+    assert result.returncode == 0, result.stdout
+    assert "FALLO: http://127.0.0.1:1/health no devolvió lo esperado" in result.stdout
+    renewals = [r for r in api.requests if r[0] == "PUT" and "leases" in r[1]]
+    assert len(renewals) == 1, (
+        "dos intentos por tramo: dos tramos y una renovación entre ellos"
+    )
+
+
+class SlowDownload(http.server.BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", "100")
+        self.end_headers()
+        for _ in range(100):
+            try:
+                self.wfile.write(b"x")
+                self.wfile.flush()
+            except OSError:
+                return
+            time.sleep(0.2)
+
+    def log_message(self, *args: Any) -> None:
+        return
+
+
+def test_download_total_timeout_stops_a_slow_download(tmp_path: Path) -> None:
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SlowDownload)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        download = role(
+            "file_ops",
+            "download",
+            file_ops_url=f"http://127.0.0.1:{server.server_address[1]}/pkg.tar.gz",
+            file_ops_dest=str(tmp_path / "pkg.tar.gz"),
+            file_ops_checksum="0" * 64,
+            file_ops_total_timeout=2,
+        )
+        started = time.monotonic()
+        result = run_tasks(tmp_path, attempt(download))
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert result.returncode == 0, result.stdout
+    assert "FALLO:" in result.stdout and "Timed out after 2 second" in result.stdout, (
+        result.stdout
+    )
+    assert time.monotonic() - started < 15
+
+
+@needs_kubernetes
+def test_health_that_answers_in_the_first_step_skips_the_rest(
+    tmp_path: Path, api: FakeKubeApi
+) -> None:
+    put_lease(api, "job-1-aaaaaaaa", 60)
+    health = {
+        "ansible.builtin.set_fact": {
+            "deploy_k8s_health": {
+                "url": f"{api.url}/version",
+                "retries": 4,
+                "delay": 1,
+            },
+            "__deploy_k8s_health_timeout": 1,
+            "__deploy_k8s_health_attempt_seconds": 2,
+        }
+    }
+    result = run_tasks(
+        tmp_path,
+        [deploy_facts(api, "job-1-aaaaaaaa", 4), health, role("deploy_k8s", "health")],
+    )
+    assert result.returncode == 0, result.stdout
+    assert result.stdout.count("TASK [flow_ops : Flow_ops | Consultar la URL]") == 1
+    assert "Renovar el lock al terminar el tramo de salud" not in result.stdout

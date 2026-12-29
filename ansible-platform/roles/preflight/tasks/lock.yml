@@ -6,15 +6,20 @@
 #   el lock no excluye nada o que no hay permisos.
 # Cómo funciona: Con el backend lease comprueba, con la sesión del clúster, el acceso al recurso Lease
 #   (get, create, update y delete en su namespace) y que la vigencia sea de 30 s o más y mayor que
-#   preflight_lock_min_duration_seconds. Con shared_volume exige un directorio existente, que sea un punto de montaje
-#   (o esté dentro de uno) distinto de la raíz del contenedor y de tipo no efímero, que no sea una ruta efímera
+#   preflight_lock_min_duration_seconds. Si se informan, exige además que el intervalo de renovación
+#   (preflight_lock_renew_interval_seconds) sea positivo y menor que la vigencia, y que cada paso que no se puede
+#   trocear (preflight_lock_steps: por ejemplo la descarga o un intento de salud) dure menos que la vigencia menos un
+#   intervalo de renovación: el lock se renueva antes de cada paso y debe seguir vigente al terminarlo.
+#   Con shared_volume exige un directorio existente, que sea un punto de montaje (o esté dentro de uno)
+#   distinto de la raíz del contenedor y de tipo no efímero, que no sea una ruta efímera
 #   (/tmp, /var/tmp, /dev/shm, /run, /runner, /home/runner y preflight_ephemeral_paths) y que admita escribir y crear
 #   enlaces duros. Solo lee y comprueba, así que corre también en --check.
 #
 # Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
 #   Obligatorias: preflight_lock_backend, preflight_lock_name, preflight_lock_duration_seconds
 #   Opcionales: preflight_lock_namespace y preflight_lock_connection (lease), preflight_lock_dir (shared_volume),
-#     preflight_lock_min_duration_seconds, preflight_ephemeral_paths
+#     preflight_lock_min_duration_seconds, preflight_lock_renew_interval_seconds, preflight_lock_steps,
+#     preflight_ephemeral_paths
 # Salida: Ninguna; falla si el lock no es compartido y persistente o no hay acceso.
 #
 # Ejemplo (tarea de una estrategia, con valores reales):
@@ -28,6 +33,10 @@
 #       preflight_lock_namespace: pagos-prod
 #       preflight_lock_duration_seconds: 900
 #       preflight_lock_min_duration_seconds: 600
+#       preflight_lock_renew_interval_seconds: 300
+#       preflight_lock_steps:
+#         - name: la descarga
+#           seconds: 120
 #       preflight_lock_connection: '{{ k8s_ops_session }}'
 # --------------------------------------------------------------------------------------------------
 - name: Preflight | Validar entradas
@@ -41,9 +50,36 @@
       - preflight_lock_duration_seconds | int > (preflight_lock_min_duration_seconds | default(0) | int)
     fail_msg: >-
       preflight_lock_backend debe ser lease o shared_volume y preflight_lock_duration_seconds, de 30 o más, debe superar
-      {{ preflight_lock_min_duration_seconds | default(0) }} s (el paso más largo entre dos renovaciones, por ejemplo
-      deploy_k8s_wait_timeout): la renovación ocurre entre pasos, no durante una espera.
+      {{ preflight_lock_min_duration_seconds | default(0) }} s (el paso más largo que se tolera entre dos renovaciones,
+      por ejemplo deploy_k8s_wait_timeout; se conserva aunque las esperas se troceen).
     quiet: true
+
+- name: Preflight | Exigir un intervalo de renovación menor que la vigencia
+  ansible.builtin.assert:
+    that:
+      - preflight_lock_renew_interval_seconds | int > 0
+      - preflight_lock_renew_interval_seconds | int < preflight_lock_duration_seconds | int
+    fail_msg: >-
+      preflight_lock_renew_interval_seconds ({{ preflight_lock_renew_interval_seconds }}) debe ser positivo y menor que
+      preflight_lock_duration_seconds ({{ preflight_lock_duration_seconds }}).
+    quiet: true
+  when: preflight_lock_renew_interval_seconds is defined
+
+# El lock se renueva justo antes de un paso que no se trocea y no vuelve a renovarse hasta que termina: el paso debe caber
+# en la vigencia con un intervalo de renovación de margen.
+- name: Preflight | Exigir que cada paso sin renovación quepa en la vigencia con margen
+  ansible.builtin.assert:
+    that:
+      - item.seconds | int > 0
+      - item.seconds | int < (preflight_lock_duration_seconds | int) - (preflight_lock_renew_interval_seconds | default(0) | int)
+    fail_msg: >-
+      {{ item.name }} dura hasta {{ item.seconds }} s y debe ser positivo y menor que preflight_lock_duration_seconds
+      ({{ preflight_lock_duration_seconds }}) menos el intervalo de renovación ({{ preflight_lock_renew_interval_seconds | default(0) }}):
+      el lock se renueva antes de ese paso y no durante él. Suba la vigencia o reduzca el paso.
+    quiet: true
+  loop: "{{ preflight_lock_steps | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
 
 - name: Preflight | Exigir los datos del backend
   ansible.builtin.assert:

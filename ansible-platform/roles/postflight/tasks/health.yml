@@ -9,7 +9,7 @@
 # Entrada (tipo, patrón y detalle de cada opción en meta/argument_specs.yml):
 #   Obligatorias: postflight_url, postflight_status_code, postflight_content, postflight_retries,
 #     postflight_delay
-#   Opcionales: postflight_ca_path
+#   Opcionales: postflight_ca_path, postflight_timeout
 # Salida: Ninguna; falla si la URL no responde como se espera.
 #
 # Ejemplo (tarea de una estrategia, con valores reales):
@@ -36,3 +36,4 @@
     flow_ops_retries: "{{ postflight_retries }}"
     flow_ops_delay: "{{ postflight_delay }}"
     flow_ops_ca_path: "{{ postflight_ca_path | default(omit) }}"
+    flow_ops_timeout: "{{ postflight_timeout | default(omit) }}"

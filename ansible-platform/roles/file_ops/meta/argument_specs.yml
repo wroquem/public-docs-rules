@@ -200,6 +200,12 @@ argument_specs:
         type: int
         required: false
         description: Segundos de espera de la conexión. Si se omite no se envía al módulo y rige su valor por defecto.
+      file_ops_total_timeout:
+        type: int
+        required: false
+        description: >-
+          Segundos máximos de toda la descarga (el timeout de la conexión no limita una descarga lenta). Al vencer, la
+          tarea se interrumpe y falla. Si se omite no hay límite total.
   download_auth:
     short_description: Descarga un archivo autenticado y exige su SHA-256.
     author:
@@ -233,6 +239,12 @@ argument_specs:
         type: int
         required: false
         description: Segundos de espera de la conexión. Si se omite no se envía al módulo y rige su valor por defecto.
+      file_ops_total_timeout:
+        type: int
+        required: false
+        description: >-
+          Segundos máximos de toda la descarga (el timeout de la conexión no limita una descarga lenta). Al vencer, la
+          tarea se interrumpe y falla. Si se omite no hay límite total.
       file_ops_url_username:
         type: str
         required: false

@@ -174,7 +174,9 @@ Espera a que un Deployment termine su despliegue y, opcionalmente, que los pods 
 
 **Cuándo usarla:** Después de apply o rollback, para esperar a que el Deployment termine y corra el digest esperado.
 
-**Salida:** k8s_ops_result (resultado del módulo: changed, failed y los datos que devuelve).
+**Salida:** k8s_ops_result (resultado del módulo: changed, failed y los datos que devuelve) y k8s_ops_pending.
+
+**Espera por tramos:** con `k8s_ops_allow_pending: true`, vencer `k8s_ops_wait_timeout` no falla: devuelve `k8s_ops_pending: true` sin evaluar el resultado, para que quien llama haga otra tarea (por ejemplo renovar un lock) y vuelva a llamar. Cualquier otro error sigue fallando. Por defecto es `false` y el comportamiento no cambia.
 
 ```yaml
 - name: Pagos | Esperar el despliegue en el clúster

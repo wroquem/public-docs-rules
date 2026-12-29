@@ -2,7 +2,8 @@
 # --------------------------------------------------------------------------------------------------
 # lock_ops | renew: Renueva el lock del despliegue mientras esta corrida siga siendo su dueña.
 #
-# Cuándo usarla: Antes de cada paso largo del despliegue, para que el lease no venza mientras el job corre.
+# Cuándo usarla: Antes de cada paso largo del despliegue y al terminar cada tramo de una espera larga, para que el
+#   lease no venza mientras el job corre.
 # Cómo funciona: Actualiza renewTime solo si el dueño del lease sigue siendo lock_ops_holder, con el resourceVersion
 #   (o la generación) leído. Si el dueño cambió o el lock desapareció, falla con «Se perdió el lock del
 #   despliegue» y deja lock_ops_lost en true: la estrategia no debe seguir tocando objetos.

@@ -44,6 +44,18 @@
       ^[A-Za-z0-9_.:-]{1,64}$; lease_duration_seconds de 30 o más; namespace (lease) DNS-1123; dir (shared_volume) absoluto.
     quiet: true
 
+- name: Deploy_k8s | Exigir tiempos de espera positivos
+  ansible.builtin.assert:
+    that:
+      - deploy_k8s_wait_timeout | int > 0
+      - deploy_k8s_download_timeout is not defined or deploy_k8s_download_timeout | int > 0
+      - deploy_k8s_health.url is not defined or (deploy_k8s_health.retries | int > 0 and deploy_k8s_health.delay | int >= 0)
+      - deploy_k8s_health.timeout is not defined or deploy_k8s_health.timeout | int > 0
+    fail_msg: >-
+      deploy_k8s_wait_timeout y deploy_k8s_download_timeout deben ser positivos; deploy_k8s_health.retries debe ser positivo,
+      delay no negativo y timeout positivo.
+    quiet: true
+
 - name: Deploy_k8s | Exigir un registro válido
   ansible.builtin.assert:
     that:

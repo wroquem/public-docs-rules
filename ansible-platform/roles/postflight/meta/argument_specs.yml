@@ -57,6 +57,10 @@ argument_specs:
         type: path
         required: false
         description: CA con la que se valida el certificado de una URL https. Si se omite no se envía al módulo y rige su valor por defecto.
+      postflight_timeout:
+        type: int
+        required: false
+        description: Segundos máximos de cada petición. Si se omite no se envía al módulo y rige su valor por defecto (30).
   smoke:
     short_description: Exige que una URL funcional devuelva el contenido esperado.
     author:

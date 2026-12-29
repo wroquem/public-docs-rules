@@ -64,8 +64,20 @@
       {{ deploy_k8s_lock.holder }}-{{ lookup('ansible.builtin.password', '/dev/null length=8 chars=ascii_lowercase,digits') }}
     __deploy_k8s_lock_first: "{{ ansible_play_hosts_all | first }}"
     __deploy_k8s_lock_lost: false
+    # Las esperas largas se hacen en tramos de este tamaño y el lock se renueva al terminar cada uno.
+    __deploy_k8s_lock_renew_interval: "{{ [10, (deploy_k8s_lock.lease_duration_seconds | int) // 3] | max }}"
     __deploy_k8s_record_backend: "{{ deploy_k8s_record.backend | default('configmap') }}"
     __deploy_k8s_record_namespace: "{{ deploy_k8s_record.namespace | default(deploy_k8s_namespace) }}"
+
+# Pasos que no se pueden trocear: la descarga (acotada por su timeout total) y cada intento de salud (timeout más espera).
+# Por defecto la descarga puede durar la vigencia menos un intervalo de renovación, menos un segundo.
+- name: Deploy_k8s | Fijar los tiempos de los pasos que no se trocean
+  ansible.builtin.set_fact:
+    __deploy_k8s_download_timeout: >-
+      {{ deploy_k8s_download_timeout | default((deploy_k8s_lock.lease_duration_seconds | int) - (__deploy_k8s_lock_renew_interval | int) - 1) }}
+    __deploy_k8s_health_timeout: "{{ (deploy_k8s_health.timeout | default(10)) if deploy_k8s_health.url is defined else 0 }}"
+    __deploy_k8s_health_attempt_seconds: >-
+      {{ ((deploy_k8s_health.timeout | default(10)) + (deploy_k8s_health.delay | default(0))) if deploy_k8s_health.url is defined else 0 }}
 
 - name: Deploy_k8s | Exigir un lock compartido y persistente
   ansible.builtin.include_role:
@@ -79,6 +91,11 @@
     preflight_lock_shared_confirmed: "{{ deploy_k8s_lock.shared_confirmed | default(false) }}"
     preflight_lock_duration_seconds: "{{ deploy_k8s_lock.lease_duration_seconds }}"
     preflight_lock_min_duration_seconds: "{{ deploy_k8s_wait_timeout }}"
+    preflight_lock_renew_interval_seconds: "{{ __deploy_k8s_lock_renew_interval }}"
+    preflight_lock_steps: >-
+      {{ [{'name': 'la descarga (deploy_k8s_download_timeout)', 'seconds': __deploy_k8s_download_timeout | int}] +
+         ([{'name': 'un intento de salud (deploy_k8s_health.timeout más delay)', 'seconds': __deploy_k8s_health_attempt_seconds | int}]
+          if deploy_k8s_health.url is defined else []) }}
     preflight_lock_connection: "{{ k8s_ops_session }}"
     preflight_ephemeral_paths: "{{ [deploy_k8s_work_dir, playbook_dir] }}"
   when: inventory_hostname == __deploy_k8s_lock_first
@@ -160,6 +177,7 @@
         file_ops_url: "{{ deploy_k8s_artifact_url }}"
         file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
         file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
+        file_ops_total_timeout: "{{ __deploy_k8s_download_timeout }}"
       when: deploy_k8s_artifact_credential_ref is not defined
     - name: Deploy_k8s | Descargar con credenciales
       when: deploy_k8s_artifact_credential_ref is defined
@@ -176,6 +194,7 @@
             file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
             file_ops_url_username: "{{ deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].username }}"
             file_ops_url_password: "{{ deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].password }}"
+            file_ops_total_timeout: "{{ __deploy_k8s_download_timeout }}"
           when: deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].type == 'basic'
           no_log: true
         - name: Deploy_k8s | Descargar artefacto con Bearer
@@ -189,6 +208,7 @@
             file_ops_dest: "{{ __deploy_k8s_dir }}/paquete.tar.gz"
             file_ops_checksum: "{{ deploy_k8s_artifact_sha256 }}"
             file_ops_url_token: "{{ deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].token }}"
+            file_ops_total_timeout: "{{ __deploy_k8s_download_timeout }}"
           when: deploy_k8s_credentials[deploy_k8s_artifact_credential_ref].type == 'bearer'
           no_log: true
       rescue:
@@ -330,15 +350,7 @@
     - name: Deploy_k8s | Renovar el lock del despliegue antes de la salud
       ansible.builtin.include_tasks: renew_lock.yml
     - name: Deploy_k8s | Verificar salud opcional
-      ansible.builtin.include_role:
-        name: postflight
-        tasks_from: health
-      vars:
-        postflight_url: "{{ deploy_k8s_health.url }}"
-        postflight_status_code: 200
-        postflight_content: ''
-        postflight_retries: "{{ deploy_k8s_health.retries }}"
-        postflight_delay: "{{ deploy_k8s_health.delay }}"
+      ansible.builtin.include_tasks: health.yml
       when: deploy_k8s_health.url is defined
     - name: Deploy_k8s | Anotar el despliegue como correcto
       ansible.builtin.set_fact:

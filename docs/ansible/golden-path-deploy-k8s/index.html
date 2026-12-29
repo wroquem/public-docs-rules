@@ -659,6 +659,11 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <td>Consulta Variables de entrada: dónde se llenan.</td>
 </tr>
 <tr>
+<td><code>deploy_k8s_download_timeout</code></td>
+<td>No</td>
+<td>Consulta Variables de entrada: dónde se llenan.</td>
+</tr>
+<tr>
 <td><code>deploy_k8s_cluster</code></td>
 <td>Sí</td>
 <td>Claves: name, flavor, api_url, auth; opcional ca_path; credential_ref según auth.</td>
@@ -687,7 +692,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <tr>
 <td><code>deploy_k8s_health</code></td>
 <td>No</td>
-<td>Claves: url, retries y delay.</td>
+<td>Claves: url, retries, delay y timeout.</td>
 </tr>
 </tbody>
 </table></div>
@@ -877,7 +882,14 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <td>Sí</td>
 <td><code>vars/deploy-k8s/dev.yml</code> o extra_vars del Job Template en AAP</td>
 <td><code>600</code></td>
-<td>Tiempo máximo en segundos de cada rollout. Lo usa k8s_ops.rollout_status.</td>
+<td>Tiempo máximo en segundos de cada rollout, sumados todos los tramos de espera (un tercio de la vigencia del lease, con renovación al terminar cada tramo). Debe ser positivo. Lo usa k8s_ops.rollout_status.</td>
+</tr>
+<tr>
+<td><code>deploy_k8s_download_timeout</code></td>
+<td>No</td>
+<td><code>vars/deploy-k8s/dev.yml</code> o extra_vars del Job Template en AAP</td>
+<td><code>600</code></td>
+<td>Segundos máximos de la descarga del artefacto; al vencer, la descarga se interrumpe y falla. Debe ser positivo y menor que la vigencia del lease menos un tercio de ella. Si se omite rige ese límite menos un segundo (con 900 s de vigencia, 599 s). Lo usa file_ops.download.</td>
 </tr>
 <tr>
 <td><code>deploy_k8s_cluster</code></td>
@@ -975,7 +987,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <td>Sí</td>
 <td><code>vars/deploy-k8s/dev.yml</code> o extra_vars del Job Template en AAP</td>
 <td><code>900</code></td>
-<td>Segundos que el lease sigue vigente sin renovarse. Mínimo 30 y mayor que <code>deploy_k8s_wait_timeout</code>. El dueño lo renueva en los pasos largos; si el job muere, vence solo. Lo usan preflight.lock y lock_ops.</td>
+<td>Segundos que el lease sigue vigente sin renovarse. Mínimo 30 y mayor que <code>deploy_k8s_wait_timeout</code>. El dueño lo renueva entre pasos y, en las esperas largas (rollout y salud), al terminar cada tramo de un tercio de la vigencia (mínimo 10 s); si el job muere, vence solo. Lo usan preflight.lock y lock_ops.</td>
 </tr>
 <tr>
 <td><code>deploy_k8s_lock.holder</code></td>
@@ -1061,6 +1073,13 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <td><code>vars/deploy-k8s/dev.yml</code> o extra_vars del Job Template en AAP</td>
 <td><code>5</code></td>
 <td>Segundos entre comprobaciones de salud. Opcional. Lo usa postflight.health.</td>
+</tr>
+<tr>
+<td><code>deploy_k8s_health.timeout</code></td>
+<td>No</td>
+<td><code>vars/deploy-k8s/dev.yml</code> o extra_vars del Job Template en AAP</td>
+<td><code>10</code></td>
+<td>Segundos máximos de cada petición de salud. Si se omite rigen 10. Un intento dura hasta <code>timeout</code> más <code>delay</code> y debe ser menor que la vigencia del lease menos un tercio de ella. Los reintentos se agrupan en tramos de un tercio de la vigencia y el lock se renueva entre tramos. Opcional. Lo usa postflight.health.</td>
 </tr>
 <tr>
 <td><code>ansible_connection</code></td>
@@ -1665,10 +1684,10 @@ ansible_connection: local
 </table></div>
 <ul>
 <li><strong>Adquirir (<code>lock_ops.acquire</code>, paso 2).</strong> Lee el Lease. Si no existe, lo crea; la API rechaza la creación con 409 si otra corrida lo creó antes, así que solo una gana. Si existe y está vigente, falla con «Hay otro despliegue en curso», indica el dueño y cuándo vence, y no espera ni encola. Si existe pero venció, o quedó sin dueño, lo toma con un reemplazo que lleva el <code>resourceVersion</code> que leyó (control de concurrencia optimista): si otra corrida lo modificó entre la lectura y la escritura, la API responde 409, esta corrida lee de nuevo y, al ver un dueño vigente, falla. Dos adquirentes concurrentes nunca ganan ambos.</li>
-<li><strong>Renovar (<code>lock_ops.renew</code>).</strong> Antes de cada paso largo (tras extraer el paquete, antes del dry-run, antes de aplicar, antes de reiniciar, antes de esperar cada carga y antes de la verificación de salud) actualiza <code>renewTime</code> con el <code>resourceVersion</code> leído, y solo si <code>holderIdentity</code> sigue siendo esta corrida. Si el lease cambió de dueño o desapareció, falla con «Se perdió el lock del despliegue»: la corrida deja de tocar objetos y no revierte, porque otra corrida puede estar desplegando la misma aplicación.</li>
+<li><strong>Renovar (<code>lock_ops.renew</code>).</strong> Actualiza <code>renewTime</code> con el <code>resourceVersion</code> leído, y solo si <code>holderIdentity</code> sigue siendo esta corrida. Se llama antes y después de descargar, tras extraer, antes y después de renderizar, antes y después del dry-run, antes y después de aplicar cada objeto, antes de reiniciar, antes de esperar cada carga y al terminar cada tramo de esa espera, y antes de la verificación de salud y entre sus tramos. Las esperas largas se hacen en tramos de un tercio de la vigencia (mínimo 10 s) y el lease se renueva al final de cada tramo, de modo que se renueva mientras el job corre. Si el lease cambió de dueño o desapareció, falla con «Se perdió el lock del despliegue»: la corrida deja de tocar objetos, también si lo detecta en medio de una espera, y no revierte, porque otra corrida puede estar desplegando la misma aplicación.</li>
 <li><strong>Soltar (<code>lock_ops.release</code>, paso 15).</strong> Borra el Lease solo si <code>holderIdentity</code> es esta corrida, con la precondición del <code>resourceVersion</code> leído. Si ya no es suyo, no hace nada y no falla.</li>
 <li><strong>Corrida muerta.</strong> Si el job muere sin soltar, el lease deja de renovarse, vence solo y la siguiente corrida lo toma. No hay que borrar nada a mano.</li>
-<li><strong>Vigencia.</strong> <code>lease_duration_seconds</code> debe ser de 30 o más y superar <code>deploy_k8s_wait_timeout</code>: la renovación ocurre entre pasos, no durante la espera de un rollout. El preflight lo exige. No hay renovación en segundo plano: se renueva antes y después de la descarga, extracción, renderizado, dry-run, aplicación de cada objeto, espera de cada carga y reversión de cada objeto, además de otros puntos del flujo. Tras un fallo se verifica la propiedad antes de cada reversión. Una operación fallida pasa a recuperación sin la renovación posterior normal. Elige una duración mayor que el intervalo máximo completo entre renovaciones, incluidos los pasos intermedios, reintentos y recuperación, con margen; el preflight solo comprueba el mínimo y el timeout del rollout.</li>
+<li><strong>Vigencia.</strong> <code>lease_duration_seconds</code> debe ser de 30 o más y superar <code>deploy_k8s_wait_timeout</code>. El intervalo de renovación es un tercio de la vigencia con un mínimo de 10 s (<code>max(10, lease_duration_seconds // 3)</code>). La espera de cada carga se hace en tramos con un tiempo de espera igual a ese intervalo: al terminar cada tramo se renueva el lease y se repite hasta que el rollout termina o se agota <code>deploy_k8s_wait_timeout</code> en total; el último tramo falla con el mismo mensaje que una espera única. La verificación de salud agrupa sus reintentos en tramos que caben en el intervalo y renueva entre tramos. La descarga y cada intento de salud no se trocean: la descarga se acota con <code>deploy_k8s_download_timeout</code> y cada intento de salud dura hasta <code>deploy_k8s_health.timeout</code> más <code>delay</code>. El preflight exige que la vigencia sea de 30 s o más y mayor que <code>deploy_k8s_wait_timeout</code>, que el intervalo de renovación sea positivo y menor que la vigencia (siempre cierto con un tercio) y que la descarga y cada intento de salud duren menos que la vigencia menos ese intervalo. No hay procesos en segundo plano: el propio job renueva entre tramos y antes y después de la descarga, extracción, renderizado, dry-run, aplicación de cada objeto y reversión de cada objeto, además de otros puntos del flujo. Tras un fallo se verifica la propiedad antes de cada reversión. Una operación fallida pasa a recuperación sin la renovación posterior normal. Elige una duración mayor que el intervalo máximo completo entre renovaciones de los pasos que no se trocean (extracción, renderizado, dry-run, aplicación de cada objeto), de los reintentos y de la recuperación, con margen; el preflight no mide esos pasos.</li>
 <li><strong>Relojes.</strong> El vencimiento se calcula con el reloj de cada ejecutor: mantén NTP en los nodos y una vigencia muy superior al desfase esperado.</li>
 </ul>
 <p>El permiso mínimo es un <code>Role</code> en el namespace del Lease, asociado con un <code>RoleBinding</code> a la ServiceAccount del despliegue:</p>
@@ -1877,7 +1896,7 @@ rules:
 <tbody>
 <tr>
 <td>Lock con <code>lease</code></td>
-<td>Con una revisión de acceso (<code>SelfSubjectAccessReview</code>), permisos <code>get</code>, <code>create</code>, <code>update</code> y <code>delete</code> sobre <code>leases</code> de <code>coordination.k8s.io</code> en <code>deploy_k8s_lock.namespace</code>; y que <code>lease_duration_seconds</code> sea de 30 o más y supere <code>deploy_k8s_wait_timeout</code>.</td>
+<td>Con una revisión de acceso (<code>SelfSubjectAccessReview</code>), permisos <code>get</code>, <code>create</code>, <code>update</code> y <code>delete</code> sobre <code>leases</code> de <code>coordination.k8s.io</code> en <code>deploy_k8s_lock.namespace</code>; y que <code>lease_duration_seconds</code> sea de 30 o más y supere <code>deploy_k8s_wait_timeout</code>, que el intervalo de renovación (un tercio de la vigencia) sea menor que la vigencia y que la descarga y cada intento de salud duren menos que la vigencia menos ese intervalo.</td>
 <td>Falta algún permiso o la vigencia no cumple.</td>
 </tr>
 <tr>

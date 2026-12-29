@@ -22,6 +22,7 @@ Verificaciones posteriores al despliegue: salud, humo y versión por HTTP, y un 
 Las opciones de cada entry point, su tipo, si son obligatorias y su descripción están en `meta/argument_specs.yml`.
 
 `health` y `version` aceptan `postflight_ca_path`, que se pasa a `flow_ops` para verificar por HTTPS con una CA propia.
+`health` acepta además `postflight_timeout` (segundos máximos de cada petición), que se pasa a `flow_ops_timeout`.
 
 ## Ejemplo
 

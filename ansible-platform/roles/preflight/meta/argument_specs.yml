@@ -284,6 +284,28 @@ argument_specs:
         description: >-
           Segundos que la vigencia debe superar: el paso más largo entre dos renovaciones, por ejemplo deploy_k8s_wait_timeout.
           Si se omite, 0.
+      preflight_lock_renew_interval_seconds:
+        type: int
+        required: false
+        description: >-
+          Cada cuántos segundos se renueva el lock durante las esperas largas (un tercio de la vigencia, mínimo 10). Si se
+          informa, debe ser positivo y menor que preflight_lock_duration_seconds.
+      preflight_lock_steps:
+        type: list
+        required: false
+        elements: dict
+        description: >-
+          Pasos que no se pueden trocear y durante los cuales el lock no se renueva (la descarga, un intento de salud).
+          Cada uno debe durar menos que la vigencia menos el intervalo de renovación.
+        options:
+          name:
+            type: str
+            required: true
+            description: Nombre del paso, para el mensaje de fallo.
+          seconds:
+            type: int
+            required: true
+            description: Segundos máximos que dura el paso.
       preflight_lock_namespace:
         type: str
         required: false

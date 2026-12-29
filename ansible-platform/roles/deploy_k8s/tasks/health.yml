@@ -1,0 +1,26 @@
+---
+# Verifica la salud por tramos: cada tramo reúne los intentos que caben en el intervalo de renovación del lock
+# (un tercio de la vigencia) y, si no alcanzó la salud, renueva el lock antes del siguiente. El último tramo no tolera el
+# fallo: falla con el mismo mensaje que una verificación única. El total de intentos sigue siendo deploy_k8s_health.retries.
+- name: Deploy_k8s | Calcular los tramos de la verificación de salud
+  ansible.builtin.set_fact:
+    __deploy_k8s_health_per_step: >-
+      {{ [1, (__deploy_k8s_lock_renew_interval | int) // (__deploy_k8s_health_attempt_seconds | int)] | max }}
+    __deploy_k8s_health_done: false
+
+- name: Deploy_k8s | Fijar el número de tramos de salud
+  ansible.builtin.set_fact:
+    __deploy_k8s_health_steps: >-
+      {{ [1, ((deploy_k8s_health.retries | int) + (__deploy_k8s_health_per_step | int) - 1) // (__deploy_k8s_health_per_step | int)] | max }}
+
+# El loop de include_tasks se expande antes de ejecutar ningún tramo, así que la condición va en apply: se reevalúa en cada
+# tarea de cada tramo. El tramo anota que la salud respondió al final, para que los tramos siguientes se salten.
+- name: Deploy_k8s | Verificar la salud por tramos
+  ansible.builtin.include_tasks:
+    file: health_step.yml
+    apply:
+      when: not __deploy_k8s_health_done | bool
+  loop: "{{ range(__deploy_k8s_health_steps | int) | list }}"
+  loop_control:
+    loop_var: __step
+    label: "tramo {{ __step + 1 }} de {{ __deploy_k8s_health_steps }}"
