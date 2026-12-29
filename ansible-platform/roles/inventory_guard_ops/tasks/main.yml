@@ -1,0 +1,38 @@
+---
+- name: Inventory guard | Exigir exactamente un host
+  ansible.builtin.assert:
+    that: groups.get('k8s_deploy_targets', []) | length == 1
+    fail_msg: >-
+      El grupo k8s_deploy_targets del inventario debe tener exactamente un host; tiene
+      {{ groups.get('k8s_deploy_targets', []) | length }}. Usa -i inventories/<ambiente>/hosts.yml.
+    quiet: true
+
+- name: Inventory guard | Exigir que el límite incluya el destino
+  ansible.builtin.assert:
+    that: groups['k8s_deploy_targets'][0] in ansible_play_hosts_all
+    fail_msg: El límite debe incluir el único host de k8s_deploy_targets.
+    quiet: true
+
+- name: Inventory guard | Exigir inventario por ambiente
+  ansible.builtin.assert:
+    that:
+      - hostvars[groups['k8s_deploy_targets'][0]].k8s_inventory_environment is defined
+      - hostvars[groups['k8s_deploy_targets'][0]].k8s_inventory_environment is string
+      - hostvars[groups['k8s_deploy_targets'][0]].k8s_inventory_environment | length > 0
+    fail_msg: El inventario no es un inventario por ambiente del golden path; falta k8s_inventory_environment.
+    quiet: true
+
+- name: Inventory guard | Comparar ambientes antes de resolver credenciales
+  ansible.builtin.assert:
+    that:
+      - hostvars[groups['k8s_deploy_targets'][0]][inventory_guard_ops_environment_var] is defined
+      - hostvars[groups['k8s_deploy_targets'][0]].k8s_inventory_environment == hostvars[groups['k8s_deploy_targets'][0]][inventory_guard_ops_environment_var]
+    fail_msg: >-
+      Ambiente del inventario {{ hostvars[groups['k8s_deploy_targets'][0]].k8s_inventory_environment }} distinto del despliegue
+      {{ hostvars[groups['k8s_deploy_targets'][0]][inventory_guard_ops_environment_var] | default('no definido') }}.
+    quiet: true
+  when: inventory_guard_ops_compare_environment | bool
+
+- name: Inventory guard | Excluir hosts ajenos al destino
+  ansible.builtin.meta: end_host
+  when: inventory_hostname != groups['k8s_deploy_targets'][0]

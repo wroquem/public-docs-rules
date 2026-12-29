@@ -17,10 +17,11 @@ jobs:
         run: |
           python -m pip install -r ansible-platform/requirements-dev.txt
           python ansible-platform/tools/check_connection_vars.py
-          pytest -q ansible-platform/tests/test_check_connection_vars.py
-          ruff check ansible-platform/tools/check_connection_vars.py ansible-platform/tests/test_check_connection_vars.py ansible-platform/tests/test_aap_template.py ansible-platform/tests/test_ansible_runtime.py
-          ruff format --check ansible-platform/tools/check_connection_vars.py ansible-platform/tests/test_check_connection_vars.py ansible-platform/tests/test_aap_template.py ansible-platform/tests/test_ansible_runtime.py
-          mypy ansible-platform/tools/check_connection_vars.py
+          python ansible-platform/tools/check_playbook_layers.py
+          pytest -q ansible-platform/tests/test_check_connection_vars.py ansible-platform/tests/test_check_playbook_layers.py
+          ruff check ansible-platform/tools/check_connection_vars.py ansible-platform/tools/check_playbook_layers.py ansible-platform/tests/test_check_connection_vars.py ansible-platform/tests/test_check_playbook_layers.py ansible-platform/tests/test_aap_template.py ansible-platform/tests/test_ansible_runtime.py
+          ruff format --check ansible-platform/tools/check_connection_vars.py ansible-platform/tools/check_playbook_layers.py ansible-platform/tests/test_check_connection_vars.py ansible-platform/tests/test_check_playbook_layers.py ansible-platform/tests/test_aap_template.py ansible-platform/tests/test_ansible_runtime.py
+          mypy ansible-platform/tools/check_connection_vars.py ansible-platform/tools/check_playbook_layers.py
           pytest -q ansible-platform/examples/deploy-k8s-render/test_construir_paquetes.py
           python ansible-platform/examples/deploy-k8s-render/construir_paquetes.py --verificar
           ANSIBLE_DEPRECATION_WARNINGS=true pytest -q ansible-platform/tests/test_aap_template.py ansible-platform/tests/test_ansible_runtime.py

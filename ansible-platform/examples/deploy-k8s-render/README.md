@@ -1,6 +1,6 @@
-# Ejemplos deploy_k8s con render Helm activado
+# Ejemplos strategy_deploy_k8s con render Helm activado
 
-Once casos completos del Golden Path `deploy_k8s` con `deploy_k8s_render_manifests: true`. Cada caso trae las variables externas del playbook, los valores de render del chart `k8s-app` y el paquete `.tar.gz` ya construido, con su SHA-256 real. Todos los datos son simulados: dominios `example.com`, imágenes de un registro OCI privado (`registry.example.com`) y ningún valor real de secretos. Destino: documentación y pruebas locales; nivel: herramienta liviana; dueño: equipo de plataforma. Versión: 1.0.0.
+Once casos completos del Golden Path `strategy_deploy_k8s` con `deploy_k8s_render_manifests: true`. Cada caso trae las variables externas del playbook, los valores de render del chart `k8s-app` y el paquete `.tar.gz` ya construido, con su SHA-256 real. Todos los datos son simulados: dominios `example.com`, imágenes de un registro OCI privado (`registry.example.com`) y ningún valor real de secretos. Destino: documentación y pruebas locales; nivel: herramienta liviana; dueño: equipo de plataforma. Versión: 1.0.0.
 
 ## Cómo encaja el chart
 

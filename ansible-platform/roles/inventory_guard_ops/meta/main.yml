@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: Equipo de plataforma
+  description: Valida el inventario del ambiente.
+  license: proprietary
+  min_ansible_version: '2.18'
+dependencies: []

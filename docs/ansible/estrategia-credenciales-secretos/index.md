@@ -8,7 +8,7 @@
 
 ## 1. Resumen ejecutivo: qué problema resuelve y por qué es el estándar de la industria
 
-Un Golden Path de despliegue (hoy `roles/deploy_k8s`, mañana los equivalentes para VMs o bases de datos) debe tener una única responsabilidad: **desplegar de forma idempotente y segura**. Si un rol de despliegue incorpora lógica de conexión a un proveedor central de credenciales, renovación de tokens o evaluación de fechas de vencimiento, el acoplamiento rompe la plataforma:
+Un Golden Path de despliegue (hoy `roles/strategy_deploy_k8s`, mañana los equivalentes para VMs o bases de datos) debe tener una única responsabilidad: **desplegar de forma idempotente y segura**. Si un rol de despliegue incorpora lógica de conexión a un proveedor central de credenciales, renovación de tokens o evaluación de fechas de vencimiento, el acoplamiento rompe la plataforma:
 
 - Cada gestor de secretos nuevo que entre en la organización obliga a modificar, probar y volver a certificar todos los roles de despliegue.  
 - Un fallo en una API administrativa de rotación bloquea despliegues operativos que solo necesitaban leer una credencial vigente.  
@@ -16,7 +16,7 @@ Un Golden Path de despliegue (hoy `roles/deploy_k8s`, mañana los equivalentes p
 
 ### Cero servidores ni licencias nuevas que instalar
 
-Toda la estrategia corre en **Ansible Core puro** con código propio versionado dentro de `ansible-platform/`. No requiere desplegar agentes, proxies ni servidores adicionales. El día en que se adopte Red Hat AAP u otro orquestador, el contrato de entrada del Golden Path (`deploy_k8s_credentials`) permanece idéntico sin tocar una sola línea de `roles/deploy_k8s`.
+Toda la estrategia corre en **Ansible Core puro** con código propio versionado dentro de `ansible-platform/`. No requiere desplegar agentes, proxies ni servidores adicionales. El día en que se adopte Red Hat AAP u otro orquestador, el contrato de entrada del Golden Path (`deploy_k8s_credentials`) permanece idéntico sin tocar una sola línea de `roles/strategy_deploy_k8s`.
 
 ---
 
@@ -26,7 +26,7 @@ La plataforma separa de forma estricta **usar** una credencial, **inyectarla** e
 
 | Plano | Componentes en el repo | Responsabilidad única | Cuándo se ejecuta | Conocimiento de gestores de secretos |
 | :---- | :---- | :---- | :---- | :---- |
-| **Plano 1 — Despliegue** | `roles/deploy_k8s`, `roles/file_ops`, `roles/k8s_ops`, `playbooks/deploy-k8s.yml` | Desplegar artefactos y manifiestos usando credenciales ya resueltas en memoria. | En cada despliegue (CI/CD o manual). | **0 % (ciego).** Solo conoce el mapa `deploy_k8s_credentials`. |
+| **Plano 1 — Despliegue** | `roles/strategy_deploy_k8s`, `roles/file_ops`, `roles/k8s_ops`, `playbooks/deploy-k8s.yml` | Desplegar artefactos y manifiestos usando credenciales ya resueltas en memoria. | En cada despliegue (CI/CD o manual). | **0 % (ciego).** Solo conoce el mapa `deploy_k8s_credentials`. |
 | **Plano 2 — Inyección en el borde** | `plugins/lookup/secret.py`, `vars/deploy-k8s/*.yml` | Resolver cada credencial en memoria desde 1 o N gestores al evaluar las variables de entrada. | En el contenedor del Execution Environment justo antes de iniciar el rol. | **Solo lectura.** Conoce adaptadores registrados en `ADAPTERS`. |
 | **Plano 3 — Ciclo de vida y rotación** | `roles/secrets_ops`, `roles/strategy_secrets_lifecycle`, `playbooks/secrets-lifecycle.yml` | Auditar fechas de vencimiento y ejecutar o disparar rotaciones sobre N secretos en N gestores. | Por cron, pipeline programado o bajo demanda. | **Lectura, escritura y rotación** encapsuladas por backend en `secrets_ops`. |
 
@@ -55,9 +55,9 @@ Cada adaptador traduce la ruta a su sintaxis nativa por dentro y rechaza los té
 
 La misma regla vive en `plugins/lookup/secret.py` (Plano 2) y en los filtros `secret_path_valid`, `central_parts` y `central_query` de `roles/secrets_ops/filter_plugins/secrets_metadata.py` (Plano 3), con pruebas para la traducción en ambos.
 
-### Detalle del Plano 1 — Despliegue (`roles/deploy_k8s`)
+### Detalle del Plano 1 — Despliegue (`roles/strategy_deploy_k8s`)
 
-`roles/deploy_k8s` es completamente ciego al proveedor central de credenciales, al gestor compatible con KV v2 y a las variables de entorno. Su único contrato de entrada para autenticación consiste en:
+`roles/strategy_deploy_k8s` es completamente ciego al proveedor central de credenciales, al gestor compatible con KV v2 y a las variables de entorno. Su único contrato de entrada para autenticación consiste en:
 
 - `deploy_k8s_credentials` (diccionario obligatorio, `required: true`, `no_log: true`): mapa nombrado donde cada clave representa una credencial resuelta.  
 - `deploy_k8s_cluster.credential_ref` (referencia al mapa para autenticar contra la API del clúster).  
@@ -75,7 +75,7 @@ La misma regla vive en `plugins/lookup/secret.py` (Plano 2) y en los filtros `se
 
 ### Detalle del Plano 2 — Inyección en el borde en memoria (`plugins/lookup/secret.py`)
 
-El lookup plugin `secret` se ejecuta dentro del contenedor del Execution Environment (habilitado vía `lookup_plugins = ./plugins/lookup` en `ansible-platform/ansible.cfg`) al evaluar el YAML de entrada (`vars/deploy-k8s/*.yml`). En plataformas como AAP o CI/CD, este mismo plano puede sustituirse por un External Credential Plugin o un pre-paso CLI sin cambiar `deploy_k8s`.
+El lookup plugin `secret` se ejecuta dentro del contenedor del Execution Environment (habilitado vía `lookup_plugins = ./plugins/lookup` en `ansible-platform/ansible.cfg`) al evaluar el YAML de entrada (`vars/deploy-k8s/*.yml`). En plataformas como AAP o CI/CD, este mismo plano puede sustituirse por un External Credential Plugin o un pre-paso CLI sin cambiar `strategy_deploy_k8s`.
 
 - **Registro extensible:** mantiene un diccionario global `ADAPTERS` y la función `register_adapter(name, handler)`.  
 - **Tres adaptadores incluidos de serie:** `central_provider`, `kv_v2` y `env`.  
@@ -136,7 +136,7 @@ En la API de administración, `auth_type` es el método de inicio de sesión que
 
 ---
 
-### Escenario A — Inyectar credenciales del proveedor central a `deploy_k8s`
+### Escenario A — Inyectar credenciales del proveedor central a `strategy_deploy_k8s`
 
 #### 1. Exportar variables de entorno exactas del lookup plugin (`plugins/lookup/secret.py`)
 
@@ -327,7 +327,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml -i inventories/dev/hosts.y
 
 ## 5. Cómo conectar cualquier otro gestor mañana (Patrón Adaptador en 3 pasos)
 
-Si mañana la empresa incorpora un gestor de secretos de una nube pública u otro gestor interno, **nunca se modifica `roles/deploy_k8s` ni `roles/strategy_secrets_lifecycle`**. Solo se extienden los adaptadores:
+Si mañana la empresa incorpora un gestor de secretos de una nube pública u otro gestor interno, **nunca se modifica `roles/strategy_deploy_k8s` ni `roles/strategy_secrets_lifecycle`**. Solo se extienden los adaptadores:
 
 1. **Inyección en el borde (Plano 2):** escribir una función adaptadora en `ansible-platform/plugins/lookup/secret.py` con firma `(term: str, kwargs: dict[str, Any]) -> str`, que valide la ruta genérica con `secret_path`, la traduzca a la sintaxis nativa y la registre con `register_adapter("<nuevo_backend>", handler)`. Añadir sus pruebas unitarias, incluida la traducción, en `plugins/lookup/tests/test_secret.py`.  
 2. **Ciclo de vida (Plano 3, solo si requiere auditoría o rotación):** crear `ansible-platform/roles/secrets_ops/tasks/backends/<nuevo_backend>.yml` (y, si aplica escritura o rotación, `write_<nuevo_backend>.yml` y `rotate_<nuevo_backend>.yml`), añadir `<nuevo_backend>` a `choices` en `roles/secrets_ops/meta/argument_specs.yml` y en el campo `backend` de `roles/strategy_secrets_lifecycle/meta/argument_specs.yml`.  
@@ -356,7 +356,7 @@ Preguntas concretas para validar y ajustar esta arquitectura:
 
 Opere sin servidores ni licencias adicionales de automatización:
 
-1. **Plano 1:** los Golden Paths agnósticos, incluido `roles/deploy_k8s`, reciben `deploy_k8s_credentials` ya resuelto y las referencias `deploy_k8s_cluster.credential_ref` y, si corresponde, `deploy_k8s_artifact_credential_ref`.
+1. **Plano 1:** los Golden Paths agnósticos, incluido `roles/strategy_deploy_k8s`, reciben `deploy_k8s_credentials` ya resuelto y las referencias `deploy_k8s_cluster.credential_ref` y, si corresponde, `deploy_k8s_artifact_credential_ref`.
 2. **Plano 2:** CI o el nodo de control exporta las variables `ANSIBLE_SECRET_*` y las credenciales de acceso que correspondan, y `ansible-navigator` las pasa al contenedor. El inventario del ambiente evalúa `lookup('secret', ...)` mediante `plugins/lookup/secret.py`. Ejecute `ansible-navigator run` desde `ansible-platform/`, como en el escenario A de la sección 4.
 3. **Plano 3:** CI programado o cron ejecuta `playbooks/secrets-lifecycle.yml` en modo `audit` o `rotate`, con su propio archivo de variables y credenciales de mínimo privilegio; siga el escenario B de la sección 4.
 
@@ -400,3 +400,5 @@ Defina de igual forma un campo secreto vinculado a la fuente externa para `SECRE
 Una instalación que ya usa AAP puede ejecutar el mismo repositorio en Core local, recuperación ante desastres o CI, o retirar AAP definitivamente en minutos si el nodo de control con `ansible-navigator`, la imagen, el acceso a los gestores y los permisos ya están preparados. Cambie únicamente el inyector del Plano 2 y el programador del Plano 3; valide ambos antes de retirar la programación anterior.
 
 **Regla de oro contra la dependencia de proveedor:** no incorpore colecciones `awx.*` ni `ansible.controller.*`, ni lookups exclusivos de Controller, en playbooks de negocio o roles atómicos o estratégicos. Mantenga toda integración específica de AAP en la configuración del borde.
+
+La dependencia `inventory_guard_ops` valida el inventario, el límite y el ambiente antes de resolver credenciales. `strategy_deploy_k8s` repite las comprobaciones de un solo host y de ambiente al iniciar sus tareas, como segunda barrera para cuando el rol se invoca por otra vía.

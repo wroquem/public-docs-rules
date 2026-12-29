@@ -4,7 +4,7 @@
 Destino: estación de trabajo o runner de CI; nivel: herramienta liviana; dueño: equipo de plataforma. Versión: 1.0.0.
 
 Cada caso tiene package/<caso>/values-<env>.yaml. El paquete contiene ese archivo en la raíz, sin directorio
-contenedor, que es lo que espera deploy_k8s al extraer. La construcción es determinista (fechas, propietarios y
+contenedor, que es lo que espera strategy_deploy_k8s al extraer. La construcción es determinista (fechas, propietarios y
 compresión fijos), así que el SHA-256 solo cambia si cambia el contenido.
 
 Uso:

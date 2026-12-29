@@ -1,4 +1,4 @@
-# deploy_k8s
+# strategy_deploy_k8s
 
 Despliega un paquete Kubernetes desde un repositorio de artefactos. Las entradas se definen en `meta/argument_specs.yml` y `vars/deploy-k8s/dev.yml` muestra su uso. El rol valida el contrato antes de conectar, verifica el artefacto, aplica los manifiestos y revierte los objetos ante fallos.
 
