@@ -1,5 +1,18 @@
 ---
 k8s_inventory_environment: qa
-k8s_inventory_api_url: https://api.ocp-qa.example.com:6443
-k8s_inventory_namespace: demo-qa
-k8s_inventory_credential_ref: cluster/ocp-qa/sa-deploy-app-demo
+deploy_k8s_namespace: demo-qa
+deploy_k8s_cluster:
+  name: qa
+  flavor: openshift
+  api_url: https://api.ocp-qa.example.com:6443
+  auth: token
+  # ca_path: /etc/pki/cluster-ca.pem  # Si se usa una CA privada montada en el EE.
+  credential_ref: cluster
+deploy_k8s_credentials:
+  cluster:
+    type: bearer
+    token: "{{ lookup('secret', 'cluster/ocp-qa/sa-deploy-app-demo') }}"
+  artifacts:
+    type: basic
+    username: "{{ lookup('secret', 'artifacts/repository', field='username') }}"
+    password: "{{ lookup('secret', 'artifacts/repository', field='password') }}"

@@ -3,7 +3,13 @@
   hosts: localhost
   connection: local
   gather_facts: false
+  strategy: guarded_linear
   tasks:
+    - name: Verificar el origen de la conexión
+      ansible.builtin.assert:
+        that: lookup('connection_origin', 'check') | bool
+        quiet: true
+      tags: always
     - name: Exigir exactamente un host en k8s_deploy_targets
       ansible.builtin.assert:
         that: groups.get('k8s_deploy_targets', []) | length == 1
@@ -15,6 +21,7 @@
 - name: Verificar los hosts seleccionados
   hosts: all
   gather_facts: false
+  strategy: guarded_linear
   tasks:
     - name: Exigir que el límite incluya el host de despliegue
       ansible.builtin.assert:
@@ -28,7 +35,13 @@
 - name: Desplegar manifiestos Kubernetes
   hosts: k8s_deploy_targets
   gather_facts: false
+  strategy: guarded_linear
   pre_tasks:
+    - name: Verificar el origen de la conexión
+      ansible.builtin.assert:
+        that: lookup('connection_origin', 'check') | bool
+        quiet: true
+      tags: always
     - name: Exigir exactamente un host en el inventario
       ansible.builtin.assert:
         that: groups.get('k8s_deploy_targets', []) | length == 1

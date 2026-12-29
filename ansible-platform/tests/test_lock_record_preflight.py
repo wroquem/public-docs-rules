@@ -841,11 +841,43 @@ def run_deploy(
     }
     assert ANSIBLE
     varfile = tmp_path / "vars.json"
-    varfile.write_text(json.dumps(values))
+    connection = {
+        key: values[key]
+        for key in (
+            "deploy_k8s_cluster",
+            "deploy_k8s_namespace",
+            "deploy_k8s_credentials",
+        )
+    }
+    inventory = tmp_path / "inventory.yml"
+    inventory.write_text(
+        yaml.safe_dump(
+            {
+                "all": {
+                    "children": {
+                        "k8s_deploy_targets": {
+                            "hosts": {
+                                "k8s-dev": {
+                                    "ansible_connection": "local",
+                                    "k8s_inventory_environment": "dev",
+                                    **connection,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        )
+    )
+    varfile.write_text(
+        json.dumps(
+            {key: value for key, value in values.items() if key not in connection}
+        )
+    )
     command = [
         ANSIBLE,
         "-i",
-        "inventories/dev/hosts.yml",
+        str(inventory),
         "playbooks/deploy-k8s.yml",
         "-e",
         f"@{varfile}",
@@ -1584,7 +1616,10 @@ def test_inventory_environment_is_checked_before_connectivity(
         )
     )
     varfile = tmp_path / "vars.json"
-    varfile.write_text(json.dumps(deploy_vars(api, tmp_path)))
+    values = deploy_vars(api, tmp_path)
+    for key in ("deploy_k8s_cluster", "deploy_k8s_namespace", "deploy_k8s_credentials"):
+        values.pop(key)
+    varfile.write_text(json.dumps(values))
     result = subprocess.run(
         [
             ANSIBLE,
@@ -1674,6 +1709,7 @@ def test_wrong_environment_precedes_secret_lookup(tmp_path: Path) -> None:
                                 "test": {
                                     "ansible_connection": "local",
                                     "k8s_inventory_environment": "qa",
+                                    "deploy_k8s_credentials": "{{ lookup('secret', 'example') }}",
                                 }
                             }
                         }
@@ -1683,9 +1719,7 @@ def test_wrong_environment_precedes_secret_lookup(tmp_path: Path) -> None:
         )
     )
     variables = tmp_path / "vars.yml"
-    variables.write_text(
-        "deploy_k8s_environment: dev\ndeploy_k8s_credentials: \"{{ lookup('secret', 'example') }}\"\n"
-    )
+    variables.write_text("deploy_k8s_environment: dev\n")
     env = {**os.environ, "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg")}
     env.pop("ANSIBLE_SECRET_BACKEND", None)
     result = subprocess.run(

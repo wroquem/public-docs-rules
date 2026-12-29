@@ -108,7 +108,7 @@ argument_specs:
             required: false
           credential_ref:
             type: str
-            required: false
+            required: true
             description: Nombre de la credencial inyectada para el clúster.
       deploy_k8s_connectivity_timeout:
         type: int

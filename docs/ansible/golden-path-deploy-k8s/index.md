@@ -226,7 +226,8 @@ library = ./plugins/modules
 callbacks_enabled = ansible.posix.profile_tasks
 gathering = explicit
 forks = 10
-strategy = linear
+strategy_plugins = ./plugins/strategy
+strategy = guarded_linear
 timeout = 20
 host_key_checking = True
 interpreter_python = auto_silent
@@ -472,14 +473,13 @@ El CI publica por separado la imagen en el registro de contenedores y el `tar.gz
 
 El paquete puede contener uno o varios manifiestos, en archivos separados o en un YAML multi-documento. `k8s_ops.classify` los valida y clasifica por kind; `k8s_ops.apply` los aplica.
 
-Los ejemplos completos con `lookup` requieren que el Execution Environment tenga configurado el plugin y acceso al proveedor. Con una credencial externa de AAP que inyecta el mapa completo, omite `deploy_k8s_credentials` de las extra_vars para no sobrescribir la inyección; conserva `credential_ref: cluster` y configura el mapa inyectado con `cluster.type: bearer` y `cluster.token`.
+Los ejemplos requieren que el Execution Environment tenga configurado el lookup y acceso al proveedor. Define el mapa de credenciales en group_vars; el entorno entrega al lookup sus credenciales de acceso.
 
 ### Ejemplo de JSON
 
 ```json
 {
   "deploy_k8s_app_name": "app-demo",
-  "deploy_k8s_namespace": "demo",
   "deploy_k8s_environment": "dev",
   "deploy_k8s_stack": "deploy-k8s",
   "deploy_k8s_strategy": "rolling",
@@ -493,30 +493,15 @@ Los ejemplos completos con `lookup` requieren que el Execution Environment tenga
   "deploy_k8s_restart_targets": [],
   "deploy_k8s_work_dir": "/tmp",
   "deploy_k8s_wait_timeout": 600,
-  "deploy_k8s_cluster": {
-    "name": "demo",
-    "flavor": "openshift",
-    "api_url": "https://api.example.com:6443",
-    "auth": "token",
-    "credential_ref": "cluster"
-  },
   "deploy_k8s_connectivity_timeout": 30,
-  "deploy_k8s_credentials": {
-    "cluster": {
-      "type": "bearer",
-      "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-    }
-  },
   "deploy_k8s_lock": {
     "backend": "lease",
     "name": "app-demo-deploy",
-    "namespace": "demo",
     "lease_duration_seconds": 900,
     "holder": "job-{{ awx_job_id }}"
   },
   "deploy_k8s_record": {
-    "backend": "configmap",
-    "namespace": "demo"
+    "backend": "configmap"
   }
 }
 ```
@@ -531,9 +516,9 @@ El ejemplo concreto es el despliegue de `app-demo` `1.4.2`, con `namespace: demo
 
 ```mermaid
 flowchart TD
-  A["Entrada 1: vars/deploy-k8s/dev.yml o extra_vars del Job Template en AAP<br/>variables planas deploy_k8s_*<br/>deploy_k8s_cluster, deploy_k8s_credentials, deploy_k8s_connectivity_timeout, deploy_k8s_lock,<br/>deploy_k8s_record y deploy_k8s_health opcional"]
+  A["Entrada 1: vars/deploy-k8s/dev.yml o extra_vars del Job Template en AAP<br/>variables planas deploy_k8s_*<br/>deploy_k8s_connectivity_timeout, deploy_k8s_lock,<br/>deploy_k8s_record y deploy_k8s_health opcional"]
   B["Entrada 2: credenciales resueltas por el plano de inyección<br/>ANSIBLE_SECRET_* para el lookup en Ansible Core<br/>Nunca valores secretos en Git"]
-  C["Entrada 3: inventario inventories/dev/hosts.yml<br/>ansible_connection: local"]
+  C["Entrada 3: inventario inventories/dev/hosts.yml<br/>ansible_connection: local, conexión y credenciales"]
   A --> D["playbooks/deploy-k8s.yml<br/>hosts: k8s_deploy_targets"]
   B --> D
   C --> D
@@ -556,7 +541,7 @@ En `vars/deploy-k8s/dev.yml`, pasado con `--extra-vars @vars/deploy-k8s/dev.yml`
 | Variable | Obligatoria | Dónde se llena | Valor de ejemplo | Para qué sirve / quién la usa |
 | --- | --- | --- | --- | --- |
 | `deploy_k8s_app_name` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `app-demo` | Nombre de la aplicación. Lo usa deploy_record y lock_ops.acquire. |
-| `deploy_k8s_namespace` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `demo` | Namespace predeterminado para manifiestos sin namespace. Lo usa k8s_ops.apply. |
+| `deploy_k8s_namespace` | Sí | group_vars del inventario | `demo` | Namespace predeterminado para manifiestos sin namespace. Lo usa k8s_ops.apply. |
 | `deploy_k8s_artifact_url` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `https://artifacts.example.com/app-demo.tar.gz` | URL HTTP o HTTPS del paquete. Lo usa preflight.connectivity y file_ops.download. |
 | `deploy_k8s_artifact_sha256` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `0000000000000000000000000000000000000000000000000000000000000000` | SHA-256 del paquete. Lo usa file_ops.download y deploy_record. |
 | `deploy_k8s_manifest_kinds` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `[Deployment]` | Tipos declarados que deben estar presentes en el paquete. Lo usa k8s_ops.classify. |
@@ -572,17 +557,17 @@ En `vars/deploy-k8s/dev.yml`, pasado con `--extra-vars @vars/deploy-k8s/dev.yml`
 | `deploy_k8s_work_dir` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/tmp` | Directorio temporal del despliegue. Patrón: ^/. Lo usa file_ops y archive_ops. |
 | `deploy_k8s_wait_timeout` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `600` | Tiempo máximo en segundos de cada rollout, sumados todos los tramos de espera (un tercio de la vigencia del lease, con renovación al terminar cada tramo). Debe ser positivo. Lo usa k8s_ops.rollout_status. |
 | `deploy_k8s_download_timeout` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `600` | Segundos máximos de la descarga del artefacto; al vencer, la descarga se interrumpe y falla. Debe ser positivo y menor que la vigencia del lease menos un tercio de ella. Si se omite rige ese límite menos un segundo (con 900 s de vigencia, 599 s). Lo usa file_ops.download. |
-| `deploy_k8s_cluster` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | <code>deploy_k8s_cluster:<br>&nbsp;&nbsp;name: demo<br>&nbsp;&nbsp;flavor: openshift<br>&nbsp;&nbsp;api_url: https://api.example.com:6443<br>&nbsp;&nbsp;auth: token<br>&nbsp;&nbsp;credential_ref: cluster</code> | Datos de conexión y autenticación del clúster. Lo usa k8s_ops.connect y preflight.connectivity. |
-| `deploy_k8s_cluster.name` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `demo` | Identificador del clúster de destino. Lo usa k8s_ops.connect y preflight.connectivity. |
-| `deploy_k8s_cluster.flavor` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `openshift` | Sabor del clúster para el adaptador de conexión. Lo usa k8s_ops.connect y preflight.connectivity. |
-| `deploy_k8s_cluster.api_url` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `https://api.example.com:6443` | URL HTTPS del API del clúster. Lo usa k8s_ops.connect y preflight.connectivity. |
-| `deploy_k8s_cluster.auth` | Sí | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `token` | Método de autenticación del clúster. Lo usa k8s_ops.connect y preflight.connectivity. |
-| `deploy_k8s_cluster.ca_path` | No | `vars/deploy-k8s/dev.yml` o extra_vars del Job Template en AAP | `/etc/pki/ca.pem` | Ruta de la CA para verificar el API. Opcional. Lo usa k8s_ops.connect y preflight.connectivity. |
-| `deploy_k8s_cluster.credential_ref` | Sí | Variables o extra_vars | `cluster` | Nombre de la credencial del clúster; obligatorio para token, oauth y client_cert. Los métodos exec_* están fuera del contrato. |
+| `deploy_k8s_cluster` | Sí | group_vars del inventario | <code>deploy_k8s_cluster:<br>&nbsp;&nbsp;name: demo<br>&nbsp;&nbsp;flavor: openshift<br>&nbsp;&nbsp;api_url: https://api.example.com:6443<br>&nbsp;&nbsp;auth: token<br>&nbsp;&nbsp;credential_ref: cluster</code> | Datos de conexión y autenticación del clúster. Lo usa k8s_ops.connect y preflight.connectivity. |
+| `deploy_k8s_cluster.name` | Sí | group_vars del inventario | `demo` | Identificador del clúster de destino. Lo usa k8s_ops.connect y preflight.connectivity. |
+| `deploy_k8s_cluster.flavor` | Sí | group_vars del inventario | `openshift` | Sabor del clúster para el adaptador de conexión. Lo usa k8s_ops.connect y preflight.connectivity. |
+| `deploy_k8s_cluster.api_url` | Sí | group_vars del inventario | `https://api.example.com:6443` | URL HTTPS del API del clúster. Lo usa k8s_ops.connect y preflight.connectivity. |
+| `deploy_k8s_cluster.auth` | Sí | group_vars del inventario | `token` | Método de autenticación del clúster. Lo usa k8s_ops.connect y preflight.connectivity. |
+| `deploy_k8s_cluster.ca_path` | No | group_vars del inventario | `/etc/pki/ca.pem` | Ruta de la CA para verificar el API. Opcional. Lo usa k8s_ops.connect y preflight.connectivity. |
+| `deploy_k8s_cluster.credential_ref` | Sí | group_vars del inventario | `cluster` | Nombre de la credencial del clúster; obligatorio para token, oauth y client_cert. Los métodos exec_* están fuera del contrato. |
 | `deploy_k8s_connectivity_timeout` | Sí | Variables o extra_vars | `30` | Tiempo de conectividad en segundos. |
-| `deploy_k8s_credentials` | Sí | Variables o credencial AAP | Diccionario | Credenciales resueltas fuera del rol. |
-| `deploy_k8s_credentials.<nombre>.type` | Sí | Lookup o credencial AAP | `bearer` | Tipo bearer, basic o mtls. El nombre cumple `^[a-z][a-z0-9_]*$`. |
-| `deploy_k8s_credentials.<nombre>.token` | Según tipo | Lookup o credencial AAP | Valor secreto | Obligatorio para bearer. |
+| `deploy_k8s_credentials` | Sí | group_vars del inventario | Diccionario | Credenciales resueltas fuera del rol. |
+| `deploy_k8s_credentials.<nombre>.type` | Sí | lookup en group_vars | `bearer` | Tipo bearer, basic o mtls. El nombre cumple `^[a-z][a-z0-9_]*$`. |
+| `deploy_k8s_credentials.<nombre>.token` | Según tipo | lookup en group_vars | Valor secreto | Obligatorio para bearer. |
 | `deploy_k8s_credentials.<nombre>.username`, `deploy_k8s_credentials.<nombre>.password` | Según tipo | Lookup o credencial AAP | Valores protegidos | Obligatorios para basic. |
 | `deploy_k8s_credentials.<nombre>.client_cert`, `deploy_k8s_credentials.<nombre>.client_key` | Según tipo | Lookup o credencial AAP | Rutas | Obligatorios para mtls. |
 | `deploy_k8s_artifact_credential_ref` | No | Variables o extra_vars | `repositorio` | Referencia a una credencial basic o bearer; sin referencia la descarga es anónima. |
@@ -626,7 +611,7 @@ Estas variables las crea la estrategia durante la ejecución; no las escribas en
 
 ### El playbook que recibe esas variables
 
-El inventario selecciona el ambiente y el playbook fija el grupo. Las variables llegan al rol directamente desde las extra_vars. Las extra_vars son globales y pisan group_vars, host_vars y los valores del rol.
+El inventario selecciona el ambiente y el playbook fija el grupo. La conexión llega desde group_vars; la aplicación puede llegar desde extra_vars. Ansible da precedencia a extra_vars, por lo que el preflight rechaza allí las claves de conexión y variables internas.
 
 ### deploy-k8s.yml
 
@@ -638,7 +623,13 @@ El primer play usa `hosts: localhost` para comprobar que el grupo existe y conti
   hosts: localhost
   connection: local
   gather_facts: false
+  strategy: guarded_linear
   tasks:
+    - name: Verificar el origen de la conexión
+      ansible.builtin.assert:
+        that: lookup('connection_origin', 'check') | bool
+        quiet: true
+      tags: always
     - name: Exigir exactamente un host en k8s_deploy_targets
       ansible.builtin.assert:
         that: groups.get('k8s_deploy_targets', []) | length == 1
@@ -650,6 +641,7 @@ El primer play usa `hosts: localhost` para comprobar que el grupo existe y conti
 - name: Verificar los hosts seleccionados
   hosts: all
   gather_facts: false
+  strategy: guarded_linear
   tasks:
     - name: Exigir que el límite incluya el host de despliegue
       ansible.builtin.assert:
@@ -663,7 +655,13 @@ El primer play usa `hosts: localhost` para comprobar que el grupo existe y conti
 - name: Desplegar manifiestos Kubernetes
   hosts: k8s_deploy_targets
   gather_facts: false
+  strategy: guarded_linear
   pre_tasks:
+    - name: Verificar el origen de la conexión
+      ansible.builtin.assert:
+        that: lookup('connection_origin', 'check') | bool
+        quiet: true
+      tags: always
     - name: Exigir exactamente un host en el inventario
       ansible.builtin.assert:
         that: groups.get('k8s_deploy_targets', []) | length == 1
@@ -690,7 +688,7 @@ El primer play usa `hosts: localhost` para comprobar que el grupo existe y conti
 <a id="ejecutar-el-playbook"></a>
 #### Ejecutar el playbook
 
-Llena todas las variables en `vars/deploy-k8s/dev.yml` con estos valores, o pásalas desde afuera con `extra_vars` (`--extra-vars clave=valor`) con los mismos nombres. `ansible-navigator` toma la imagen y el entorno de `ansible-navigator.yml`; consulta [Comandos de ejecución](#ee-comandos).
+Configura la conexión en el inventario y las variables de aplicación en `vars/deploy-k8s/dev.yml`. `ansible-navigator` toma la imagen y el entorno de `ansible-navigator.yml`; consulta [Comandos de ejecución](#ee-comandos).
 
 ```bash
 cd ansible-platform
@@ -706,7 +704,6 @@ Contenido de `vars/deploy-k8s/dev.yml`:
 # Playbook
 # Despliegue
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -720,41 +717,29 @@ deploy_k8s_restart_targets: []
 deploy_k8s_work_dir: /tmp
 deploy_k8s_wait_timeout: 600
 # Clúster
-deploy_k8s_cluster:
-  name: demo
-  flavor: openshift
-  api_url: https://api.example.com:6443
-  auth: token
-  credential_ref: cluster
 # Credenciales resueltas fuera del rol
 deploy_k8s_connectivity_timeout: 30
-deploy_k8s_credentials:
-  cluster:
-    type: bearer
-    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 # Lock
 deploy_k8s_lock:
   backend: lease
   name: app-demo-deploy
-  namespace: demo
   lease_duration_seconds: 900
   holder: "job-{{ awx_job_id | default('manual') }}"
 # Registro
 deploy_k8s_record:
   backend: configmap
-  namespace: demo
 ```
 
 En AAP, el mismo conjunto completo va en las extra_vars del Job Template; se puede lanzar con `awx job_templates launch <id> --extra_vars @vars/deploy-k8s/dev.yml`. Cambia los valores editando `dev.yml` o pasando extra_vars desde afuera (`--extra-vars clave=valor`), con los mismos nombres.
 
-El archivo `vars/deploy-k8s/dev.yml`, pasado con `--extra-vars`, aporta los atributos del despliegue y las variables para clúster, credenciales inyectadas, lock, directorios, registro y renderizado. El inventario define `ansible_connection: local` para `k8s-dev`. El contenedor del Execution Environment ejecuta el playbook. En Ansible Core el entorno configura el lookup para resolver las credenciales en el borde.
+El archivo `vars/deploy-k8s/dev.yml`, pasado con `--extra-vars`, aporta los atributos de aplicación, artefacto, lock, directorios, registro y renderizado. El inventario define `ansible_connection: local` para `k8s-dev`. El contenedor del Execution Environment ejecuta el playbook. En Ansible Core el entorno configura el lookup para resolver las credenciales en el borde.
 
-Configura el lookup `secret` para resolver el token mediante el gestor de secretos en Ansible Core, o inyecta el mapa nombrado con una credencial externa en AAP. El ciclo de vida se gestiona mediante una estrategia separada.
+Configura el lookup `secret` para resolver el token mediante el gestor de secretos en Ansible Core, y proporciona al entorno las credenciales del proveedor. El ciclo de vida se gestiona mediante una estrategia separada.
 
-Para autenticar la descarga desde repositorio de artefactos, agrega las credenciales resueltas externamente al diccionario:
+Para autenticar la descarga, define la referencia de artefactos en las variables de aplicación y agrega su credencial al diccionario del inventario:
 
 ```yaml
-deploy_k8s_artifact_credential_ref: repositorio
+# En group_vars del inventario; usa deploy_k8s_artifact_credential_ref: repositorio en la aplicación.
 deploy_k8s_credentials:
   cluster:
     type: bearer
@@ -831,7 +816,9 @@ En AAP, configura el Job Template con el playbook, inventario, credenciales y va
 
 Los módulos `kubernetes.core` corren en el Execution Environment y llaman a la API por HTTPS sin SSH. El host lógico usa conexión local. El localhost implícito no pertenece al grupo `k8s_deploy_targets`, así que no recibe sus group_vars. Un parámetro libre `hosts:` con una variable pasada por `-e` puede seleccionar por error otro host o el grupo `all`.
 
-Elige el ambiente solo con `-i inventories/<ambiente>/hosts.yml` o el inventario del Job Template. El playbook fija el grupo `k8s_deploy_targets`: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan `k8s_inventory_environment` con `deploy_k8s_environment` antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. La URL de la API, el namespace y la referencia de credencial del inventario son datos de referencia del ambiente para su revisión y auditoría; el despliegue usa las variables deploy_k8s_*. La referencia de credencial nunca lleva valores.
+La estrategia guarded_linear comprueba el origen antes de seleccionar tareas, incluso con --skip-tags always, --step o --start-at-task. Los playbooks que usan deploy_k8s deben conservar esta estrategia y la configuración del repositorio.
+
+El inventario del ambiente es la fuente de verdad de deploy_k8s_namespace, deploy_k8s_cluster y deploy_k8s_credentials. El preflight rechaza esas claves en extra-vars y archivos de estrategia, incluso con valores idénticos. Ansible da mayor precedencia a extra-vars que a group_vars; la comprobación evita que una estrategia redirija la conexión. La verificación TLS siempre está activa; ca_path selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa deploy_k8s_namespace.
 
 Contenido de `inventories/dev/hosts.yml`:
 
@@ -852,9 +839,21 @@ Contenido de `inventories/dev/group_vars/k8s_deploy_targets.yml`:
 ```yaml
 ---
 k8s_inventory_environment: dev
-k8s_inventory_api_url: https://api.example.com:6443
-k8s_inventory_namespace: demo
-k8s_inventory_credential_ref: cluster/ocp-dev/sa-deploy-app-demo
+deploy_k8s_namespace: demo
+deploy_k8s_cluster:
+  name: dev
+  flavor: openshift
+  api_url: https://api.example.com:6443
+  auth: token
+  credential_ref: cluster
+deploy_k8s_credentials:
+  cluster:
+    type: bearer
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
+  artifacts:
+    type: basic
+    username: "{{ lookup('secret', 'artifacts/repository', field='username') }}"
+    password: "{{ lookup('secret', 'artifacts/repository', field='password') }}"
 ```
 
 La prioridad crece desde los valores del rol, `group_vars` y `host_vars` hasta las `extra_vars`. Consulta [Variables de entrada: dónde se llenan](#mapeo) para sus orígenes y destinos.
@@ -1254,7 +1253,7 @@ El directorio `ansible-platform/examples/deploy-k8s-render/` contiene once casos
 
 | Pieza | Ruta | Contenido |
 | --- | --- | --- |
-| Variables del playbook | `vars/<caso>.yml` | Todas las variables obligatorias, `deploy_k8s_manifest_kinds` con exactamente los tipos renderizados, credenciales con `lookup('secret', ...)` y el SHA-256 real del paquete. |
+| Variables del playbook | `vars/<caso>.yml` | Variables de aplicación, tipos renderizados y SHA-256 del paquete; la conexión y sus credenciales se definen en el inventario. |
 | Valores de render | `package/<caso>/values-<env>.yaml` | Valores completos del chart; van en la raíz del paquete. |
 | Paquete | `artefactos/<caso>.tar.gz` | Paquete construido con `construir_paquetes.py`, que también escribe el SHA-256 en `vars/`. |
 
@@ -1403,7 +1402,7 @@ Ambos planos corren dentro del Execution Environment: la imagen aporta las herra
 Declara en `deploy_k8s_credentials` las credenciales necesarias para el clúster y el repositorio. Resuelve cada valor con `lookup('secret', ...)` en Ansible Core o mediante una credencial externa del orquestador en AAP. Protege su salida con `no_log: true`.
 
 ```yaml
-deploy_k8s_artifact_credential_ref: repositorio
+# En group_vars del inventario; usa deploy_k8s_artifact_credential_ref: repositorio en la aplicación.
 deploy_k8s_credentials:
   cluster:
     type: bearer
@@ -1612,7 +1611,7 @@ export ANSIBLE_SECRET_BACKEND="<identificador-del-backend>"
 # El token de acceso al gestor debe estar ya inyectado de forma segura, nunca en Git ni en la línea de comandos.
 ```
 
-En `vars/deploy-k8s/dev.yml`, conserva las demás entradas y usa:
+En `inventories/dev/group_vars/k8s_deploy_targets.yml`, configura:
 
 ```yaml
 deploy_k8s_credentials:
@@ -1636,21 +1635,42 @@ ansible-navigator run playbooks/deploy-k8s.yml -i inventories/dev/hosts.yml --ex
 
 ### AAP con credencial externa
 
-En AAP configura una credencial del tipo de búsqueda externa que corresponda al gestor de secretos corporativo y vincula su resultado a un campo de entrada de una credencial del Job Template. Configura la plantilla para inyectar el mapa `deploy_k8s_credentials` con `cluster.type: bearer` y el token resuelto en `cluster.token`; la integración debe configurarla el administrador. Un survey puede recoger datos no sensibles como aplicación y namespace; no debe solicitar el token en texto. Las demás extra vars mantienen el contrato habitual, por ejemplo:
+En AAP/AWX crea un tipo de credencial personalizado con estas definiciones:
 
 ```yaml
-deploy_k8s_namespace: demo
-deploy_k8s_connectivity_timeout: 30
-# La credencial configurada inyecta deploy_k8s_credentials.cluster.token.
+# inputs
+fields:
+  - id: token
+    label: Token del clúster
+    type: string
+    secret: true
+required:
+  - token
 ```
 
-El rol recibe `deploy_k8s_credentials.cluster.token` igual que en CLI y no necesita cambios. Evita definir en el Job Template una segunda entrada que sobrescriba el diccionario inyectado; verifica la precedencia y la plantilla de inyección en tu instalación de AAP.
+```yaml
+# injectors
+env:
+  CLUSTER_TOKEN: "{{ token }}"
+```
+
+Crea una credencial de ese tipo y asígnala al Job Template. En el inventario define `deploy_k8s_credentials.cluster.token: "{{ lookup('secret', 'CLUSTER_TOKEN', backend='env') }}"` y conserva `type: bearer`. El token queda fuera de extra-vars y del repositorio. Para el repositorio de artefactos configura otra credencial o lookup de forma equivalente. Usa `vars/deploy-k8s/example-aap.yml` solo para la aplicación.
+
+El proyecto de AAP debe descubrir `ansible-platform/ansible.cfg` y los directorios `ansible-platform/plugins/strategy` y `ansible-platform/plugins/lookup` dentro del Execution Environment. Si la raíz del proyecto es el repositorio, configura `ANSIBLE_CONFIG` con la ruta absoluta de ese archivo dentro del job (por ejemplo, `/runner/project/ansible-platform/ansible.cfg` si el proyecto se monta en `/runner/project`). Comprueba la ruta efectiva y la carga de ambos plugins en un job de prueba antes de desplegar; si no se descubren, el despliegue falla cerrado. Este flujo no se ha validado en una instalación de AAP.
+
+La estrategia externa está deprecada por Ansible. El entorno y las pruebas fijan `ansible-core` 2.22.1: es la única versión validada, tanto mínima como máxima para esta configuración. Antes de cambiarla, verifica la compatibilidad y la protección frente a selección de tareas; si desaparece el soporte de estrategias externas, el despliegue falla cerrado.
+
+```yaml
+deploy_k8s_connectivity_timeout: 30
+```
+
+El rol resuelve la credencial definida en el inventario.
 
 ## Ejemplo de ejecución del playbook deploy-k8s
 
 Consulta [Ejecutar el playbook](#ejecutar-el-playbook) para la llamada y el archivo completo.
 
-El Golden Path tiene un único playbook, `playbooks/deploy-k8s.yml`, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm. Organiza los archivos así. El playbook publicado recibe las variables de un solo archivo del entorno mediante extra_vars, sin definirlas dentro del playbook.
+El Golden Path tiene un único playbook, `playbooks/deploy-k8s.yml`, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm. Organiza los archivos así. El playbook recibe la conexión del inventario y las variables de aplicación mediante extra_vars.
 
 ```text
 inventories/dev/hosts.yml
@@ -1659,7 +1679,7 @@ vars/deploy-k8s/dev.yml
 playbooks/deploy-k8s.yml
 ```
 
-Elige el ambiente solo con `-i inventories/<ambiente>/hosts.yml` o el inventario del Job Template. El playbook fija el grupo `k8s_deploy_targets`: la guarda y las pre_tasks exigen un solo host y las pre_tasks comparan `k8s_inventory_environment` con `deploy_k8s_environment` antes de resolver credenciales. No comparan URL ni namespace porque los ejemplos de un mismo ambiente usan valores distintos. La URL de la API, el namespace y la referencia de credencial del inventario son datos de referencia del ambiente para su revisión y auditoría; el despliegue usa las variables deploy_k8s_*. La referencia de credencial nunca lleva valores.
+El inventario del ambiente es la fuente de verdad de deploy_k8s_namespace, deploy_k8s_cluster y deploy_k8s_credentials. El preflight rechaza esas claves en extra-vars y archivos de estrategia, incluso con valores idénticos. Ansible da mayor precedencia a extra-vars que a group_vars; la comprobación evita que una estrategia redirija la conexión. La verificación TLS siempre está activa; ca_path selecciona el archivo de CA. Si se omite el namespace de lock o registro se usa deploy_k8s_namespace.
 
 Contenido de `inventories/dev/hosts.yml`:
 
@@ -1680,9 +1700,21 @@ Contenido de `inventories/dev/group_vars/k8s_deploy_targets.yml`:
 ```yaml
 ---
 k8s_inventory_environment: dev
-k8s_inventory_api_url: https://api.example.com:6443
-k8s_inventory_namespace: demo
-k8s_inventory_credential_ref: cluster/ocp-dev/sa-deploy-app-demo
+deploy_k8s_namespace: demo
+deploy_k8s_cluster:
+  name: dev
+  flavor: openshift
+  api_url: https://api.example.com:6443
+  auth: token
+  credential_ref: cluster
+deploy_k8s_credentials:
+  cluster:
+    type: bearer
+    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
+  artifacts:
+    type: basic
+    username: "{{ lookup('secret', 'artifacts/repository', field='username') }}"
+    password: "{{ lookup('secret', 'artifacts/repository', field='password') }}"
 ```
 
 El Execution Environment: la imagen y su configuración vienen del repositorio (consulta [En el repositorio: `ansible.cfg` y `ansible-navigator.yml`](#ee-configuracion)). Para resolver mediante el lookup, el entorno inyecta las variables `ANSIBLE_SECRET_*` del backend y, si el backend exige mTLS, el certificado y la clave en `/run/secrets/client.crt` y `/run/secrets/client.key`. Monta la CA corporativa y configura `SSL_CERT_FILE`, `https_proxy` y `no_proxy` según la red. La escritura en el gestor requiere credenciales adicionales solo en la estrategia separada de ciclo de vida. Fragmento de `ansible-navigator.yml` con los montajes de solo lectura y las variables que se pasan:
@@ -1741,7 +1773,6 @@ En `vars/deploy-k8s/dev.yml`, cambia estas líneas y conserva las demás:
 
 ```yaml
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_artifact_url: https://artifacts.example.com/app-demo/1.4.2/values.tar.gz
 deploy_k8s_artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
 deploy_k8s_manifest_kinds:
@@ -1887,32 +1918,19 @@ En AAP, crea `aap-vars.yml` con el conjunto completo:
 
 ```yaml
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_artifact_url: https://artifacts.example.com/app-demo/1.4.2/values.tar.gz
 deploy_k8s_artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
 deploy_k8s_manifest_kinds:
 - Deployment
 deploy_k8s_restart_after_config: false
-deploy_k8s_cluster:
-  name: demo
-  flavor: openshift
-  api_url: https://api.example.com:6443
-  auth: token
-  credential_ref: cluster
 deploy_k8s_connectivity_timeout: 30
-deploy_k8s_credentials:
-  cluster:
-    type: bearer
-    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
   backend: lease
   name: app-demo-deploy
-  namespace: demo
   lease_duration_seconds: 900
   holder: "job-{{ awx_job_id | default('manual') }}"
 deploy_k8s_record:
   backend: configmap
-  namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -1933,37 +1951,21 @@ Cuerpo JSON de la API:
 {
   "extra_vars": {
     "deploy_k8s_app_name": "app-demo",
-    "deploy_k8s_namespace": "demo",
     "deploy_k8s_artifact_url": "https://artifacts.example.com/app-demo/1.4.2/values.tar.gz",
     "deploy_k8s_artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
     "deploy_k8s_manifest_kinds": [
       "Deployment"
     ],
     "deploy_k8s_restart_after_config": false,
-    "deploy_k8s_cluster": {
-      "name": "demo",
-      "flavor": "openshift",
-      "api_url": "https://api.example.com:6443",
-      "auth": "token",
-      "credential_ref": "cluster"
-    },
     "deploy_k8s_connectivity_timeout": 30,
-    "deploy_k8s_credentials": {
-      "cluster": {
-        "type": "bearer",
-        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-      }
-    },
     "deploy_k8s_lock": {
       "backend": "lease",
       "name": "app-demo-deploy",
-      "namespace": "demo",
       "lease_duration_seconds": 900,
       "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "backend": "configmap",
-      "namespace": "demo"
+      "backend": "configmap"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -1983,7 +1985,6 @@ En `vars/deploy-k8s/dev.yml`, cambia estas líneas y conserva las demás:
 
 ```yaml
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_artifact_url: https://artifacts.example.com/app-demo/1.4.2/values.tar.gz
 deploy_k8s_artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
 deploy_k8s_manifest_kinds:
@@ -2159,7 +2160,6 @@ En AAP, crea `aap-vars.yml` con el conjunto completo:
 
 ```yaml
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_artifact_url: https://artifacts.example.com/app-demo/1.4.2/values.tar.gz
 deploy_k8s_artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
 deploy_k8s_manifest_kinds:
@@ -2167,26 +2167,14 @@ deploy_k8s_manifest_kinds:
 - Deployment
 - Route
 deploy_k8s_restart_after_config: true
-deploy_k8s_cluster:
-  name: demo
-  flavor: openshift
-  api_url: https://api.example.com:6443
-  auth: token
-  credential_ref: cluster
 deploy_k8s_connectivity_timeout: 30
-deploy_k8s_credentials:
-  cluster:
-    type: bearer
-    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
   backend: lease
   name: app-demo-deploy
-  namespace: demo
   lease_duration_seconds: 900
   holder: "job-{{ awx_job_id | default('manual') }}"
 deploy_k8s_record:
   backend: configmap
-  namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -2207,7 +2195,6 @@ Cuerpo JSON de la API:
 {
   "extra_vars": {
     "deploy_k8s_app_name": "app-demo",
-    "deploy_k8s_namespace": "demo",
     "deploy_k8s_artifact_url": "https://artifacts.example.com/app-demo/1.4.2/values.tar.gz",
     "deploy_k8s_artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
     "deploy_k8s_manifest_kinds": [
@@ -2216,30 +2203,15 @@ Cuerpo JSON de la API:
       "Route"
     ],
     "deploy_k8s_restart_after_config": true,
-    "deploy_k8s_cluster": {
-      "name": "demo",
-      "flavor": "openshift",
-      "api_url": "https://api.example.com:6443",
-      "auth": "token",
-      "credential_ref": "cluster"
-    },
     "deploy_k8s_connectivity_timeout": 30,
-    "deploy_k8s_credentials": {
-      "cluster": {
-        "type": "bearer",
-        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-      }
-    },
     "deploy_k8s_lock": {
       "backend": "lease",
       "name": "app-demo-deploy",
-      "namespace": "demo",
       "lease_duration_seconds": 900,
       "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "backend": "configmap",
-      "namespace": "demo"
+      "backend": "configmap"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2259,7 +2231,6 @@ En `vars/deploy-k8s/dev.yml`, cambia estas líneas y conserva las demás:
 
 ```yaml
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_artifact_url: https://artifacts.example.com/app-demo/1.4.2/values.tar.gz
 deploy_k8s_artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
 deploy_k8s_manifest_kinds:
@@ -2478,7 +2449,6 @@ En AAP, crea `aap-vars.yml` con el conjunto completo:
 
 ```yaml
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_artifact_url: https://artifacts.example.com/app-demo/1.4.2/values.tar.gz
 deploy_k8s_artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
 deploy_k8s_manifest_kinds:
@@ -2488,26 +2458,14 @@ deploy_k8s_manifest_kinds:
 - Route
 - HorizontalPodAutoscaler
 deploy_k8s_restart_after_config: false
-deploy_k8s_cluster:
-  name: demo
-  flavor: openshift
-  api_url: https://api.example.com:6443
-  auth: token
-  credential_ref: cluster
 deploy_k8s_connectivity_timeout: 30
-deploy_k8s_credentials:
-  cluster:
-    type: bearer
-    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
   backend: lease
   name: app-demo-deploy
-  namespace: demo
   lease_duration_seconds: 900
   holder: "job-{{ awx_job_id | default('manual') }}"
 deploy_k8s_record:
   backend: configmap
-  namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -2528,7 +2486,6 @@ Cuerpo JSON de la API:
 {
   "extra_vars": {
     "deploy_k8s_app_name": "app-demo",
-    "deploy_k8s_namespace": "demo",
     "deploy_k8s_artifact_url": "https://artifacts.example.com/app-demo/1.4.2/values.tar.gz",
     "deploy_k8s_artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
     "deploy_k8s_manifest_kinds": [
@@ -2539,30 +2496,15 @@ Cuerpo JSON de la API:
       "HorizontalPodAutoscaler"
     ],
     "deploy_k8s_restart_after_config": false,
-    "deploy_k8s_cluster": {
-      "name": "demo",
-      "flavor": "openshift",
-      "api_url": "https://api.example.com:6443",
-      "auth": "token",
-      "credential_ref": "cluster"
-    },
     "deploy_k8s_connectivity_timeout": 30,
-    "deploy_k8s_credentials": {
-      "cluster": {
-        "type": "bearer",
-        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-      }
-    },
     "deploy_k8s_lock": {
       "backend": "lease",
       "name": "app-demo-deploy",
-      "namespace": "demo",
       "lease_duration_seconds": 900,
       "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "backend": "configmap",
-      "namespace": "demo"
+      "backend": "configmap"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2602,7 +2544,6 @@ El paquete de repositorio de artefactos contiene manifiestos YAML ya renderizado
 
 ```yaml
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_artifact_url: https://artifacts.example.com/app-demo/1.4.2/manifests.tar.gz
 deploy_k8s_artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
 deploy_k8s_manifest_kinds:
@@ -2624,32 +2565,19 @@ En AAP, crea `aap-vars.yml` con el conjunto completo:
 
 ```yaml
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_artifact_url: https://artifacts.example.com/app-demo/1.4.2/manifests.tar.gz
 deploy_k8s_artifact_sha256: ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890
 deploy_k8s_manifest_kinds:
 - Deployment
 deploy_k8s_restart_after_config: false
-deploy_k8s_cluster:
-  name: demo
-  flavor: openshift
-  api_url: https://api.example.com:6443
-  auth: token
-  credential_ref: cluster
 deploy_k8s_connectivity_timeout: 30
-deploy_k8s_credentials:
-  cluster:
-    type: bearer
-    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 deploy_k8s_lock:
   backend: lease
   name: app-demo-deploy
-  namespace: demo
   lease_duration_seconds: 900
   holder: "job-{{ awx_job_id | default('manual') }}"
 deploy_k8s_record:
   backend: configmap
-  namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -2670,37 +2598,21 @@ Cuerpo JSON de la API:
 {
   "extra_vars": {
     "deploy_k8s_app_name": "app-demo",
-    "deploy_k8s_namespace": "demo",
     "deploy_k8s_artifact_url": "https://artifacts.example.com/app-demo/1.4.2/manifests.tar.gz",
     "deploy_k8s_artifact_sha256": "ab12cdef34567890abcdef1234567890abcdef1234567890abcdef1234567890",
     "deploy_k8s_manifest_kinds": [
       "Deployment"
     ],
     "deploy_k8s_restart_after_config": false,
-    "deploy_k8s_cluster": {
-      "name": "demo",
-      "flavor": "openshift",
-      "api_url": "https://api.example.com:6443",
-      "auth": "token",
-      "credential_ref": "cluster"
-    },
     "deploy_k8s_connectivity_timeout": 30,
-    "deploy_k8s_credentials": {
-      "cluster": {
-        "type": "bearer",
-        "token": "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-      }
-    },
     "deploy_k8s_lock": {
       "backend": "lease",
       "name": "app-demo-deploy",
-      "namespace": "demo",
       "lease_duration_seconds": 900,
       "holder": "job-{{ awx_job_id }}"
     },
     "deploy_k8s_record": {
-      "backend": "configmap",
-      "namespace": "demo"
+      "backend": "configmap"
     },
     "deploy_k8s_environment": "dev",
     "deploy_k8s_stack": "deploy-k8s",
@@ -2717,7 +2629,7 @@ Cuerpo JSON de la API:
 Si el repositorio de artefactos exige autenticación, define `deploy_k8s_artifact_credential_ref` y añade al mapa una credencial `basic` o `bearer` mediante el lookup o la credencial de AAP. El paso 4 usa `file_ops.download_auth` con la entrada seleccionada.
 
 ```yaml
-deploy_k8s_artifact_credential_ref: repositorio
+# En group_vars del inventario; usa deploy_k8s_artifact_credential_ref: repositorio en la aplicación.
 deploy_k8s_credentials:
   cluster:
     type: bearer

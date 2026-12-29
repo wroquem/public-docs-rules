@@ -164,7 +164,6 @@ Las rutas del certificado, la clave y la CA son las del contenedor: `ansible-nav
 # Playbook
 # Despliegue
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -177,35 +176,21 @@ deploy_k8s_restart_after_config: false
 deploy_k8s_restart_targets: []
 deploy_k8s_work_dir: /tmp
 deploy_k8s_wait_timeout: 600
-# Clúster
-deploy_k8s_cluster:
-  name: demo
-  flavor: openshift
-  api_url: https://api.example.com:6443
-  auth: token
-  credential_ref: cluster
-# Credenciales resueltas fuera del rol
 deploy_k8s_connectivity_timeout: 30
-deploy_k8s_credentials:
-  cluster:
-    type: bearer
-    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
 # Lock
 deploy_k8s_lock:
   backend: lease
   name: app-demo-deploy
-  namespace: demo
   lease_duration_seconds: 900
   holder: "job-{{ awx_job_id | default('manual') }}"
 # Registro
 deploy_k8s_record:
   backend: configmap
-  namespace: demo
 ```
 
 #### 3. Variante multi-gestor en la misma corrida (`ansible-platform/vars/deploy-k8s/example-multivault.yml`)
 
-Cuando el token del clúster vive en el proveedor central y las credenciales del repositorio de artefactos viven en un gestor compatible con KV v2, basta con indicar `backend` por campo:
+En group_vars del inventario, cuando el token del clúster vive en el proveedor central y las credenciales del repositorio de artefactos viven en un gestor compatible con KV v2, indica `backend` por campo:
 
 ```yaml
 deploy_k8s_credentials:
@@ -216,7 +201,7 @@ deploy_k8s_credentials:
     type: basic
     username: "{{ lookup('secret', 'artifacts/repo-user', backend='kv_v2') }}"
     password: "{{ lookup('secret', 'artifacts/repo-password', backend='kv_v2') }}"
-deploy_k8s_artifact_credential_ref: artifacts
+# Define deploy_k8s_artifact_credential_ref: artifacts en las variables de aplicación.
 ```
 
 Para el adaptador `kv_v2` en esa misma corrida se exportan `ANSIBLE_SECRET_KV_ADDR` y `ANSIBLE_SECRET_KV_TOKEN`, y opcionalmente `ANSIBLE_SECRET_KV_NAMESPACE`, `ANSIBLE_SECRET_KV_MOUNT` (por defecto `secret`), `ANSIBLE_SECRET_KV_CA_CERT`, `ANSIBLE_SECRET_KV_VERIFY_SSL=true` y `ANSIBLE_SECRET_KV_TIMEOUT=30`. Cuando una ruta guarda varias claves, `field` (o `ANSIBLE_SECRET_FIELD`) selecciona una.
@@ -372,37 +357,14 @@ Preguntas concretas para validar y ajustar esta arquitectura:
 Opere sin servidores ni licencias adicionales de automatización:
 
 1. **Plano 1:** los Golden Paths agnósticos, incluido `roles/deploy_k8s`, reciben `deploy_k8s_credentials` ya resuelto y las referencias `deploy_k8s_cluster.credential_ref` y, si corresponde, `deploy_k8s_artifact_credential_ref`.
-2. **Plano 2:** CI o el nodo de control exporta las variables `ANSIBLE_SECRET_*` y las credenciales de acceso que correspondan, y `ansible-navigator` las pasa al contenedor. El archivo `vars/deploy-k8s/*.yml` evalúa `lookup('secret', ...)` mediante `plugins/lookup/secret.py`. Ejecute `ansible-navigator run` desde `ansible-platform/`, como en el escenario A de la sección 4.
+2. **Plano 2:** CI o el nodo de control exporta las variables `ANSIBLE_SECRET_*` y las credenciales de acceso que correspondan, y `ansible-navigator` las pasa al contenedor. El inventario del ambiente evalúa `lookup('secret', ...)` mediante `plugins/lookup/secret.py`. Ejecute `ansible-navigator run` desde `ansible-platform/`, como en el escenario A de la sección 4.
 3. **Plano 3:** CI programado o cron ejecuta `playbooks/secrets-lifecycle.yml` en modo `audit` o `rotate`, con su propio archivo de variables y credenciales de mínimo privilegio; siga el escenario B de la sección 4.
 
 ### Fase 1 — Transición a Red Hat AAP
 
 El siguiente paso mantiene intactos los Golden Paths y los roles atómicos y estratégicos. Configure el proyecto de AAP con el mismo repositorio y revisión, y registre como Execution Environment la misma imagen, por digest, que usa `ansible-navigator`. La imagen se define en `ansible-platform/execution-environment.yml` (esquema `version: 3`, base por digest, `ansible-core`, `ansible-runner`, colecciones y bibliotecas con versión exacta) y se construye, firma y publica en el registro OCI privado desde el pipeline de CI, como describe la [guía golden path](../golden-path-deploy-k8s/index.md#ee-imagen). `requirements.yml` de `ansible-platform/` lista las mismas colecciones para validar el repositorio fuera de la imagen. El proyecto sincronizado aporta playbooks, roles, configuración y plugins propios en tiempo de ejecución; verifique que el directorio de trabajo y `ansible.cfg` permitan descubrir `plugins/lookup/secret.py` si usa ese lookup. No incluya secretos en la imagen. Consulte la [definición de EE de ansible-builder](https://ansible.readthedocs.io/projects/builder/en/stable/definition/).
 
-Configure una credencial externa de AAP con el plugin nativo de búsqueda que corresponda al proveedor central de credenciales o al gestor compatible con KV v2, sus datos de conexión y permisos de solo lectura. Cree la credencial personalizada siguiente y vincule su campo secreto `cluster_token` a la credencial externa mediante la fuente de entrada y los metadatos de consulta del plugin. AAP consulta el gestor al lanzar el job; el campo de la credencial personalizada referencia el resultado externo, no contiene una referencia al gestor en el inyector.
-
-Definición YAML del Custom Credential Type (en la interfaz, introduzca el contenido de `inputs` en Input configuration y el de `injectors` en Injector configuration):
-
-```yaml
-inputs:
-  fields:
-    - id: cluster_token
-      label: Token del clúster
-      type: string
-      secret: true
-  required:
-    - cluster_token
-injectors:
-  extra_vars:
-    deploy_k8s_credentials:
-      cluster:
-        type: bearer
-        token: '{{ cluster_token }}'
-```
-
-Se recomienda inyectar `deploy_k8s_credentials` ya resuelto como `extra_vars`: AAP asume el Plano 2 y el contrato del Plano 1 permanece igual. Para otras credenciales, amplíe el mapa y vincule cada campo secreto a su fuente externa. Como alternativa, el lookup propio puede conservarse con configuración y autenticación provistas en el entorno del job; sin embargo, AAP reserva los nombres `ANSIBLE_*` y no permite inyectarlos mediante `injectors.env` de un Custom Credential Type. Proporcione esas variables por un mecanismo de entorno admitido y controlado por su instalación, o use opciones explícitas del lookup y variables de entorno permitidas. No suponga que un inyector personalizado puede establecer `ANSIBLE_SECRET_*`. Consulte la [documentación de tipos de credencial personalizados](https://docs.redhat.com/en/documentation/red_hat_ansible_automation_platform/2.5/html/using_automation_execution/assembly-controller-custom-credentials).
-
-Use [example-aap.yml](../../../ansible-platform/vars/deploy-k8s/example-aap.yml) como variables del proyecto, sin definir allí `deploy_k8s_credentials`. Cree un Job Template con `playbooks/deploy-k8s.yml`, el inventario, el EE y la credencial personalizada adjunta; cargue ese archivo como variables del job sin registrar secretos. Compruebe que la referencia `cluster` coincide con la clave inyectada y evite colisiones con otras fuentes de `extra_vars`.
+Configure en el inventario el lookup de las credenciales de conexión. Para AAP/AWX, siga la [configuración completa del tipo de credencial y del entorno del job](../golden-path-deploy-k8s/index.md#aap-con-credencial-externa): el inyector entrega `CLUSTER_TOKEN` y el inventario usa `lookup('secret', 'CLUSTER_TOKEN', backend='env')`. Las extra-vars del job solo contienen los datos de aplicación de [example-aap.yml](../../../ansible-platform/vars/deploy-k8s/example-aap.yml); no inyecte `deploy_k8s_credentials` como extra-vars.
 
 Para el Plano 3, cree otro Job Template con `playbooks/secrets-lifecycle.yml`, el archivo de variables de ciclo de vida y un Schedule; configure el modo `audit` o `rotate` según la operación autorizada. Adjunte credenciales de mínimo privilegio que inyecten `SECRETS_ADMIN_USERNAME`, `SECRETS_ADMIN_PASSWORD` y `SECRETS_KV_TOKEN` mediante `injectors.env`, solo cuando correspondan. Por ejemplo, un tipo para la API de administración:
 

@@ -1,4 +1,10 @@
 ---
+- name: Deploy_k8s | Verificar el origen de la conexión
+  ansible.builtin.assert:
+    that: lookup('connection_origin', 'check') | bool
+    quiet: true
+  tags: always
+
 - name: Deploy_k8s | Exigir un solo host
   ansible.builtin.assert:
     that: groups.get('k8s_deploy_targets', []) | length == 1

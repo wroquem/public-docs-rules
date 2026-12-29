@@ -6,7 +6,7 @@ Once casos completos del Golden Path `deploy_k8s` con `deploy_k8s_render_manifes
 
 El rol renderiza `{{ playbook_dir }}/../charts/k8s-app`. Con el playbook en `ansible-platform/playbooks/deploy-k8s.yml`, el chart es `ansible-platform/charts/k8s-app`: los ejemplos lo referencian y no lo duplican. El `values-<env>.yaml` va dentro del paquete, en su raíz, y el rol lo lee de `<directorio de trabajo>/extraido/values-<env>.yaml`. `<env>` es `deploy_k8s_environment`.
 
-Flujo con el render activado: descargar, verificar el SHA-256, extraer, `helm template` (release = `deploy_k8s_app_name`, namespace = `deploy_k8s_namespace`) hacia `renderizado/`, clasificar lo renderizado contra `deploy_k8s_manifest_kinds`, conectar, comprobar permisos, validar en el servidor, aplicar por grupos y esperar el rollout de las cargas.
+Flujo con el render activado: comprobar conectividad y conectar, descargar, verificar el SHA-256, extraer, `helm template` (release = `deploy_k8s_app_name`, namespace = `deploy_k8s_namespace`) hacia `renderizado/`, clasificar lo renderizado contra `deploy_k8s_manifest_kinds`, comprobar permisos, validar en el servidor, aplicar por grupos y esperar el rollout de las cargas.
 
 ## Qué soporta el chart y qué admite classify
 
@@ -31,17 +31,17 @@ El Deployment siempre se renderiza, por eso aparece en todos los casos. `deploy_
 
 | Caso | Recursos | App y namespace | Entorno |
 | --- | --- | --- | --- |
-| `01-deployment` | Deployment | notificaciones-worker en clientes-dev | dev |
-| `02-deployment-service` | Deployment, Service | clientes-web en clientes-dev | dev |
-| `03-service-route` | Deployment, Service, Route (`pagos-api-dev.apps.example.com`) | pagos-api en pagos-dev | dev |
-| `04-configmap` | Deployment, ConfigMap | notificaciones-worker en clientes-dev | dev |
-| `05-secret` | Deployment, Secret | pagos-api en pagos-dev | dev |
-| `06-hpa` | Deployment, Service, HorizontalPodAutoscaler | clientes-web en clientes-dev | dev |
-| `07-pdb` | Deployment, PodDisruptionBudget | pagos-api en pagos-dev | dev |
-| `08-serviceaccount` | Deployment, ServiceAccount | notificaciones-worker en clientes-dev | dev |
-| `09-networkpolicy` | Deployment, Service, NetworkPolicy | clientes-web en clientes-dev | dev |
-| `10-pvc` | Deployment, PersistentVolumeClaim | notificaciones-worker en clientes-dev | dev |
-| `11-completo` | los diez tipos del chart, 4 réplicas (HPA de 4 a 10) | pagos-api en pagos-prod | prod |
+| `01-deployment` | Deployment | notificaciones-worker en demo | dev |
+| `02-deployment-service` | Deployment, Service | clientes-web en demo | dev |
+| `03-service-route` | Deployment, Service, Route (`pagos-api-dev.apps.example.com`) | pagos-api en demo | dev |
+| `04-configmap` | Deployment, ConfigMap | notificaciones-worker en demo | dev |
+| `05-secret` | Deployment, Secret | pagos-api en demo | dev |
+| `06-hpa` | Deployment, Service, HorizontalPodAutoscaler | clientes-web en demo | dev |
+| `07-pdb` | Deployment, PodDisruptionBudget | pagos-api en demo | dev |
+| `08-serviceaccount` | Deployment, ServiceAccount | notificaciones-worker en demo | dev |
+| `09-networkpolicy` | Deployment, Service, NetworkPolicy | clientes-web en demo | dev |
+| `10-pvc` | Deployment, PersistentVolumeClaim | notificaciones-worker en demo | dev |
+| `11-completo` | los diez tipos del chart, 4 réplicas (HPA de 4 a 10) | pagos-api en demo-prod | prod |
 
 Estructura:
 
@@ -61,6 +61,8 @@ examples/deploy-k8s-render/
 - **El chart y `helm` deben existir en el Execution Environment**, donde corre localmente el host lógico de `k8s_deploy_targets`. Allí también corren la descarga, extracción y clasificación.
 - **El PVC se crea, pero el chart no lo monta en el Deployment.** Los casos `10-pvc` y `11-completo` demuestran el render y la aplicación del PVC, no el consumo del volumen por el Pod.
 - **Recalcule el SHA-256 tras sustituir las referencias `secretref://`.** Al sustituirlas y volver a empaquetar cambia el contenido del `.tar.gz`: use en `deploy_k8s_artifact_sha256` el SHA-256 del artefacto definitivo, el que se carga, que `construir_paquetes.py --resolver` muestra y guarda en `<caso>.sha256`. El que trae `vars/` corresponde al paquete con las referencias sin sustituir.
+
+Los once casos usan el namespace definido en el inventario del ambiente seleccionado; ajusta ese inventario antes de ejecutar.
 
 ## Secretos
 
@@ -138,14 +140,29 @@ El caso `11-completo` es de prod: en un despliegue real use el inventario y las 
    ```
 
    `kubeconform` no trae el esquema de la Route de OpenShift: se omite con `-skip Route`.
-2. Descarga, extracción, render y clasificación sin clúster: sirva `artefactos/` por HTTP, apunte la URL del paquete y el API del clúster al mismo servidor local (el preflight solo comprueba que el puerto responda) y sustituya las credenciales por un valor ficticio. No toque el SHA-256:
+2. Para comprobar la sintaxis sin contactar un clúster, desde `ansible-platform`:
 
    ```sh
-   python3 -m http.server 8099 --bind 127.0.0.1 --directory examples/deploy-k8s-render/artefactos &
-   ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml \
-     -e @examples/deploy-k8s-render/vars/02-deployment-service.yml \
-     -e deploy_k8s_artifact_url=http://127.0.0.1:8099/02-deployment-service.tar.gz \
-     -e '{"deploy_k8s_cluster": {"name": "local", "flavor": "openshift", "api_url": "https://127.0.0.1:8099", "auth": "token", "credential_ref": "cluster"}, "deploy_k8s_credentials": {"cluster": {"type": "bearer", "token": "valor-ficticio"}}}'
+   ansible-playbook -i inventories/dev/hosts.yml playbooks/deploy-k8s.yml --syntax-check -e @examples/deploy-k8s-render/vars/01-deployment.yml
    ```
 
-   La URL debe ser `http://` o `https://` (`file://` no pasa la validación del rol). La corrida descarga, verifica el SHA-256, extrae, renderiza y clasifica, y falla al conectar con el clúster inexistente.
+   La ejecución normal conecta con el clúster antes de descargar; para probar el flujo completo se necesita un clúster de pruebas y un inventario propio.
+3. Para probar la descarga, integridad, extracción y render por separado sin clúster, sirva los paquetes en otra terminal:
+
+   ```sh
+   python3 -m http.server 8099 --bind 127.0.0.1 --directory examples/deploy-k8s-render/artefactos
+   ```
+
+   Desde `ansible-platform`, descargue el caso 02 en un directorio temporal y compare su suma con la del archivo de aplicación antes de extraerlo:
+
+   ```sh
+   tmpdir=$(mktemp -d)
+   python3 -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+     http://127.0.0.1:8099/02-deployment-service.tar.gz "$tmpdir/paquete.tar.gz"
+   sha256sum "$tmpdir/paquete.tar.gz"
+   # Compare el SHA-256 mostrado con deploy_k8s_artifact_sha256 en vars/02-deployment-service.yml.
+   tar -xzf "$tmpdir/paquete.tar.gz" -C "$tmpdir"
+   helm template clientes-web charts/k8s-app -n demo -f "$tmpdir/values-dev.yaml"
+   ```
+
+   Detenga la prueba si las sumas no coinciden. Elimine el directorio temporal al terminar. Esta prueba independiente no ejecuta el rol ni simula la API.

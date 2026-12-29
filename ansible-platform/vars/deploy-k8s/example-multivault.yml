@@ -2,7 +2,6 @@
 # Playbook
 # Despliegue
 deploy_k8s_app_name: app-demo
-deploy_k8s_namespace: demo
 deploy_k8s_environment: dev
 deploy_k8s_stack: deploy-k8s
 deploy_k8s_strategy: rolling
@@ -15,32 +14,14 @@ deploy_k8s_restart_after_config: false
 deploy_k8s_restart_targets: []
 deploy_k8s_work_dir: /tmp
 deploy_k8s_wait_timeout: 600
-# Clúster
-deploy_k8s_cluster:
-  name: demo
-  flavor: openshift
-  api_url: https://api.example.com:6443
-  auth: token
-  credential_ref: cluster
-# Credenciales resueltas fuera del rol
 deploy_k8s_connectivity_timeout: 30
-deploy_k8s_credentials:
-  cluster:
-    type: bearer
-    token: "{{ lookup('secret', 'cluster/ocp-dev/sa-deploy-app-demo') }}"
-  artifacts:
-    type: basic
-    username: "{{ lookup('secret', 'artifacts/repo-user', backend='kv_v2') }}"
-    password: "{{ lookup('secret', 'artifacts/repo-password', backend='kv_v2') }}"
 deploy_k8s_artifact_credential_ref: artifacts
 # Lock
 deploy_k8s_lock:
   backend: lease
   name: app-demo-deploy
-  namespace: demo
   lease_duration_seconds: 900
   holder: "job-{{ awx_job_id | default('manual') }}"
 # Registro
 deploy_k8s_record:
   backend: configmap
-  namespace: demo
