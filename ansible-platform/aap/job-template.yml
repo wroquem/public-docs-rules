@@ -1,0 +1,31 @@
+---
+# Ejecutar con la colección awx.awx y credenciales del controlador en el entorno.
+- name: Configurar plantilla de despliegue
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Aplicar plantilla y survey
+      awx.awx.job_template:
+        name: deploy-k8s
+        job_type: run
+        organization: "{{ controller_organization }}"
+        inventory: "{{ controller_inventory }}"
+        project: "{{ controller_project }}"
+        execution_environment: "{{ controller_execution_environment }}"
+        playbook: playbooks/deploy-k8s.yml
+        extra_vars: "{{ lookup('ansible.builtin.file', '../vars/deploy-k8s/dev.yml') | from_yaml }}"
+        ask_variables_on_launch: false
+        survey_enabled: true
+        survey_spec:
+          name: Aplicación
+          description: Variables de aplicación permitidas al lanzar
+          spec:
+            - question_name: Nombre de aplicación
+              variable: deploy_k8s_app_name
+              type: text
+              required: true
+              min: 1
+              max: 63
+              default: app-demo
+        state: present

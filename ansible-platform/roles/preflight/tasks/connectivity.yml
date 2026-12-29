@@ -2,9 +2,8 @@
 - name: Preflight | Validar variables obligatorias
   ansible.builtin.assert:
     that:
-      - item in vars
-      - vars[item] is not none
-      - vars[item] | string | trim | length > 0
+      - lookup('ansible.builtin.vars', item, default=none) is not none
+      - lookup('ansible.builtin.vars', item, default=none) | string | trim | length > 0
     fail_msg: "Variable obligatoria ausente o vacía: {{ item }}"
     quiet: true
   loop: "{{ preflight_required_vars }}"

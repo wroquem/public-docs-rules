@@ -36,3 +36,27 @@ def test_invalid_yaml_fails(tmp_path: Path) -> None:
 
 def test_repository_smoke() -> None:
     assert checker.check(checker.ROOT) == []
+
+
+def test_json_yaml_and_archive(tmp_path: Path) -> None:
+    import io
+    import tarfile
+
+    examples = tmp_path / "examples"
+    examples.mkdir()
+    (examples / "case.json").write_text('{"ansible_host": "example"}')
+    (examples / "case.yaml").write_text("deploy_k8s_credentials: {}\n")
+    with tarfile.open(examples / "case.tar.gz", "w:gz") as archive:
+        data = b"deploy_k8s_cluster: {}\n"
+        info = tarfile.TarInfo("values.yml")
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    errors = checker.check(tmp_path)
+    assert len(errors) == 3
+
+
+def test_invalid_json_fails(tmp_path: Path) -> None:
+    path = tmp_path / "examples/bad.json"
+    path.parent.mkdir()
+    path.write_text("not-json: true\n", encoding="utf-8")
+    assert checker.check(tmp_path)

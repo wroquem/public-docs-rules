@@ -1,6 +1,8 @@
 """Check that distributed variable files do not define inventory connection keys."""
 
+import json
 import sys
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def find_forbidden(value: Any) -> set[str]:
     """Find forbidden mapping keys recursively, including nested lists."""
     if isinstance(value, dict):
-        found = {key for key in value if isinstance(key, str) and key in FORBIDDEN}
+        found = {
+            key
+            for key in value
+            if isinstance(key, str) and (key in FORBIDDEN or key.startswith("ansible_"))
+        }
         for child in value.values():
             found.update(find_forbidden(child))
         return found
@@ -27,6 +33,13 @@ def find_forbidden(value: Any) -> set[str]:
     return set()
 
 
+def parse_content(content: str, name: str) -> set[str]:
+    """Parse JSON strictly or all YAML documents and inspect their keys."""
+    if name.endswith(".json"):
+        return find_forbidden(json.loads(content))
+    return set().union(*(find_forbidden(doc) for doc in yaml.safe_load_all(content)))
+
+
 def check(root: Path) -> list[str]:
     """Check YAML under vars directories and examples, failing closed on parse errors."""
     paths: set[Path] = set()
@@ -35,6 +48,9 @@ def check(root: Path) -> list[str]:
         "**/vars/**/*.yaml",
         "examples/**/*.yml",
         "examples/**/*.yaml",
+        "**/vars/**/*.json",
+        "examples/**/*.json",
+        "examples/**/*.tar.gz",
     ):
         paths.update(root.glob(pattern))
     errors = []
@@ -42,15 +58,34 @@ def check(root: Path) -> list[str]:
         if "inventories" in path.relative_to(root).parts:
             continue
         try:
-            with path.open(encoding="utf-8") as stream:
-                keys = set().union(
-                    *(find_forbidden(doc) for doc in yaml.safe_load_all(stream))
-                )
+            if path.name.endswith(".tar.gz"):
+                keys = set()
+                with tarfile.open(path, "r:gz") as archive:
+                    for member in archive:
+                        if member.isfile() and member.name.endswith(
+                            (".yml", ".yaml", ".json")
+                        ):
+                            member_stream = archive.extractfile(member)
+                            if member_stream is not None:
+                                keys.update(
+                                    parse_content(
+                                        member_stream.read().decode("utf-8"),
+                                        member.name,
+                                    )
+                                )
+            else:
+                keys = parse_content(path.read_text(encoding="utf-8"), path.name)
             if keys:
                 errors.append(
                     f"{path}: variables de conexión: {', '.join(sorted(keys))}"
                 )
-        except (OSError, UnicodeError, yaml.YAMLError) as exc:
+        except (
+            OSError,
+            UnicodeError,
+            yaml.YAMLError,
+            json.JSONDecodeError,
+            tarfile.TarError,
+        ) as exc:
             errors.append(f"{path}: {exc}")
     return errors
 
