@@ -38,7 +38,19 @@ service:
   # Tipo: integer; obligatorio; propósito: Indica el puerto del servicio.
   # Formato: mínimo 1; máximo 65535.
   port: 8080
+# Tipo: object; opcional; propósito: Publica el servicio con una Route de OpenShift.
+# Formato: Objeto con los campos indicados; solo OpenShift; TLS siempre activo.
+route:
+  # Tipo: boolean; obligatorio; propósito: Activa la creación de la Route.
+  # Formato: true o false.
+  enabled: false
+  # Tipo: string; opcional; propósito: Nombre de host de la Route; si falta, OpenShift asigna uno.
+  # Formato: Expresión: ^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)*$; longitud mínima 1; longitud máxima 253.
+  host: orders.apps.example.com
+  # Tipo: string; opcional; propósito: Modo de terminación TLS; por defecto edge.
+  # Formato: Uno de: edge, passthrough.
+  termination: edge
 # Tipo: object; obligatorio; propósito: Asocia variables con referencias a secretos externos.
-# claves: expresión ^[A-Z][A-Z0-9_]*$; valores: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud
+# claves: expresión ^[A-Z][A-Z0-9_]*$; valores: Expresión: ^[A-Za-z0-9](?:[A-Za-z0-9_/-]|\.[A-Za-z0-9_/-])*\.?$; longitud mínima 1; longitud
 # Formato: máxima 512.
 secretRefs: {DATABASE_URL: orders/database}

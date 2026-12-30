@@ -22,6 +22,17 @@
         credentials_ops_required_refs: "{{ [strategy_gp_k8s_targets.k8s_target.credential_ref] }}"
       no_log: true
 
+    - name: Proyecto | Asegurar namespace o Project
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: project
+      vars:
+        k8s_ops_namespace: "{{ strategy_gp_k8s_targets.k8s_target.namespace }}"
+        k8s_ops_distribution: "{{ strategy_gp_k8s_targets.k8s_target.distribution | default('kubernetes') }}"
+        k8s_ops_kubeconfig: "{{ __gp_credentials[strategy_gp_k8s_targets.k8s_target.credential_ref] }}"
+      when: strategy_gp_k8s_targets.k8s_target.ensure_namespace | default(false) | bool
+      no_log: true
+
     - name: Helm | Desplegar chart
       ansible.builtin.include_role:
         name: k8s_ops

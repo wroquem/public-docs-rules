@@ -23,6 +23,19 @@ argument_specs:
           replicaCount:
             type: int
             required: true
+          route:
+            type: dict
+            required: false
+            options:
+              enabled:
+                type: bool
+                required: true
+              host:
+                type: str
+                required: false
+              termination:
+                type: str
+                required: false
           secretRefs:
             type: dict
             required: true

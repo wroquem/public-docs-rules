@@ -116,7 +116,11 @@ El índice debe coincidir con proyecto, familia y adaptador de la solicitud. Ope
 | `image.digest` | string | Obligatorio | Expresión: `^sha256:[a-f0-9]{64}$` | Fija el digest inmutable de la imagen |
 | `service` | object | Obligatorio | Objeto con los campos indicados | Configura el servicio de Kubernetes |
 | `service.port` | integer | Obligatorio | mínimo 1; máximo 65535 | Indica el puerto del servicio |
-| `secretRefs` | object | Obligatorio | claves: expresión `^[A-Z][A-Z0-9_]*$`; valores: Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$`; longitud mínima 1; longitud máxima 512 | Asocia variables con referencias a secretos externos |
+| `route` | object | Opcional | Objeto con los campos indicados; solo OpenShift; TLS siempre activo | Publica el servicio con una Route de OpenShift |
+| `route.enabled` | boolean | Obligatorio | true o false | Activa la creación de la Route |
+| `route.host` | string | Opcional | Expresión: `^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)*$`; longitud mínima 1; longitud máxima 253 | Nombre de host de la Route; si falta, OpenShift asigna uno |
+| `route.termination` | string | Opcional | Uno de: edge, passthrough | Modo de terminación TLS; por defecto edge |
+| `secretRefs` | object | Obligatorio | claves: expresión `^[A-Z][A-Z0-9_]*$`; valores: Expresión: `^[A-Za-z0-9](?:[A-Za-z0-9_/-]\|\.[A-Za-z0-9_/-])*\.?$`; longitud mínima 1; longitud máxima 512 | Asocia variables con referencias a secretos externos |
 
 ## linux / nodejs — linux.yaml
 
