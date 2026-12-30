@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import stat
 import sys
 from pathlib import Path
@@ -52,6 +53,7 @@ def bin_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     directory.mkdir()
     monkeypatch.setenv("PATH", f"{directory}:/usr/bin:/bin")
     monkeypatch.setenv("GP_FAKE_LOG", str(tmp_path / "calls.jsonl"))
+    monkeypatch.setattr(module, "safe_environment", lambda: dict(os.environ))
     return directory
 
 
@@ -82,6 +84,49 @@ def test_flyway_uses_environment_for_credentials(tmp_path: Path, bin_dir: Path) 
     assert "-table=hist" in call["argv"] and "-cleanDisabled=true" in call["argv"]
     assert (call["user"], call["password"]) == ("svc", "s3cret")
     assert "s3cret" not in json.dumps(call["argv"])
+
+
+def test_clients_do_not_inherit_other_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANSIBLE_SECRET_OTHER", "secret")
+    monkeypatch.setenv("FLYWAY_CLEANONVALIDATIONERROR", "true")
+    env = module.safe_environment()
+    assert "ANSIBLE_SECRET_OTHER" not in env
+    assert "FLYWAY_CLEANONVALIDATIONERROR" not in env
+
+
+def test_mongodb_uses_native_url_and_javascript_suffix(
+    tmp_path: Path, bin_dir: Path
+) -> None:
+    fake(
+        bin_dir / "flyway",
+        "import json\nopen(os.environ['GP_FAKE_LOG'], 'a').write(json.dumps({'argv': sys.argv[1:]}) + '\\n')\n",
+    )
+    files = scripts(tmp_path, ["V1__a.js"])
+    data = request("mongodb", files)
+    module.run_flyway("hist", data, module.validate("flyway", "hist", data))
+    [call] = calls(tmp_path)
+    assert "-url=mongodb://db.example.com:5432/orders" in call["argv"]
+    assert "-sqlMigrationSuffixes=.js" in call["argv"]
+
+
+def test_credentials_accept_mapping_and_json() -> None:
+    assert module.credentials({"credential": CREDENTIAL}) == ("svc", "s3cret")
+    assert module.credentials({"credential": json.loads(CREDENTIAL)}) == (
+        "svc",
+        "s3cret",
+    )
+
+
+def test_unlock_matches_lock_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    statements: list[str] = []
+    monkeypatch.setattr(
+        module, "bteq", lambda request, text, strict=False: statements.append(text)
+    )
+    module.lock_bteq("hist", {}, "owner123")
+    module.unlock_bteq("hist", {}, "owner123")
+    assert "'owner123'" in statements[0]
+    assert "description = 'owner123'" in statements[1]
+    assert "ACTIVITYCOUNT <> 1" in statements[1]
 
 
 @pytest.mark.parametrize(
@@ -121,6 +166,9 @@ def test_validate_rejects_bad_connection_and_duplicates(tmp_path: Path) -> None:
     twin = scripts(other, ["V1__a.sql"])
     with pytest.raises(ValueError, match="duplicada"):
         module.validate("flyway", "hist", request("oracle", files + twin))
+    equivalent = scripts(other, ["V1.0__same.sql"])
+    with pytest.raises(ValueError, match="duplicada"):
+        module.validate("flyway", "hist", request("oracle", files + equivalent))
     with pytest.raises(ValueError, match="al menos"):
         module.validate("flyway", "hist", request("oracle", []))
 
