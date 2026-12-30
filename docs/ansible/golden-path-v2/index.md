@@ -242,6 +242,15 @@ strategy_gp_dispatcher_dispatch:
 `roles/strategy_gp_dispatcher/tasks/main.yml`
 ```yaml
 ---
+- name: Entrada | Exigir ID del job de AAP para el registro
+  ansible.builtin.assert:
+    that:
+      - awx_job_id is defined
+      - (awx_job_id | string) is match('^[A-Za-z0-9_-]{1,40}$')
+    fail_msg: El registro requiere un ID de job de AAP válido.
+    quiet: true
+  run_once: true
+
 - name: Entrada | Inicializar estado
   ansible.builtin.set_fact:
     __gp_dispatcher_status: failed
@@ -987,7 +996,7 @@ Los datos se seleccionan mediante una lista permitida, sin serializar variables 
 - **Migraciones:** se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Implementado: esquemas, ejemplos, adaptadores y el migrador de referencia `db_migrate.py`, con pruebas que usan ejecutables falsos; falta validar la integración con cada motor real.
 - **Locks:** `k8s_lease` es el backend compartido y el del inventario dev, con el namespace `golden-path-locks`, TTL de 300 segundos y los permisos mínimos de `rbac/lock.yml`; `file_lease` queda solo para laboratorio sin clúster. Implementado y probado con una API en memoria; falta validar contra un clúster real.
 - **Registro:** registro central append-only en almacenamiento compatible con S3, alimentado por los eventos de inicio y fin del job de AAP. Implementado: `record_event.py` crea un objeto por evento con `If-None-Match` y firma SigV4, con pruebas contra un servidor local; la inmutabilidad (denegar borrado, bloqueo de objetos) y la integración con el almacenamiento real se validan en el entorno. `set_stats` solo publica el resultado a la IDP.
-- **Firmas:** Sigstore cosign con clave pública administrada por la plataforma verifica los artefactos y la imagen del entorno de ejecución por digest antes de ejecutar. Implementado: `artifact_ops` verifica antes de descargar y `tools/verify_ee_signature.py` exige el mismo digest en el navegador y el container group, rechaza etiquetas y el digest de ejemplo, y comprueba que el payload firmado nombre ese digest; pruebas con un `cosign` falso, falta validar contra el registro y la clave reales y reforzar en el clúster con una política de admisión.
+- **Firmas:** `artifact_ops` verifica los artefactos antes de descargarlos. `tools/verify_ee_signature.py` permite verificar por digest la imagen de ejemplo, pero su uso es manual: AAP y el navegador pueden ejecutarse sin él. Faltan la verificación del EE configurado en AAP, una política de admisión obligatoria y pruebas contra el registro y la clave reales.
 - **Adaptadores:** solo las familias Linux y base de datos usan nombres `familia_adapter_tecnologia`, en minúsculas, con segmentos alfanuméricos separados por guiones bajos. El checker valida nombres y tablas de despacho.
 
 ## Plan Docs-as-Code
