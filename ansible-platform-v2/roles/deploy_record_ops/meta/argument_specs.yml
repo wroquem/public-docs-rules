@@ -5,6 +5,13 @@ argument_specs:
     options:
       <<: &record
         deploy_record_ops_request_id: {type: str, required: true}
+        deploy_record_ops_credentials:
+          type: dict
+          required: true
+          description: Credencial de escritura y lectura del registro, inyectada por AAP.
+          options:
+            access_key: {type: str, required: true, no_log: true}
+            secret_key: {type: str, required: true, no_log: true}
         deploy_record_ops_backend:
           type: dict
           required: true

@@ -251,6 +251,22 @@ strategy_gp_dispatcher_dispatch:
 </code></pre>
 <p><code>roles/strategy_gp_dispatcher/tasks/main.yml</code></p>
 <pre><code class="language-yaml">---
+- name: Entrada | Validar credencial del registro sin exponerla
+  ansible.builtin.set_fact:
+    __gp_record_credential_valid: &gt;-
+      {{ gp_record_credentials is defined and gp_record_credentials is mapping
+         and gp_record_credentials.access_key | default(&#x27;&#x27;) | string | length &gt; 0
+         and gp_record_credentials.secret_key | default(&#x27;&#x27;) | string | length &gt; 0 }}
+  no_log: true
+  run_once: true
+
+- name: Entrada | Exigir credencial del registro
+  ansible.builtin.assert:
+    that: __gp_record_credential_valid | bool
+    fail_msg: Se requiere la credencial de registro con ambas llaves no vacías.
+    quiet: true
+  run_once: true
+
 - name: Entrada | Exigir ID del job de AAP para el registro
   ansible.builtin.assert:
     that:
@@ -265,15 +281,15 @@ strategy_gp_dispatcher_dispatch:
     __gp_dispatcher_status: failed
     __gp_dispatcher_locked: false
     __gp_source: {}
-    __gp_dispatcher_credentials: "{{ gp_credentials }}"
+    __gp_dispatcher_credentials: &quot;{{ gp_credentials }}&quot;
     __gp_dispatcher_event:
-      project: "{{ gp_project }}"
-      family: "{{ gp_family }}"
-      adapter: "{{ gp_adapter | default('', true) }}"
-      environment: "{{ gp_environment }}"
-      job_id: "{{ awx_job_id | default('') }}"
-      job_user: "{{ awx_user_name | default('') }}"
-      job_template: "{{ awx_job_template_name | default('') }}"
+      project: &quot;{{ gp_project }}&quot;
+      family: &quot;{{ gp_family }}&quot;
+      adapter: &quot;{{ gp_adapter | default(&#x27;&#x27;, true) }}&quot;
+      environment: &quot;{{ gp_environment }}&quot;
+      job_id: &quot;{{ awx_job_id | default(&#x27;&#x27;) }}&quot;
+      job_user: &quot;{{ awx_user_name | default(&#x27;&#x27;) }}&quot;
+      job_template: &quot;{{ awx_job_template_name | default(&#x27;&#x27;) }}&quot;
   no_log: true
 
 - name: Entrada | Ejecución auditada
@@ -284,21 +300,21 @@ strategy_gp_dispatcher_dispatch:
         tasks_from: request
       vars:
         deploy_config_ops_request: &gt;-
-          {{ {'gp_family': gp_family, 'gp_project': gp_project, 'gp_ref': gp_ref,
-              'gp_environment': gp_environment, 'gp_request_id': gp_request_id}
-             | combine({'gp_adapter': gp_adapter} if gp_adapter | default('', true) else {}) }}
-        deploy_config_ops_platform: "{{ gp_platform }}"
+          {{ {&#x27;gp_family&#x27;: gp_family, &#x27;gp_project&#x27;: gp_project, &#x27;gp_ref&#x27;: gp_ref,
+              &#x27;gp_environment&#x27;: gp_environment, &#x27;gp_request_id&#x27;: gp_request_id}
+             | combine({&#x27;gp_adapter&#x27;: gp_adapter} if gp_adapter | default(&#x27;&#x27;, true) else {}) }}
+        deploy_config_ops_platform: &quot;{{ gp_platform }}&quot;
 
     - name: Entrada | Descargar solo .deploy/ con sparse checkout de SHA o tag y token de lectura
       ansible.builtin.include_role:
         name: deploy_source_ops
         tasks_from: fetch
       vars:
-        deploy_source_ops_repository: "{{ __gp_request.repository }}"
-        deploy_source_ops_ref: "{{ gp_ref }}"
+        deploy_source_ops_repository: &quot;{{ __gp_request.repository }}&quot;
+        deploy_source_ops_ref: &quot;{{ gp_ref }}&quot;
         deploy_source_ops_path: .deploy
-        deploy_source_ops_family: "{{ gp_family }}"
-        deploy_source_ops_token: "{{ gp_credentials.git_token }}"
+        deploy_source_ops_family: &quot;{{ gp_family }}&quot;
+        deploy_source_ops_token: &quot;{{ gp_credentials.git_token }}&quot;
       run_once: true
       no_log: true
 
@@ -307,13 +323,13 @@ strategy_gp_dispatcher_dispatch:
         name: deploy_config_ops
         tasks_from: load
       vars:
-        deploy_config_ops_directory: "{{ __gp_source.directory }}"
-        deploy_config_ops_family: "{{ gp_family }}"
-        deploy_config_ops_adapter: "{{ gp_adapter | default(none, true) }}"
-        deploy_config_ops_project: "{{ gp_project }}"
-        deploy_config_ops_environment: "{{ gp_environment }}"
-        deploy_config_ops_platform: "{{ gp_platform }}"
-        deploy_config_ops_dispatch: "{{ strategy_gp_dispatcher_dispatch }}"
+        deploy_config_ops_directory: &quot;{{ __gp_source.directory }}&quot;
+        deploy_config_ops_family: &quot;{{ gp_family }}&quot;
+        deploy_config_ops_adapter: &quot;{{ gp_adapter | default(none, true) }}&quot;
+        deploy_config_ops_project: &quot;{{ gp_project }}&quot;
+        deploy_config_ops_environment: &quot;{{ gp_environment }}&quot;
+        deploy_config_ops_platform: &quot;{{ gp_platform }}&quot;
+        deploy_config_ops_dispatch: &quot;{{ strategy_gp_dispatcher_dispatch }}&quot;
       run_once: true
 
     - name: Entrada | Exigir al menos un host Linux autorizado seleccionado
@@ -321,64 +337,66 @@ strategy_gp_dispatcher_dispatch:
         that:
           - __gp_targets.hosts | intersect(ansible_play_hosts_all) | length &gt; 0
         quiet: true
-      when: gp_family == 'linux'
+      when: gp_family == &#x27;linux&#x27;
       run_once: true
 
     - name: Entrada | Resolver clave del lock
       ansible.builtin.set_fact:
-        __gp_dispatcher_lock_key: "{{ __gp_targets.database_lock_key if gp_family == 'database' else [gp_environment, gp_project, gp_family] | join('/') }}"
+        __gp_dispatcher_lock_key: &quot;{{ __gp_targets.database_lock_key if gp_family == &#x27;database&#x27; else [gp_environment, gp_project, gp_family] | join(&#x27;/&#x27;) }}&quot;
 
     - name: Entrada | Tomar lock con la clave resuelta
       ansible.builtin.include_role:
         name: lock_ops
         tasks_from: acquire
       vars:
-        lock_ops_key: "{{ __gp_dispatcher_lock_key }}"
-        lock_ops_owner: "{{ gp_request_id }}"
-        lock_ops_backend: "{{ gp_platform.lock_backend }}"
+        lock_ops_key: &quot;{{ __gp_dispatcher_lock_key }}&quot;
+        lock_ops_owner: &quot;{{ gp_request_id }}&quot;
+        lock_ops_backend: &quot;{{ gp_platform.lock_backend }}&quot;
       run_once: true
 
     - name: Entrada | Marcar lock adquirido
       ansible.builtin.set_fact:
-        __gp_dispatcher_locked: "{{ __gp_lock_status == 'changed' }}"
+        __gp_dispatcher_locked: &quot;{{ __gp_lock_status == &#x27;changed&#x27; }}&quot;
 
     - name: Entrada | Comprobar que la ruta existe
       ansible.builtin.include_role:
         name: deploy_config_ops
         tasks_from: check_role
       vars:
-        deploy_config_ops_role: "{{ strategy_gp_dispatcher_dispatch[gp_family] }}"
-      when: __gp_lock_status != 'duplicate_succeeded'
+        deploy_config_ops_role: &quot;{{ strategy_gp_dispatcher_dispatch[gp_family] }}&quot;
+      when: __gp_lock_status != &#x27;duplicate_succeeded&#x27;
 
     - name: Entrada | Registrar inicio
       ansible.builtin.include_role:
         name: deploy_record_ops
         tasks_from: start
       vars:
-        deploy_record_ops_request_id: "{{ gp_request_id }}"
-        deploy_record_ops_commit: "{{ __gp_source.commit }}"
-        deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
-        deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
+        deploy_record_ops_request_id: &quot;{{ gp_request_id }}&quot;
+        deploy_record_ops_commit: &quot;{{ __gp_source.commit }}&quot;
+        deploy_record_ops_backend: &quot;{{ gp_platform.record_backend }}&quot;
+        deploy_record_ops_credentials: &quot;{{ gp_record_credentials }}&quot;
+        deploy_record_ops_event: &quot;{{ __gp_dispatcher_event }}&quot;
       run_once: true
+      no_log: true
 
     - name: Entrada | Ejecutar familia k8s
       ansible.builtin.include_role:
         name: strategy_gp_k8s
         rolespec_validate: true
       run_once: true
-      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'k8s' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_k8s'
+      when: __gp_lock_status != &#x27;duplicate_succeeded&#x27; and gp_family == &#x27;k8s&#x27; and strategy_gp_dispatcher_dispatch[gp_family] == &#x27;strategy_gp_k8s&#x27;
       vars:
         strategy_gp_k8s_context:
-          request_id: "{{ gp_request_id }}"
-          project: "{{ gp_project }}"
-          environment: "{{ gp_environment }}"
-          family: "{{ gp_family }}"
-          commit: "{{ __gp_source.commit }}"
-          directory: "{{ __gp_source.directory }}"
-        strategy_gp_k8s_config: "{{ __gp_family_vars.strategy_gp_k8s_config }}"
-        strategy_gp_k8s_resources: "{{ __gp_family_vars.strategy_gp_k8s_resources }}"
-        strategy_gp_k8s_targets: "{{ __gp_family_vars.strategy_gp_k8s_targets }}"
-        strategy_gp_k8s_credentials: "{{ __gp_dispatcher_credentials }}"
+          request_id: &quot;{{ gp_request_id }}&quot;
+          project: &quot;{{ gp_project }}&quot;
+          environment: &quot;{{ gp_environment }}&quot;
+          family: &quot;{{ gp_family }}&quot;
+          commit: &quot;{{ __gp_source.commit }}&quot;
+          directory: &quot;{{ __gp_source.directory }}&quot;
+        strategy_gp_k8s_config: &quot;{{ __gp_family_vars.strategy_gp_k8s_config }}&quot;
+        strategy_gp_k8s_resources: &quot;{{ __gp_family_vars.strategy_gp_k8s_resources }}&quot;
+        strategy_gp_k8s_targets: &quot;{{ __gp_family_vars.strategy_gp_k8s_targets }}&quot;
+        strategy_gp_k8s_credentials: &quot;{{ __gp_dispatcher_credentials }}&quot;
       no_log: true
 
     - name: Entrada | Ejecutar familia linux
@@ -386,22 +404,22 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_linux
         rolespec_validate: true
       when:
-        - __gp_lock_status != 'duplicate_succeeded'
-        - gp_family == 'linux'
-        - strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_linux'
+        - __gp_lock_status != &#x27;duplicate_succeeded&#x27;
+        - gp_family == &#x27;linux&#x27;
+        - strategy_gp_dispatcher_dispatch[gp_family] == &#x27;strategy_gp_linux&#x27;
         - inventory_hostname in __gp_targets.hosts
       vars:
         strategy_gp_linux_context:
-          request_id: "{{ gp_request_id }}"
-          project: "{{ gp_project }}"
-          environment: "{{ gp_environment }}"
-          family: "{{ gp_family }}"
-          commit: "{{ __gp_source.commit }}"
-          directory: "{{ __gp_source.directory }}"
-        strategy_gp_linux_config: "{{ __gp_family_vars.strategy_gp_linux_config }}"
-        strategy_gp_linux_targets: "{{ __gp_family_vars.strategy_gp_linux_targets }}"
-        strategy_gp_linux_credentials: "{{ __gp_dispatcher_credentials }}"
-        strategy_gp_linux_adapter: "{{ __gp_family_vars.strategy_gp_linux_adapter }}"
+          request_id: &quot;{{ gp_request_id }}&quot;
+          project: &quot;{{ gp_project }}&quot;
+          environment: &quot;{{ gp_environment }}&quot;
+          family: &quot;{{ gp_family }}&quot;
+          commit: &quot;{{ __gp_source.commit }}&quot;
+          directory: &quot;{{ __gp_source.directory }}&quot;
+        strategy_gp_linux_config: &quot;{{ __gp_family_vars.strategy_gp_linux_config }}&quot;
+        strategy_gp_linux_targets: &quot;{{ __gp_family_vars.strategy_gp_linux_targets }}&quot;
+        strategy_gp_linux_credentials: &quot;{{ __gp_dispatcher_credentials }}&quot;
+        strategy_gp_linux_adapter: &quot;{{ __gp_family_vars.strategy_gp_linux_adapter }}&quot;
       no_log: true
 
     - name: Entrada | Ejecutar familia database
@@ -409,21 +427,21 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_database
         rolespec_validate: true
       run_once: true
-      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'database' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_database'
+      when: __gp_lock_status != &#x27;duplicate_succeeded&#x27; and gp_family == &#x27;database&#x27; and strategy_gp_dispatcher_dispatch[gp_family] == &#x27;strategy_gp_database&#x27;
       vars:
         strategy_gp_database_context:
-          request_id: "{{ gp_request_id }}"
-          project: "{{ gp_project }}"
-          environment: "{{ gp_environment }}"
-          family: "{{ gp_family }}"
-          commit: "{{ __gp_source.commit }}"
-          directory: "{{ __gp_source.directory }}"
-          database_type: "{{ __gp_config.database_type }}"
-        strategy_gp_database_config: "{{ __gp_family_vars.strategy_gp_database_config }}"
-        strategy_gp_database_resources: "{{ __gp_family_vars.strategy_gp_database_resources }}"
-        strategy_gp_database_targets: "{{ __gp_family_vars.strategy_gp_database_targets }}"
-        strategy_gp_database_credentials: "{{ __gp_dispatcher_credentials }}"
-        strategy_gp_database_adapter: "{{ __gp_family_vars.strategy_gp_database_adapter }}"
+          request_id: &quot;{{ gp_request_id }}&quot;
+          project: &quot;{{ gp_project }}&quot;
+          environment: &quot;{{ gp_environment }}&quot;
+          family: &quot;{{ gp_family }}&quot;
+          commit: &quot;{{ __gp_source.commit }}&quot;
+          directory: &quot;{{ __gp_source.directory }}&quot;
+          database_type: &quot;{{ __gp_config.database_type }}&quot;
+        strategy_gp_database_config: &quot;{{ __gp_family_vars.strategy_gp_database_config }}&quot;
+        strategy_gp_database_resources: &quot;{{ __gp_family_vars.strategy_gp_database_resources }}&quot;
+        strategy_gp_database_targets: &quot;{{ __gp_family_vars.strategy_gp_database_targets }}&quot;
+        strategy_gp_database_credentials: &quot;{{ __gp_dispatcher_credentials }}&quot;
+        strategy_gp_database_adapter: &quot;{{ __gp_family_vars.strategy_gp_database_adapter }}&quot;
       no_log: true
 
     - name: Entrada | Ejecutar familia api
@@ -431,19 +449,19 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_api
         rolespec_validate: true
       run_once: true
-      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'api' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_api'
+      when: __gp_lock_status != &#x27;duplicate_succeeded&#x27; and gp_family == &#x27;api&#x27; and strategy_gp_dispatcher_dispatch[gp_family] == &#x27;strategy_gp_api&#x27;
       vars:
         strategy_gp_api_context:
-          request_id: "{{ gp_request_id }}"
-          project: "{{ gp_project }}"
-          environment: "{{ gp_environment }}"
-          family: "{{ gp_family }}"
-          commit: "{{ __gp_source.commit }}"
-          directory: "{{ __gp_source.directory }}"
-        strategy_gp_api_config: "{{ __gp_family_vars.strategy_gp_api_config }}"
-        strategy_gp_api_resources: "{{ __gp_family_vars.strategy_gp_api_resources }}"
-        strategy_gp_api_targets: "{{ __gp_family_vars.strategy_gp_api_targets }}"
-        strategy_gp_api_credentials: "{{ __gp_dispatcher_credentials }}"
+          request_id: &quot;{{ gp_request_id }}&quot;
+          project: &quot;{{ gp_project }}&quot;
+          environment: &quot;{{ gp_environment }}&quot;
+          family: &quot;{{ gp_family }}&quot;
+          commit: &quot;{{ __gp_source.commit }}&quot;
+          directory: &quot;{{ __gp_source.directory }}&quot;
+        strategy_gp_api_config: &quot;{{ __gp_family_vars.strategy_gp_api_config }}&quot;
+        strategy_gp_api_resources: &quot;{{ __gp_family_vars.strategy_gp_api_resources }}&quot;
+        strategy_gp_api_targets: &quot;{{ __gp_family_vars.strategy_gp_api_targets }}&quot;
+        strategy_gp_api_credentials: &quot;{{ __gp_dispatcher_credentials }}&quot;
       no_log: true
 
     - name: Entrada | Marcar éxito
@@ -454,13 +472,13 @@ strategy_gp_dispatcher_dispatch:
       ansible.builtin.set_fact:
         __gp_dispatcher_status: failed
         __gp_dispatcher_error: &gt;-
-          {{ 'duplicate_running: solicitud concurrente en ejecución'
-             if 'duplicate_running' in (ansible_failed_result.stderr | default(''))
-             else ansible_failed_task.name | default('desconocida') }}
+          {{ &#x27;duplicate_running: solicitud concurrente en ejecución&#x27;
+             if &#x27;duplicate_running&#x27; in (ansible_failed_result.stderr | default(&#x27;&#x27;))
+             else ansible_failed_task.name | default(&#x27;desconocida&#x27;) }}
 
     - name: Entrada | Propagar el error
       ansible.builtin.fail:
-        msg: "Falló el Golden Path en: {{ __gp_dispatcher_error }}"
+        msg: &quot;Falló el Golden Path en: {{ __gp_dispatcher_error }}&quot;
   always:
     - name: Entrada | Inicializar errores de cierre
       ansible.builtin.set_fact:
@@ -472,11 +490,13 @@ strategy_gp_dispatcher_dispatch:
             name: deploy_record_ops
             tasks_from: finish
           vars:
-            deploy_record_ops_request_id: "{{ gp_request_id }}"
-            deploy_record_ops_status: "{{ __gp_dispatcher_status }}"
-            deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
-            deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
+            deploy_record_ops_request_id: &quot;{{ gp_request_id }}&quot;
+            deploy_record_ops_status: &quot;{{ __gp_dispatcher_status }}&quot;
+            deploy_record_ops_backend: &quot;{{ gp_platform.record_backend }}&quot;
+            deploy_record_ops_credentials: &quot;{{ gp_record_credentials }}&quot;
+            deploy_record_ops_event: &quot;{{ __gp_dispatcher_event }}&quot;
           run_once: true
+          no_log: true
       rescue:
         - name: Entrada | Registrar fallo de publicación
           ansible.builtin.set_fact:
@@ -488,10 +508,10 @@ strategy_gp_dispatcher_dispatch:
             name: lock_ops
             tasks_from: release
           vars:
-            lock_ops_key: "{{ __gp_dispatcher_lock_key }}"
-            lock_ops_owner: "{{ gp_request_id }}"
-            lock_ops_backend: "{{ gp_platform.lock_backend }}"
-            lock_ops_status: "{{ __gp_dispatcher_status }}"
+            lock_ops_key: &quot;{{ __gp_dispatcher_lock_key }}&quot;
+            lock_ops_owner: &quot;{{ gp_request_id }}&quot;
+            lock_ops_backend: &quot;{{ gp_platform.lock_backend }}&quot;
+            lock_ops_status: &quot;{{ __gp_dispatcher_status }}&quot;
           run_once: true
           when: __gp_dispatcher_locked | default(false)
       rescue:

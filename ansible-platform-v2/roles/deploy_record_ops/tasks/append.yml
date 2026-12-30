@@ -7,6 +7,9 @@
           'event': deploy_record_ops_event | combine({'request_id': deploy_record_ops_request_id,
           'event': deploy_record_ops_event_name, 'commit': deploy_record_ops_event_commit})} | to_json }}
   delegate_to: localhost
+  environment:
+    GP_RECORD_ACCESS_KEY: "{{ deploy_record_ops_credentials.access_key }}"
+    GP_RECORD_SECRET_KEY: "{{ deploy_record_ops_credentials.secret_key }}"
   register: __gp_record_append
   changed_when: __gp_record_append.stdout == 'created'
   no_log: true

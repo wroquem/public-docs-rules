@@ -242,6 +242,22 @@ strategy_gp_dispatcher_dispatch:
 `roles/strategy_gp_dispatcher/tasks/main.yml`
 ```yaml
 ---
+- name: Entrada | Validar credencial del registro sin exponerla
+  ansible.builtin.set_fact:
+    __gp_record_credential_valid: >-
+      {{ gp_record_credentials is defined and gp_record_credentials is mapping
+         and gp_record_credentials.access_key | default('') | string | length > 0
+         and gp_record_credentials.secret_key | default('') | string | length > 0 }}
+  no_log: true
+  run_once: true
+
+- name: Entrada | Exigir credencial del registro
+  ansible.builtin.assert:
+    that: __gp_record_credential_valid | bool
+    fail_msg: Se requiere la credencial de registro con ambas llaves no vacías.
+    quiet: true
+  run_once: true
+
 - name: Entrada | Exigir ID del job de AAP para el registro
   ansible.builtin.assert:
     that:
@@ -349,8 +365,10 @@ strategy_gp_dispatcher_dispatch:
         deploy_record_ops_request_id: "{{ gp_request_id }}"
         deploy_record_ops_commit: "{{ __gp_source.commit }}"
         deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+        deploy_record_ops_credentials: "{{ gp_record_credentials }}"
         deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
       run_once: true
+      no_log: true
 
     - name: Entrada | Ejecutar familia k8s
       ansible.builtin.include_role:
@@ -466,8 +484,10 @@ strategy_gp_dispatcher_dispatch:
             deploy_record_ops_request_id: "{{ gp_request_id }}"
             deploy_record_ops_status: "{{ __gp_dispatcher_status }}"
             deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+            deploy_record_ops_credentials: "{{ gp_record_credentials }}"
             deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
           run_once: true
+          no_log: true
       rescue:
         - name: Entrada | Registrar fallo de publicación
           ansible.builtin.set_fact:
