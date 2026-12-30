@@ -11,3 +11,14 @@ python ansible-platform-v2/tools/validate_v2_contracts.py
 ```
 
 Jinja se rechaza en datos de despliegue; las tareas Ansible y las plantillas Helm lo necesitan para funcionar.
+
+## Verificación de la firma del entorno de ejecución
+
+`verify_ee_signature.py` exige que `ansible-navigator.yml` y `aap/container-group.yml` usen la misma imagen inmutable por digest (rechaza etiquetas y el digest de ejemplo), ejecuta `cosign verify --key <clave pública>` sobre esa referencia y comprueba que el payload firmado nombre el mismo digest. Con `--exec` ejecuta el comando indicado solo si la verificación tuvo éxito:
+
+```text
+python ansible-platform-v2/tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub \
+  --exec ansible-navigator run ansible-platform-v2/playbooks/golden-path.yml
+```
+
+El pipeline que aplica `aap/` debe ejecutarlo antes de aprovisionar el container group, y las estaciones que usen `ansible-navigator` antes de iniciar el navegador. AAP descarga la imagen por su cuenta: reforzar la verificación en el clúster con una política de admisión de Sigstore es una medida adicional que la plataforma debe configurar. Las pruebas usan un `cosign` falso; la verificación contra el registro y la clave reales debe hacerse en el entorno.

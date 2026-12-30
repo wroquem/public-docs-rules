@@ -1,0 +1,97 @@
+"""Verify the execution environment image signature by digest before running.
+
+The image reference comes from ``ansible-navigator.yml`` and must equal the one
+in ``aap/container-group.yml``. Verification uses ``cosign verify --key`` on the
+immutable reference and checks that the signed payload names the same digest.
+With ``--exec`` the given command runs only after a successful verification.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+REFERENCE = re.compile(r"^[A-Za-z0-9._:/-]+@(sha256:[0-9a-f]{64})$")
+PLACEHOLDER = "sha256:" + "0" * 64
+
+
+def navigator_image(root: Path = ROOT) -> str:
+    data = yaml.safe_load((root / "ansible-navigator.yml").read_text())
+    return str(data["ansible-navigator"]["execution-environment"]["image"])
+
+
+def container_group_image(root: Path = ROOT) -> str:
+    data = yaml.safe_load((root / "aap/container-group.yml").read_text())
+    pod = yaml.safe_load(data["container_group"]["pod_spec_override"])
+    return str(pod["spec"]["containers"][0]["image"])
+
+
+def digest_of(reference: str) -> str:
+    match = REFERENCE.fullmatch(reference)
+    if match is None:
+        raise ValueError("La imagen debe ser una referencia inmutable por digest")
+    return match[1]
+
+
+def validate(root: Path = ROOT, allow_placeholder: bool = False) -> str:
+    reference = navigator_image(root)
+    if container_group_image(root) != reference:
+        raise ValueError("El navegador y el container group usan imágenes distintas")
+    if digest_of(reference) == PLACEHOLDER and not allow_placeholder:
+        raise ValueError("El digest es el de ejemplo: sustituirlo por el verificado")
+    return reference
+
+
+def signed_digests(output: str) -> set[str]:
+    try:
+        entries: list[dict[str, Any]] = json.loads(output)
+        return {
+            entry["critical"]["image"]["docker-manifest-digest"] for entry in entries
+        }
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ValueError("Salida de cosign ilegible") from exc
+
+
+def verify(reference: str, key: Path) -> None:
+    if not key.is_absolute() or not key.is_file():
+        raise ValueError("La clave pública debe ser una ruta absoluta existente")
+    result = subprocess.run(
+        ["cosign", "verify", "--key", str(key), reference],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        raise RuntimeError(f"cosign rechazó la imagen:\n{result.stderr[-2000:]}")
+    if signed_digests(result.stdout) != {digest_of(reference)}:
+        raise RuntimeError("La firma no corresponde al digest solicitado")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--key", type=Path, required=True)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--allow-placeholder", action="store_true")
+    parser.add_argument("--exec", dest="command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    try:
+        reference = validate(args.root, args.allow_placeholder)
+        verify(reference, args.key)
+    except (ValueError, RuntimeError, OSError) as exc:
+        print(f"Firma del EE no verificada: {exc}", file=sys.stderr)
+        return 1
+    print(f"Firma verificada: {reference}")
+    if args.command:
+        os.execvp(args.command[0], args.command)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

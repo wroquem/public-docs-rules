@@ -962,7 +962,7 @@ La validación debe limitar longitud y tipo de entradas, resolver rutas reales y
 
 El job template usa el inventario dev fijo. La guardia rechaza cualquier otro ambiente antes de conectar. Los entornos staging y prod se agregarán después; el esquema conserva para prod la regla futura de SHA de 40 caracteres hexadecimales.
 
-La v2 usa un job template y un entorno de ejecución de plataforma para las cuatro familias.
+La v2 usa un job template y un entorno de ejecución de plataforma para las cuatro familias. La imagen se fija por digest en el navegador y en el container group, y su firma se verifica con cosign (`tools/verify_ee_signature.py`) antes de aplicar la configuración o iniciar el navegador.
 
 ## Concurrencia y locks
 
@@ -990,7 +990,7 @@ Los datos se seleccionan mediante una lista permitida, sin serializar variables 
 - **Migraciones:** se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Implementado: esquemas, ejemplos, adaptadores y el migrador de referencia `db_migrate.py`, con pruebas que usan ejecutables falsos; falta validar la integración con cada motor real.
 - **Locks:** `k8s_lease` es el backend compartido; `file_lease` en desarrollo es solo laboratorio sin clúster.
 - **Registro:** registro central append-only en almacenamiento compatible con S3, alimentado por los eventos de inicio y fin del job de AAP. Implementado: `record_event.py` crea un objeto por evento con `If-None-Match` y firma SigV4, con pruebas contra un servidor local; la inmutabilidad (denegar borrado, bloqueo de objetos) y la integración con el almacenamiento real se validan en el entorno. `set_stats` solo publica el resultado a la IDP.
-- **Firmas:** se decidió verificar con cosign los artefactos y la imagen del entorno de ejecución por digest antes de ejecutar. La verificación de artefactos existe; falta implementar y verificar la de la imagen del entorno.
+- **Firmas:** Sigstore cosign con clave pública administrada por la plataforma verifica los artefactos y la imagen del entorno de ejecución por digest antes de ejecutar. Implementado: `artifact_ops` verifica antes de descargar y `tools/verify_ee_signature.py` exige el mismo digest en el navegador y el container group, rechaza etiquetas y el digest de ejemplo, y comprueba que el payload firmado nombre ese digest; pruebas con un `cosign` falso, falta validar contra el registro y la clave reales y reforzar en el clúster con una política de admisión.
 - **Adaptadores:** solo las familias Linux y base de datos usan nombres `familia_adapter_tecnologia`, en minúsculas, con segmentos alfanuméricos separados por guiones bajos. El checker valida nombres y tablas de despacho.
 
 ## Plan Docs-as-Code
