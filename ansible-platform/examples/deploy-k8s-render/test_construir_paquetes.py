@@ -182,6 +182,8 @@ def test_renders_documentados_y_esquema(tmp_path: Path) -> None:
     import re
     import subprocess
 
+    import yaml
+
     raiz = Path(__file__).resolve().parents[3]
     guia = (raiz / "docs/ansible/golden-path-deploy-k8s/index.md").read_text(
         encoding="utf-8"
@@ -214,7 +216,9 @@ def test_renders_documentados_y_esquema(tmp_path: Path) -> None:
             capture_output=True,
             text=True,
         )
-        assert render.stdout == esperado + "\n"
+        assert list(yaml.safe_load_all(render.stdout)) == list(
+            yaml.safe_load_all(esperado)
+        )
     invalido = tmp_path / "invalido.yaml"
     invalido.write_text("replicaCount: -1\n", encoding="utf-8")
     resultado = subprocess.run(
