@@ -15,7 +15,7 @@ Una plataforma de desarrolladores (IDP) solo se comunica con Ansible Automation 
 | Entrada | Un contrato mínimo y un playbook de un play y un rol. |
 | Configuración | Índice y archivos nativos bajo `.deploy/`, descargados en una revisión fija. |
 | Ejecución | Entrada, familia y adaptador coordinan; los roles atómicos hacen el trabajo. |
-| Credenciales | Se reciben valores resueltos fuera del Golden Path; la forma de entrega sigue abierta. |
+| Credenciales | Los tipos personalizados de credencial de AAP entregan valores resueltos; se requiere mínimo privilegio. |
 | API | Publica en el gateway; el backend tiene su propio despliegue y prueba de salud. |
 
 ## Arquitectura
