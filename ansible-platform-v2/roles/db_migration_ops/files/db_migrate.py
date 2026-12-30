@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ NAME = re.compile(r"[A-Za-z0-9_]+")
 URLS = {
     "oracle": "jdbc:oracle:thin:@//{host}:{port}/{database}",
     "postgresql": "jdbc:postgresql://{host}:{port}/{database}",
-    "mongodb": "jdbc:mongodb://{host}:{port}/{database}",
+    "mongodb": "mongodb://{host}:{port}/{database}",
 }
 EXTENSION = {"oracle": "sql", "postgresql": "sql", "teradata": "sql", "mongodb": "js"}
 
@@ -64,16 +65,19 @@ def validate(tool: str, history: str, request: dict[str, Any]) -> list[Path]:
     paths = [Path(item) for item in request.get("scripts", [])]
     if not paths:
         raise ValueError("Se requiere al menos un script")
-    versions: set[str] = set()
+    versions: set[tuple[int, ...]] = set()
     for path in paths:
         match = parse(path)
         if match[3] != EXTENSION[engine] or not path.is_file():
             raise ValueError(f"Script inválido: {path.name}")
         if ".".join(map(str, version_key(match[1]))) != match[1]:
             raise ValueError(f"Versión no canónica: {match[1]}")
-        if match[1] in versions:
+        version = version_key(match[1])
+        while len(version) > 1 and version[-1] == 0:
+            version = version[:-1]
+        if version in versions:
             raise ValueError(f"Versión duplicada: {match[1]}")
-        versions.add(match[1])
+        versions.add(version)
     return sorted(paths, key=lambda path: version_key(parse(path)[1]))
 
 
@@ -83,15 +87,39 @@ PASSWORD = re.compile(r"[A-Za-z0-9_.@#$%^&*+=!~-]{1,256}")
 
 
 def credentials(request: dict[str, Any]) -> tuple[str, str]:
-    value = json.loads(request["credential"])
+    value = request["credential"]
+    if isinstance(value, str):
+        value = json.loads(value)
     user, password = str(value["username"]), str(value["password"])
     if not USER.fullmatch(user) or not PASSWORD.fullmatch(password):
         raise ValueError("Credencial con caracteres no admitidos")
     return user, password
 
 
+def safe_environment() -> dict[str, str]:
+    """Do not expose other job credentials or ambient Flyway settings to clients."""
+    return {
+        key: os.environ[key]
+        for key in (
+            "PATH",
+            "LANG",
+            "LC_ALL",
+            "JAVA_HOME",
+            "LD_LIBRARY_PATH",
+            "COPLIB",
+            "COPERR",
+            "NLSPATH",
+        )
+        if key in os.environ
+    }
+
+
 def execute(
-    program: list[str], password: str, env: dict[str, str] | None, stdin: str | None
+    program: list[str],
+    password: str,
+    env: dict[str, str],
+    stdin: str | None,
+    cwd: str | None = None,
 ) -> None:
     """Run a client capturing bytes; redact the password before reporting."""
     result = subprocess.run(
@@ -100,6 +128,7 @@ def execute(
         capture_output=True,
         check=False,
         env=env,
+        cwd=cwd,
     )
     if result.returncode:
         output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
@@ -119,7 +148,12 @@ def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> No
             port=request["port"],
             database=request["database"],
         )
-        env = dict(os.environ, FLYWAY_USER=user, FLYWAY_PASSWORD=password)
+        env = dict(
+            safe_environment(),
+            HOME=directory,
+            FLYWAY_USER=user,
+            FLYWAY_PASSWORD=password,
+        )
         execute(
             [
                 "flyway",
@@ -129,11 +163,17 @@ def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> No
                 "-validateOnMigrate=true",
                 "-cleanDisabled=true",
                 "-outOfOrder=false",
+                *(
+                    ["-sqlMigrationSuffixes=.js"]
+                    if request["engine"] == "mongodb"
+                    else []
+                ),
                 "migrate",
             ],
             password,
             env,
             None,
+            directory,
         )
 
 
@@ -144,7 +184,7 @@ def bteq(request: dict[str, Any], text: str, strict: bool = False) -> None:
     execute(
         ["bteq"],
         password,
-        None,
+        safe_environment(),
         ".SET SESSION TRANSACTION BTET\n" + logon + mode + text + ".LOGOFF\n.QUIT 0\n",
     )
 
@@ -168,13 +208,13 @@ def applied_versions(
     return {row[1]: (row[2], row[3]) for row in rows if row[1] != LOCK}
 
 
-def lock_bteq(history: str, request: dict[str, Any]) -> None:
+def lock_bteq(history: str, request: dict[str, Any], token: str) -> None:
     """Take a database-side lock: the unique version key admits one holder."""
     try:
         bteq(
             request,
             f"INSERT INTO {history} (version, description, checksum, state) VALUES "
-            f"('{LOCK}', 'lock', '{'0' * 64}', 'locked');\n"
+            f"('{LOCK}', '{token}', '{'0' * 64}', 'locked');\n"
             ".IF ERRORCODE <> 0 THEN .QUIT 8\n",
         )
     except RuntimeError as exc:
@@ -184,11 +224,11 @@ def lock_bteq(history: str, request: dict[str, Any]) -> None:
         ) from exc
 
 
-def unlock_bteq(history: str, request: dict[str, Any]) -> None:
+def unlock_bteq(history: str, request: dict[str, Any], token: str) -> None:
     bteq(
         request,
-        f"DELETE FROM {history} WHERE version = '{LOCK}' AND state = 'locked';\n"
-        ".IF ERRORCODE <> 0 THEN .QUIT 8\n",
+        f"DELETE FROM {history} WHERE version = '{LOCK}' AND state = 'locked' AND description = '{token}';\n"
+        ".IF ERRORCODE <> 0 THEN .QUIT 8\n.IF ACTIVITYCOUNT <> 1 THEN .QUIT 8\n",
     )
 
 
@@ -203,11 +243,20 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
         ".IF ERRORCODE = 0 THEN .GOTO ready\n.IF ERRORCODE = 3803 THEN .GOTO ready\n"
         ".QUIT 8\n.LABEL ready\n",
     )
-    lock_bteq(history, request)
+    token = uuid.uuid4().hex
+    lock_bteq(history, request, token)
     try:
         apply_bteq(history, request, scripts)
-    finally:
-        unlock_bteq(history, request)
+    except BaseException as original:
+        try:
+            unlock_bteq(history, request, token)
+        except (RuntimeError, OSError, ValueError) as unlock_error:
+            original.add_note(
+                f"También falló la liberación del bloqueo: {unlock_error}"
+            )
+        raise
+    else:
+        unlock_bteq(history, request, token)
 
 
 def apply_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None:
