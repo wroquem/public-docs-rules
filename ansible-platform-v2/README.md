@@ -5,7 +5,7 @@ El catálogo contiene los 27 roles implementados: cinco estrategias, ocho adapta
 ## Decisiones abiertas implementadas
 
 - **Firma OCI:** se exige `cosign` con clave pública administrada por plataforma y referencia inmutable por digest; se recomienda mantener esta política y verificar también las imágenes de ejecución. Véase `roles/artifact_ops/README.md`. Los ejemplos usan referencias inmutables; la clave pública de confianza se configura como restricción de plataforma.
-- **Locks:** el backend implementado usa leases en archivos; se recomienda un backend distribuido con adquisición atómica y renovación para múltiples controladores.
+- **Locks:** el backend compartido `k8s_lease` coordina múltiples controladores y renueva el lease; `file_lease` queda para laboratorio y no renueva.
 - **Registro:** el backend actual es local; se recomienda almacenamiento persistente compartido y reconciliación de ejecuciones interrumpidas.
 - **Migraciones:** se delegan a un adaptador específico del motor; se recomienda probar su historial, concurrencia y recuperación antes de producción.
 - **Adaptadores:** solo Linux y base de datos usan `*_adapter_*`; Kubernetes y API llaman directamente a operaciones atómicas.

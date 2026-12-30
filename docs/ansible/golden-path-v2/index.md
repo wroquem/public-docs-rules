@@ -950,7 +950,7 @@ La v2 usa un job template y un entorno de ejecución de plataforma para las cuat
 
 ## Concurrencia y locks
 
-El JT permite concurrencia. El lock actual usa archivos locales; database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado falla, el lease no se renueva y el registro de solicitudes es local. La coordinación entre nodos requiere un backend compartido aún no implementado. Consulta [concurrencia](concurrencia.md) para límites, capacidad y slicing.
+El JT permite concurrencia. El backend compartido `k8s_lease` coordina ejecuciones y renueva el lease; `file_lease` es solo para laboratorio y no renueva. Database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado espera hasta 300 segundos y reintenta cada 5 segundos. El registro central persistente aún no está implementado. Consulta [concurrencia](concurrencia.md) para límites, capacidad y slicing.
 
 ## Auditoría y registro de despliegue
 
