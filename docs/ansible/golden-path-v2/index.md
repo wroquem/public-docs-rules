@@ -248,6 +248,14 @@ strategy_gp_dispatcher_dispatch:
     __gp_dispatcher_locked: false
     __gp_source: {}
     __gp_dispatcher_credentials: "{{ gp_credentials }}"
+    __gp_dispatcher_event:
+      project: "{{ gp_project }}"
+      family: "{{ gp_family }}"
+      adapter: "{{ gp_adapter | default('', true) }}"
+      environment: "{{ gp_environment }}"
+      job_id: "{{ awx_job_id | default('') }}"
+      job_user: "{{ awx_user_name | default('') }}"
+      job_template: "{{ awx_job_template_name | default('') }}"
   no_log: true
 
 - name: Entrada | Ejecución auditada
@@ -317,7 +325,7 @@ strategy_gp_dispatcher_dispatch:
 
     - name: Entrada | Marcar lock adquirido
       ansible.builtin.set_fact:
-        __gp_dispatcher_locked: true
+        __gp_dispatcher_locked: "{{ __gp_lock_status == 'changed' }}"
 
     - name: Entrada | Comprobar que la ruta existe
       ansible.builtin.include_role:
@@ -325,6 +333,7 @@ strategy_gp_dispatcher_dispatch:
         tasks_from: check_role
       vars:
         deploy_config_ops_role: "{{ strategy_gp_dispatcher_dispatch[gp_family] }}"
+      when: __gp_lock_status != 'duplicate_succeeded'
 
     - name: Entrada | Registrar inicio
       ansible.builtin.include_role:
@@ -333,6 +342,8 @@ strategy_gp_dispatcher_dispatch:
       vars:
         deploy_record_ops_request_id: "{{ gp_request_id }}"
         deploy_record_ops_commit: "{{ __gp_source.commit }}"
+        deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+        deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
       run_once: true
 
     - name: Entrada | Ejecutar familia k8s
@@ -340,7 +351,7 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_k8s
         rolespec_validate: true
       run_once: true
-      when: gp_family == 'k8s' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_k8s'
+      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'k8s' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_k8s'
       vars:
         strategy_gp_k8s_context:
           request_id: "{{ gp_request_id }}"
@@ -360,6 +371,7 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_linux
         rolespec_validate: true
       when:
+        - __gp_lock_status != 'duplicate_succeeded'
         - gp_family == 'linux'
         - strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_linux'
         - inventory_hostname in __gp_targets.hosts
@@ -382,7 +394,7 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_database
         rolespec_validate: true
       run_once: true
-      when: gp_family == 'database' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_database'
+      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'database' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_database'
       vars:
         strategy_gp_database_context:
           request_id: "{{ gp_request_id }}"
@@ -404,7 +416,7 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_api
         rolespec_validate: true
       run_once: true
-      when: gp_family == 'api' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_api'
+      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'api' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_api'
       vars:
         strategy_gp_api_context:
           request_id: "{{ gp_request_id }}"
@@ -426,7 +438,10 @@ strategy_gp_dispatcher_dispatch:
     - name: Entrada | Conservar el error
       ansible.builtin.set_fact:
         __gp_dispatcher_status: failed
-        __gp_dispatcher_error: "{{ ansible_failed_task.name | default('desconocida') }}"
+        __gp_dispatcher_error: >-
+          {{ 'duplicate_running: solicitud concurrente en ejecución'
+             if 'duplicate_running' in (ansible_failed_result.stderr | default(''))
+             else ansible_failed_task.name | default('desconocida') }}
 
     - name: Entrada | Propagar el error
       ansible.builtin.fail:
@@ -444,6 +459,8 @@ strategy_gp_dispatcher_dispatch:
           vars:
             deploy_record_ops_request_id: "{{ gp_request_id }}"
             deploy_record_ops_status: "{{ __gp_dispatcher_status }}"
+            deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+            deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
           run_once: true
       rescue:
         - name: Entrada | Registrar fallo de publicación
@@ -459,6 +476,7 @@ strategy_gp_dispatcher_dispatch:
             lock_ops_key: "{{ __gp_dispatcher_lock_key }}"
             lock_ops_owner: "{{ gp_request_id }}"
             lock_ops_backend: "{{ gp_platform.lock_backend }}"
+            lock_ops_status: "{{ __gp_dispatcher_status }}"
           run_once: true
           when: __gp_dispatcher_locked | default(false)
       rescue:
@@ -948,11 +966,11 @@ La v2 usa un job template y un entorno de ejecución de plataforma para las cuat
 
 ## Concurrencia y locks
 
-El JT permite concurrencia. El backend compartido `k8s_lease` coordina ejecuciones y renueva el lease; `file_lease` es solo para laboratorio y no renueva. Database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado espera hasta 300 segundos y reintenta cada 5 segundos. El registro central persistente aún no está implementado. Consulta [concurrencia](concurrencia.md) para límites, capacidad y slicing.
+El JT permite concurrencia. El backend compartido `k8s_lease` coordina ejecuciones y renueva el lease; `file_lease` es solo para laboratorio y no renueva. Database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado espera hasta 300 segundos y reintenta cada 5 segundos. Consulta [concurrencia](concurrencia.md) para límites, capacidad y slicing.
 
 ## Auditoría y registro de despliegue
 
-Registrar inicio y fin con ID de solicitud, actor autenticado por la IDP, proyecto, familia, adaptador, ambiente, commit resuelto, digest de artefacto y EE, ID del job AAP, tiempos, resultado y rollback. Publicar resultados mediante `set_stats` para consulta de la IDP y enviarlos a almacenamiento append-only, sin secretos. El registro y la limpieza deben contemplar fallos y cancelaciones.
+Registrar inicio y fin con ID de solicitud, actor autenticado por la IDP, proyecto, familia, adaptador, ambiente, commit resuelto, digest de artefacto y EE, ID del job AAP, tiempos, resultado y rollback. Publicar resultados mediante `set_stats` para consulta de la IDP y enviarlos al registro central append-only, sin secretos: `deploy_record_ops` crea un objeto por evento (`<prefijo>/<ID de solicitud>/0001-started.json` y `0002-succeeded.json` o `0002-failed.json`) con `If-None-Match`, sin sobrescribir ni borrar, con llaves de una credencial de AAP propia. El registro y la limpieza deben contemplar fallos y cancelaciones.
 
 Los datos se seleccionan mediante una lista permitida, sin serializar variables completas, referencias sensibles ni mensajes de módulos que puedan contener credenciales. Registrar fases fallidas y resultado de recuperación sin copiar el error bruto. El actor debe proceder de identidad autenticada y no de texto elegido por quien solicita. La reconciliación identifica jobs interrumpidos y conserva su trazabilidad.
 
@@ -971,7 +989,7 @@ Los datos se seleccionan mediante una lista permitida, sin serializar variables 
 - **Credenciales:** los tipos personalizados del job template entregan credenciales con mínimo privilegio. Un playbook externo de secretos se reserva para un ciclo de vida independiente.
 - **Migraciones:** se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Implementado: esquemas, ejemplos, adaptadores y el migrador de referencia `db_migrate.py`, con pruebas que usan ejecutables falsos; falta validar la integración con cada motor real.
 - **Locks:** `k8s_lease` es el backend compartido; `file_lease` en desarrollo es solo laboratorio sin clúster.
-- **Registro:** se decidió un registro central append-only e inmutable en almacenamiento compatible con S3, alimentado por eventos del job. Pendiente: implementar y verificar la captura, entrega e inmutabilidad; `set_stats` no proporciona almacenamiento persistente.
+- **Registro:** registro central append-only en almacenamiento compatible con S3, alimentado por los eventos de inicio y fin del job de AAP. Implementado: `record_event.py` crea un objeto por evento con `If-None-Match` y firma SigV4, con pruebas contra un servidor local; la inmutabilidad (denegar borrado, bloqueo de objetos) y la integración con el almacenamiento real se validan en el entorno. `set_stats` solo publica el resultado a la IDP.
 - **Firmas:** se decidió verificar con cosign los artefactos y la imagen del entorno de ejecución por digest antes de ejecutar. La verificación de artefactos existe; falta implementar y verificar la de la imagen del entorno.
 - **Adaptadores:** solo las familias Linux y base de datos usan nombres `familia_adapter_tecnologia`, en minúsculas, con segmentos alfanuméricos separados por guiones bajos. El checker valida nombres y tablas de despacho.
 

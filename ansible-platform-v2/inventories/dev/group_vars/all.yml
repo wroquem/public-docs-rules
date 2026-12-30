@@ -15,6 +15,13 @@ gp_platform:
   lock_backend:
     type: file_lease
     path: /tmp/golden-path-locks/dev
+  # Registro central append-only; las llaves llegan por la credencial de AAP del registro.
+  record_backend:
+    type: s3
+    endpoint: https://objects.example.com
+    bucket: golden-path-records
+    region: us-east-1
+    prefix: dev
   allowed_secret_refs:
   - orders/git
   - orders/database
