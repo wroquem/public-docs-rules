@@ -6,4 +6,4 @@ Operaciones compartidas de artefactos. Destino: host administrado; nivel: rol co
 
 `snapshot` copia `artifact_ops_target.deploy_path` a su lado con sufijo `.gp-snapshot` y publica `__gp_snapshot`. El destino debe ser una ruta absoluta dedicada a la aplicación; requiere permisos de lectura y escritura. Una ejecución posterior reemplaza el snapshot anterior.
 
-Decisión abierta: política de firmas OCI. Se recomienda exigir verificación con clave pública administrada por plataforma y referencias inmutables por digest; no se acepta una firma ausente o inválida. Los ejemplos que usan etiquetas requieren actualizarse antes de ejecutar.
+Decisión tomada: la firma se verifica siempre con `cosign` (Sigstore) y clave pública administrada por la plataforma, sobre la referencia inmutable por digest y antes de descargar; no se acepta una firma ausente o inválida ni una referencia por etiqueta. La imagen del entorno de ejecución se verifica con `tools/verify_ee_signature.py` (véase `tools/README.md`).

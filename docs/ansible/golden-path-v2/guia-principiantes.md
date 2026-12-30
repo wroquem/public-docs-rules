@@ -479,7 +479,7 @@ Tres cosas para notar:
 
 Si algo falla dentro del `always` del dispatcher (publicar, liberar el lock o limpiar), cada cierre está en su propio bloque. Los otros se ejecutan igual y, al final, `Informar errores de cierre` hace fallar el job.
 
-Sobre el lock: la clave es `ambiente/proyecto/familia`, aquí `dev/orders/k8s`. Con el backend compartido `k8s_lease`, si otra solicitud con el mismo `gp_request_id` está en curso falla con `duplicate_running`; si ya terminó bien se omite el despliegue (`duplicate_succeeded`). El backend de laboratorio `file_lease` (el del inventario `dev`) rechaza cualquier ID repetido, incluso tras un fallo: **usa un UUID nuevo en cada intento**. Detalles en [concurrencia](concurrencia.md).
+Sobre el lock: la clave es `ambiente/proyecto/familia`, aquí `dev/orders/k8s`. Con el backend compartido `k8s_lease`, si otra solicitud con el mismo `gp_request_id` está en curso falla con `duplicate_running`; si ya terminó bien se omite el despliegue (`duplicate_succeeded`). El backend de laboratorio `file_lease` rechaza cualquier ID repetido, incluso tras un fallo: **usa un UUID nuevo en cada intento**. Detalles en [concurrencia](concurrencia.md).
 
 ## 8. Ejercicio guiado: una app en Kubernetes y en OpenShift
 

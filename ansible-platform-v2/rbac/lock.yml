@@ -1,0 +1,33 @@
+---
+# Ejemplo de permisos mínimos para el lock compartido; adaptar antes de aplicar.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: golden-path-locks
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: golden-path-locks
+  namespace: golden-path-locks
+rules:
+- apiGroups: [coordination.k8s.io]
+  resources: [leases]
+  verbs: [get, create, update]
+- apiGroups: ['']
+  resources: [configmaps]
+  verbs: [get, create, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: golden-path-locks
+  namespace: golden-path-locks
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: golden-path-locks
+subjects:
+- kind: ServiceAccount
+  name: automation-job
+  namespace: automation-jobs
