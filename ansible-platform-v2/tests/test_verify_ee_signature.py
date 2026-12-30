@@ -179,6 +179,7 @@ def test_missing_navigator_is_reported(
         ["--execution-environment-image=other"],
         ["--ee", "false"],
         ["--mode"],
+        ["--mode", "--eei=other"],
         ["stray"],
     ],
 )
@@ -198,7 +199,7 @@ def test_navigator_settings_in_the_environment_are_dropped(
     out = tmp_path / "env.json"
     script.write_text(
         "#!/usr/bin/env python3\nimport os, json\n"
-        f"open({str(out)!r}, 'w').write(json.dumps(sorted(k for k in os.environ if k.startswith('ANSIBLE_NAVIGATOR'))))\n"
+        f"open({str(out)!r}, 'w').write(json.dumps({{k: v for k, v in os.environ.items() if k.startswith('ANSIBLE_NAVIGATOR')}}))\n"
     )
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     result = subprocess.run(
@@ -218,4 +219,6 @@ def test_navigator_settings_in_the_environment_are_dropped(
         env={**os.environ, "ANSIBLE_NAVIGATOR_EXECUTION_ENVIRONMENT": "false"},
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(out.read_text()) == []
+    assert json.loads(out.read_text()) == {
+        "ANSIBLE_NAVIGATOR_CONFIG": str((tree / "ansible-navigator.yml").resolve())
+    }
