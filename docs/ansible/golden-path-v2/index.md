@@ -967,7 +967,7 @@ El JT permite concurrencia. El backend compartido `k8s_lease` coordina ejecucion
 
 ## Auditoría y registro de despliegue
 
-Registrar inicio y fin con ID de solicitud, actor autenticado por la IDP, proyecto, familia, adaptador, ambiente, commit resuelto, digest de artefacto y EE, ID del job AAP, tiempos, resultado y rollback. Publicar resultados mediante `set_stats` para consulta de la IDP y enviarlos al registro central append-only, sin secretos: `deploy_record_ops` crea un objeto por evento (`<prefijo>/<ID de solicitud>/0001-started.json` y `0002-result.json`) con `If-None-Match`, sin sobrescribir ni borrar, con llaves de una credencial de AAP propia. El registro y la limpieza deben contemplar fallos y cancelaciones.
+El objetivo es registrar también el actor autenticado por la IDP, los digests del artefacto y del EE, tiempos y rollback; esos campos y la captura de cancelaciones todavía no están implementados. Actualmente `deploy_record_ops` envía inicio y fin con solicitud, proyecto, familia, adaptador, ambiente, commit, ID, usuario y plantilla del job AAP y hora. Solicita crear objetos `<prefijo>/<ID de solicitud>/<ID del job>/0001-started.json` y `0002-result.json` con `If-None-Match`; la inmutabilidad depende del almacenamiento. `set_stats` publica el resultado a la IDP.
 
 Los datos se seleccionan mediante una lista permitida, sin serializar variables completas, referencias sensibles ni mensajes de módulos que puedan contener credenciales. Registrar fases fallidas y resultado de recuperación sin copiar el error bruto. El actor debe proceder de identidad autenticada y no de texto elegido por quien solicita. La reconciliación identifica jobs interrumpidos y conserva su trazabilidad.
 
