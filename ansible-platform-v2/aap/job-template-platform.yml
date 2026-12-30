@@ -4,7 +4,8 @@ job_template:
   playbook: playbooks/golden-path.yml
   execution_environment: ee-golden-path-platform
   ask_variables_on_launch: false
-  ask_inventory_on_launch: true
+  inventory: dev
+  ask_inventory_on_launch: false
   ask_credential_on_launch: false
   ask_limit_on_launch: false
   ask_execution_environment_on_launch: false
@@ -49,11 +50,7 @@ survey_spec:
     question_name: Ambiente
     type: multiplechoice
     required: true
-    choices: 'dev
-
-      staging
-
-      prod'
+    choices: dev
   - variable: gp_request_id
     question_name: ID de solicitud
     type: text

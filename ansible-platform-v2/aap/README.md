@@ -1,6 +1,6 @@
 # AAP como código
 
-Un job template utiliza el entorno de ejecución de plataforma. La IDP selecciona un inventario autorizado por ambiente; el survey solo acepta los seis campos comunes del contrato (gp_adapter es opcional y depende de la familia). Validar formato, autorización y revisión fija otra vez en el rol.
+Un job template utiliza el entorno de ejecución de plataforma. El job template usa el inventario dev fijo; el survey solo acepta los seis campos comunes del contrato (gp_adapter es opcional y depende de la familia). Validar formato, autorización y revisión fija otra vez en el rol.
 
 Las credenciales personalizadas reciben valores resueltos externamente, con acceso mínimo y rotación; nunca se registran sus valores. Estas definiciones son declarativas y deben adaptarse al mecanismo de provisión del controlador.
 

@@ -2,6 +2,8 @@
 - name: Validar que el inventario contiene destinos
   ansible.builtin.assert:
     that:
+    - gp_environment == 'dev'
+    - gp_platform.inventory_environment == 'dev'
     - groups['all'] | difference(['localhost']) | length > 0
     - ansible_play_hosts_all | length > 0
     - gp_platform.inventory_environment == gp_environment

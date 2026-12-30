@@ -81,7 +81,7 @@ ansible-platform-v2/
 
 ## Contrato JSON y survey
 
-La IDP autoriza proyecto y ambiente, resuelve `gp_project` mediante un catálogo de repositorios permitidos y llama a `POST /api/v2/job_templates/<id>/launch/`. No acepta una URL arbitraria ni una rama. El inventario es parámetro de lanzamiento, separado de `extra_vars`; la IDP lo selecciona con un mapa fijo, no el usuario final.
+La IDP autoriza proyecto y ambiente, resuelve `gp_project` mediante un catálogo de repositorios permitidos y llama a `POST /api/v2/job_templates/<id>/launch/`. No acepta una URL arbitraria ni una rama. El job template usa el inventario dev fijo.
 
 ```json
 {
@@ -90,14 +90,13 @@ La IDP autoriza proyecto y ambiente, resuelve `gp_project` mediante un catálogo
     "gp_adapter": "nodejs",
     "gp_project": "orders",
     "gp_ref": "4f2a9c7d1e8b6035a4c2d9e7f1b3086a5c4d2e10",
-    "gp_environment": "prod",
+    "gp_environment": "dev",
     "gp_request_id": "6f1c2a9e-3b7d-4c8a-9e21-5d0f7a6b8c43"
-  },
-  "inventory": 12
+  }
 }
 ```
 
-En producción, `gp_ref` debe ser un SHA completo de 40 caracteres hexadecimales. En dev y staging se acepta ese SHA o `refs/tags/<tag>`; no se aceptan ramas. Se registra siempre el commit resuelto. El survey contiene solo estas seis variables, con opciones cerradas para familia y ambiente; los campos de texto tienen formato y longitud validados, sin variables libres. Se desactiva `ask_variables_on_launch` y se habilita `ask_inventory_on_launch`; credencial, límite y EE no se pueden elegir al lanzar. El rol valida de nuevo el contrato y la autorización mediante un JSON Schema cerrado. Las variables adicionales tienen precedencia máxima: no se acepta Jinja ni variables internas, de conexión o credenciales.
+En dev, `gp_ref` acepta un SHA completo de 40 caracteres hexadecimales o `refs/tags/<tag>`; no se aceptan ramas. Se registra siempre el commit resuelto. El survey contiene solo estas seis variables, con opciones cerradas para familia y ambiente; los campos de texto tienen formato y longitud validados, sin variables libres. Se desactiva `ask_variables_on_launch` y se desactiva `ask_inventory_on_launch`; credencial, límite y EE no se pueden elegir al lanzar. El rol valida de nuevo el contrato y la autorización mediante un JSON Schema cerrado. Las variables adicionales tienen precedencia máxima: no se acepta Jinja ni variables internas, de conexión o credenciales.
 
 ```yaml
 # Fragmento propuesto de meta/argument_specs.yml
@@ -108,7 +107,7 @@ argument_specs:
       gp_adapter: {type: str, required: false}
       gp_project: {type: str, required: true}
       gp_ref: {type: str, required: true}
-      gp_environment: {type: str, required: true, choices: [dev, staging, prod]}
+      gp_environment: {type: str, required: true, choices: [dev]}
       gp_request_id: {type: str, required: true}
       gp_platform: {type: dict, required: true}
 ```
@@ -124,7 +123,8 @@ job_template:
   playbook: playbooks/golden-path.yml
   execution_environment: ee-golden-path-platform
   ask_variables_on_launch: false
-  ask_inventory_on_launch: true
+  inventory: dev
+  ask_inventory_on_launch: false
   ask_credential_on_launch: false
   ask_limit_on_launch: false
   ask_execution_environment_on_launch: false
@@ -138,7 +138,7 @@ survey_spec:
     - {variable: gp_adapter, question_name: Adaptador, type: text, required: false}
     - {variable: gp_project, question_name: Proyecto, type: text, min: 1, max: 100, required: true}
     - {variable: gp_ref, question_name: Commit o tag, type: text, min: 1, max: 128, required: true}
-    - {variable: gp_environment, question_name: Ambiente, type: multiplechoice, choices: "dev\nstaging\nprod", required: true}
+    - {variable: gp_environment, question_name: Ambiente, type: multiplechoice, choices: "dev", required: true}
     - {variable: gp_request_id, question_name: ID de solicitud, type: text, min: 36, max: 36, required: true}
 ```
 
@@ -215,7 +215,7 @@ argument_specs:
       gp_environment:
         type: str
         required: true
-        choices: [dev, staging, prod]
+        choices: [dev]
       gp_request_id:
         type: str
         required: true
@@ -839,7 +839,7 @@ api:
   policy: standard
   rate_limit: 100
   authentication: jwt
-target_ref: gateway-prod
+target_ref: gateway-dev
 healthcheck:
   url: https://gateway-dev.example.com/health
   status_codes:
@@ -854,7 +854,7 @@ migration:
   tool: liquibase
   changelog: changelog/db.changelog-master.yaml
   contexts:
-  - prod
+  - dev
 target_ref: orders-primary
 rollback_policy: manual
 execution:
@@ -944,7 +944,7 @@ La validación debe limitar longitud y tipo de entradas, resolver rutas reales y
 
 ## Inventario por ambiente y Execution Environments
 
-Un job template puede recibir el inventario por ambiente desde la IDP mediante `ask_inventory_on_launch`; cada inventario permite RBAC y credenciales separadas. La guardia compara su ambiente declarado con `gp_environment` antes de conectar. Un inventario construido también es posible, pero reúne ambientes bajo un mismo control y depende más del filtrado.
+El job template usa el inventario dev fijo. La guardia rechaza cualquier otro ambiente antes de conectar. Los entornos staging y prod se agregarán después; el esquema conserva para prod la regla futura de SHA de 40 caracteres hexadecimales.
 
 La v2 usa un job template y un entorno de ejecución de plataforma para las cuatro familias.
 

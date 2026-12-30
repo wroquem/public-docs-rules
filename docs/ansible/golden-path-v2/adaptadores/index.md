@@ -155,7 +155,7 @@ api:
   policy: standard
   rate_limit: 100
   authentication: jwt
-target_ref: gateway-prod
+target_ref: gateway-dev
 healthcheck:
   url: https://gateway-dev.example.com/health
   status_codes:
@@ -176,7 +176,7 @@ migration:
   tool: liquibase
   changelog: changelog/db.changelog-master.yaml
   contexts:
-  - prod
+  - dev
 target_ref: orders-oracle
 rollback_policy: manual
 execution:
@@ -195,7 +195,7 @@ migration:
   tool: liquibase
   changelog: changelog/db.changelog-master.yaml
   contexts:
-  - prod
+  - dev
 target_ref: orders-primary
 rollback_policy: manual
 execution:

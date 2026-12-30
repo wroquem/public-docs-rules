@@ -48,6 +48,7 @@ def test_invalid_example(tmp_path: Path, change: str) -> None:
     assert validate_example(path)
 
 
+# Estas pruebas del esquema incluyen reglas reservadas para entornos futuros.
 @pytest.mark.parametrize(
     ("environment", "ref", "valid"),
     [
@@ -87,7 +88,7 @@ def test_adapter_presence_depends_on_family(family: str) -> None:
 
 
 @pytest.mark.parametrize(("ref", "returncode"), [("refs/tags/v1", 1), ("a" * 40, 0)])
-def test_request_preflight_production(ref: str, returncode: int) -> None:
+def test_future_schema_rule_for_production(ref: str, returncode: int) -> None:
     payload = {
         "request": {
             "gp_family": "k8s",

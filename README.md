@@ -17,3 +17,5 @@ Responsable: equipo de plataforma. Última revisión: 2026-12-17. Licencia: [CC 
 [Versiones anteriores: v1](docs/ansible/v1/README.md)
 
 `ansible-platform/` contiene la implementación v1, respaldada por el tag `golden-path-v1.0.0` y su Release. `ansible-platform-v2/` contiene la implementación v2.
+
+La v2 dispone únicamente del inventario `dev`.
