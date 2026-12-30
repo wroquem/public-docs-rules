@@ -71,5 +71,6 @@ def test_concurrency_configuration() -> None:
     navigator = yaml.safe_load((ROOT / "ansible-navigator.yml").read_text())
     image = navigator["ansible-navigator"]["execution-environment"]["image"]
     assert image == container["image"]
-    assert len(image.rsplit("@sha256:", 1)[1]) == 64
+    digest = image.rsplit("@sha256:", 1)[1]
+    assert len(digest) == 64 and set(digest) <= set("0123456789abcdef")
     assert set(container["resources"]) == {"requests", "limits"}
