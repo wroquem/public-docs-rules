@@ -22,13 +22,10 @@
         name: deploy_config_ops
         tasks_from: request
       vars:
-        deploy_config_ops_request:
-          gp_family: "{{ gp_family }}"
-          gp_project: "{{ gp_project }}"
-          gp_adapter: "{{ gp_adapter | default(omit, true) }}"
-          gp_ref: "{{ gp_ref }}"
-          gp_environment: "{{ gp_environment }}"
-          gp_request_id: "{{ gp_request_id }}"
+        deploy_config_ops_request: >-
+          {{ {'gp_family': gp_family, 'gp_project': gp_project, 'gp_ref': gp_ref,
+              'gp_environment': gp_environment, 'gp_request_id': gp_request_id}
+             | combine({'gp_adapter': gp_adapter} if gp_adapter | default('', true) else {}) }}
         deploy_config_ops_platform: "{{ gp_platform }}"
 
     - name: Entrada | Descargar solo .deploy/ con sparse checkout de SHA o tag y token de lectura

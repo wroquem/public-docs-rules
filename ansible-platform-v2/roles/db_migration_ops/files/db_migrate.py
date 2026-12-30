@@ -77,6 +77,7 @@ def validate(tool: str, history: str, request: dict[str, Any]) -> list[Path]:
     return sorted(paths, key=lambda path: version_key(parse(path)[1]))
 
 
+LOCK = "__lock__"
 USER = re.compile(r"[A-Za-z0-9_.$#@-]{1,128}")
 PASSWORD = re.compile(r"[A-Za-z0-9_.@#$%^&*+=!~-]{1,256}")
 
@@ -87,6 +88,25 @@ def credentials(request: dict[str, Any]) -> tuple[str, str]:
     if not USER.fullmatch(user) or not PASSWORD.fullmatch(password):
         raise ValueError("Credencial con caracteres no admitidos")
     return user, password
+
+
+def execute(
+    program: list[str], password: str, env: dict[str, str] | None, stdin: str | None
+) -> None:
+    """Run a client capturing bytes; redact the password before reporting."""
+    result = subprocess.run(
+        program,
+        input=stdin.encode() if stdin is not None else None,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    if result.returncode:
+        output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+        raise RuntimeError(
+            f"{program[0]} terminó con código {result.returncode}\n"
+            + output.replace(password, "***")[-2000:]
+        )
 
 
 def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> None:
@@ -100,7 +120,7 @@ def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> No
             database=request["database"],
         )
         env = dict(os.environ, FLYWAY_USER=user, FLYWAY_PASSWORD=password)
-        result = subprocess.run(
+        execute(
             [
                 "flyway",
                 f"-url={url}",
@@ -111,33 +131,22 @@ def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> No
                 "-outOfOrder=false",
                 "migrate",
             ],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
+            password,
+            env,
+            None,
         )
-        if result.returncode:
-            tail = (result.stdout + result.stderr).replace(password, "***")[-2000:]
-            raise RuntimeError(f"flyway terminó con código {result.returncode}\n{tail}")
 
 
-def bteq(request: dict[str, Any], text: str) -> None:
+def bteq(request: dict[str, Any], text: str, strict: bool = False) -> None:
     user, password = credentials(request)
     logon = f".LOGON {request['endpoint']}/{user},{password}\n"
-    result = subprocess.run(
+    mode = ".SET MAXERROR 1\n" if strict else ""
+    execute(
         ["bteq"],
-        input=".SET SESSION TRANSACTION BTET\n"
-        + logon
-        + ".SET MAXERROR 1\n"
-        + text
-        + ".LOGOFF\n.QUIT 0\n",
-        text=True,
-        capture_output=True,
-        check=False,
+        password,
+        None,
+        ".SET SESSION TRANSACTION BTET\n" + logon + mode + text + ".LOGOFF\n.QUIT 0\n",
     )
-    if result.returncode:
-        tail = (result.stdout + result.stderr).replace(password, "***")[-2000:]
-        raise RuntimeError(f"bteq terminó con código {result.returncode}\n{tail}")
 
 
 def applied_versions(
@@ -156,7 +165,31 @@ def applied_versions(
     rows = [row for row in rows if row != [""]]
     if any(len(row) != 4 or row[0] != "V" for row in rows):
         raise ValueError("Historial ilegible: fila con formato inesperado")
-    return {row[1]: (row[2], row[3]) for row in rows}
+    return {row[1]: (row[2], row[3]) for row in rows if row[1] != LOCK}
+
+
+def lock_bteq(history: str, request: dict[str, Any]) -> None:
+    """Take a database-side lock: the unique version key admits one holder."""
+    try:
+        bteq(
+            request,
+            f"INSERT INTO {history} (version, description, checksum, state) VALUES "
+            f"('{LOCK}', 'lock', '{'0' * 64}', 'locked');\n"
+            ".IF ERRORCODE <> 0 THEN .QUIT 8\n",
+        )
+    except RuntimeError as exc:
+        raise RuntimeError(
+            "No se obtuvo el bloqueo del historial: ejecución concurrente o "
+            "bloqueo huérfano que requiere revisión manual"
+        ) from exc
+
+
+def unlock_bteq(history: str, request: dict[str, Any]) -> None:
+    bteq(
+        request,
+        f"DELETE FROM {history} WHERE version = '{LOCK}' AND state = 'locked';\n"
+        ".IF ERRORCODE <> 0 THEN .QUIT 8\n",
+    )
 
 
 def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None:
@@ -170,6 +203,14 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
         ".IF ERRORCODE = 0 THEN .GOTO ready\n.IF ERRORCODE = 3803 THEN .GOTO ready\n"
         ".QUIT 8\n.LABEL ready\n",
     )
+    lock_bteq(history, request)
+    try:
+        apply_bteq(history, request, scripts)
+    finally:
+        unlock_bteq(history, request)
+
+
+def apply_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None:
     contents = {path: path.read_bytes() for path in scripts}
     digests = {
         path: hashlib.sha256(data).hexdigest() for path, data in contents.items()
@@ -191,15 +232,27 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
     for path in pending:
         match = parse(path)
         body = contents[path].decode("utf-8").rstrip() + "\n"
+        if any(line.lstrip().startswith(".") for line in body.splitlines()):
+            raise ValueError(f"El script {path.name} contiene comandos BTEQ")
+        if re.search(re.escape(history), body, re.IGNORECASE):
+            raise ValueError(f"El script {path.name} referencia la tabla de historial")
         bteq(
             request,
             f"INSERT INTO {history} (version, description, checksum, state) VALUES "
             f"('{match[1]}', '{match[2]}', '{digests[path]}', 'pending');\n"
             f".IF ERRORCODE <> 0 THEN .QUIT 8\n{body}"
             ".IF ERRORCODE <> 0 THEN .QUIT 8\n"
-            f"UPDATE {history} SET state = 'applied' WHERE version = '{match[1]}';\n"
-            ".IF ERRORCODE <> 0 THEN .QUIT 8\n",
+            f"UPDATE {history} SET state = 'applied' WHERE version = '{match[1]}' "
+            "AND state = 'pending';\n"
+            ".IF ERRORCODE <> 0 THEN .QUIT 8\n.IF ACTIVITYCOUNT <> 1 THEN .QUIT 8\n",
+            strict=True,
         )
+        applied[match[1]] = (digests[path], "applied")
+        if applied_versions(history, request) != applied:
+            raise RuntimeError(
+                f"El historial no coincide tras la versión {match[1]}: "
+                "falta o cambió alguna fila"
+            )
 
 
 def main(argv: list[str]) -> int:
