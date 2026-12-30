@@ -570,7 +570,7 @@ En `vars/deploy-k8s/dev.yml`, pasado con `--extra-vars @vars/deploy-k8s/dev.yml`
 | `deploy_k8s_cluster.credential_ref` | Sí | group_vars del inventario | `cluster` | Nombre de la credencial del clúster; obligatorio para token, oauth y client_cert. Los métodos exec_* están fuera del contrato. |
 | `deploy_k8s_connectivity_timeout` | Sí | Archivo de aplicación o variables guardadas por administradores | `30` | Tiempo de conectividad en segundos. |
 | `deploy_k8s_credentials` | Sí | group_vars del inventario | Diccionario | Credenciales resueltas fuera del rol. |
-| `deploy_k8s_credentials.<nombre>.type` | Sí | lookup en group_vars | `bearer` | Tipo bearer, basic o mtls. El nombre cumple `^[a-z][a-z0-9_]*$`. |
+| `deploy_k8s_credentials.<nombre>.type` | Sí | group_vars del inventario | `bearer` | Tipo bearer, basic o mtls. El nombre cumple `^[a-z][a-z0-9_]*$`. |
 | `deploy_k8s_credentials.<nombre>.token` | Según tipo | lookup en group_vars | Valor secreto | Obligatorio para bearer. |
 | `deploy_k8s_credentials.<nombre>.username`, `deploy_k8s_credentials.<nombre>.password` | Según tipo | Lookup o credencial AAP | Valores protegidos | Obligatorios para basic. |
 | `deploy_k8s_credentials.<nombre>.client_cert`, `deploy_k8s_credentials.<nombre>.client_key` | Según tipo | Lookup o credencial AAP | Rutas | Obligatorios para mtls. |

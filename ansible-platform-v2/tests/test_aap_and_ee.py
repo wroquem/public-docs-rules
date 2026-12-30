@@ -74,3 +74,26 @@ def test_concurrency_configuration() -> None:
     digest = image.rsplit("@sha256:", 1)[1]
     assert len(digest) == 64 and set(digest) <= set("0123456789abcdef")
     assert set(container["resources"]) == {"requests", "limits"}
+
+
+def test_dev_lock_is_the_shared_lease_with_minimal_rbac() -> None:
+    inventory = yaml.safe_load(
+        (ROOT / "inventories/dev/group_vars/all.yml").read_text()
+    )
+    backend = inventory["gp_platform"]["lock_backend"]
+    assert backend["type"] == "k8s_lease" and backend["ttl"] >= 3
+    documents = list(yaml.safe_load_all((ROOT / "rbac/lock.yml").read_text()))
+    role = next(doc for doc in documents if doc["kind"] == "Role")
+    binding = next(doc for doc in documents if doc["kind"] == "RoleBinding")
+    assert role["metadata"]["namespace"] == backend["namespace"]
+    assert all(
+        set(rule["verbs"]) == {"get", "create", "update"} for rule in role["rules"]
+    )
+    pod = yaml.safe_load(
+        yaml.safe_load((ROOT / "aap/container-group.yml").read_text())[
+            "container_group"
+        ]["pod_spec_override"]
+    )
+    subject = binding["subjects"][0]
+    assert subject["name"] == pod["spec"]["serviceAccountName"]
+    assert subject["namespace"] == pod["metadata"]["namespace"]

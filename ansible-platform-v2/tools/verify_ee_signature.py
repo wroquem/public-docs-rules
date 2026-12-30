@@ -3,9 +3,8 @@
 The image reference comes from ``ansible-navigator.yml`` and must equal the one
 in ``aap/container-group.yml``. Verification uses ``cosign verify --key`` on the
 immutable reference and checks that the signed payload names the same digest.
-With ``--exec`` the command runs only after a successful verification and must
-contain ``{image}``, replaced by the verified reference, so that it cannot use
-a different image than the one that was verified.
+With ``--run PLAYBOOK`` it then runs ``ansible-navigator`` itself, passing the
+verified reference as the image, so no other image can be used.
 """
 
 import argparse
@@ -22,7 +21,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = re.compile(r"^[A-Za-z0-9._:/-]+@(sha256:[0-9a-f]{64})$")
 PLACEHOLDER = "sha256:" + "0" * 64
-IMAGE_MARKER = "{image}"
 
 
 def navigator_image(root: Path = ROOT) -> str:
@@ -82,11 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--key", type=Path, required=True)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--allow-placeholder", action="store_true")
-    parser.add_argument("--exec", dest="command", nargs=argparse.REMAINDER)
-    args = parser.parse_args(argv)
-    if args.command is not None and not any(IMAGE_MARKER in p for p in args.command):
-        print(f"El comando debe incluir {IMAGE_MARKER}", file=sys.stderr)
-        return 1
+    parser.add_argument("--run", metavar="PLAYBOOK", help="playbook to run")
+    args, extra = parser.parse_known_args(argv)
     try:
         reference = validate(args.root, args.allow_placeholder)
         verify(reference, args.key)
@@ -94,8 +89,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Firma del EE no verificada: {exc}", file=sys.stderr)
         return 1
     print(f"Firma verificada: {reference}")
-    if args.command:
-        command = [part.replace(IMAGE_MARKER, reference) for part in args.command]
+    if args.run:
+        command = [
+            "ansible-navigator",
+            "run",
+            args.run,
+            "--eei",
+            reference,
+            "--pull-policy",
+            "missing",
+            *extra,
+        ]
         try:
             os.execvp(command[0], command)
         except OSError as exc:

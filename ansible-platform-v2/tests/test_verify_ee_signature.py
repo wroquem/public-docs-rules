@@ -73,25 +73,6 @@ def test_verified_signature_runs_cosign_with_the_digest_reference(
     assert call == ["verify", "--key", str(key(tmp_path)), IMAGE]
 
 
-def test_unsigned_image_is_rejected_and_command_does_not_run(
-    tree: Path, tmp_path: Path, cosign: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("FAKE_FAIL", "1")
-    marker = tmp_path / "ran"
-    code = main(
-        [
-            "--root",
-            str(tree),
-            "--key",
-            str(key(tmp_path)),
-            "--exec",
-            "touch",
-            str(marker),
-        ]
-    )
-    assert code == 1 and not marker.exists()
-
-
 def test_signature_for_another_digest_is_rejected(
     tree: Path, tmp_path: Path, cosign: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -120,32 +101,6 @@ def test_placeholder_digest_and_bad_key_are_rejected(
     assert not cosign.exists()
 
 
-def test_exec_runs_only_after_verification(
-    tree: Path, tmp_path: Path, cosign: Path
-) -> None:
-    marker = tmp_path / "ran"
-    script = ROOT / "tools/verify_ee_signature.py"
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(script),
-            "--root",
-            str(tree),
-            "--key",
-            str(key(tmp_path)),
-            "--exec",
-            "sh",
-            "-c",
-            f"echo $0 > {marker}",
-            "{image}",
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0 and marker.exists()
-
-
 def test_unreadable_cosign_output_fails() -> None:
     with pytest.raises(ValueError, match="ilegible"):
         signed_digests("not json")
@@ -153,10 +108,62 @@ def test_unreadable_cosign_output_fails() -> None:
     assert navigator_image().endswith(PLACEHOLDER)
 
 
-def test_exec_requires_the_image_marker_and_receives_the_verified_reference(
+def fake_navigator(tmp_path: Path) -> Path:
+    log = tmp_path / "navigator.log"
+    script = tmp_path / "bin/ansible-navigator"
+    script.write_text(
+        "#!/usr/bin/env python3\nimport sys, json\n"
+        f"open({str(log)!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    return log
+
+
+def test_run_executes_navigator_with_the_verified_image_only(
     tree: Path, tmp_path: Path, cosign: Path
 ) -> None:
-    arguments = ["--root", str(tree), "--key", str(key(tmp_path))]
-    assert main([*arguments, "--exec", "true"]) == 1
-    assert not cosign.exists()
-    assert main([*arguments, "--exec", "/nonexistent/binary", "{image}"]) == 1
+    log = fake_navigator(tmp_path)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools/verify_ee_signature.py"),
+            "--root",
+            str(tree),
+            "--key",
+            str(key(tmp_path)),
+            "--run",
+            "playbooks/golden-path.yml",
+            "--mode",
+            "stdout",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(log.read_text()) == [
+        "run",
+        "playbooks/golden-path.yml",
+        "--eei",
+        IMAGE,
+        "--pull-policy",
+        "missing",
+        "--mode",
+        "stdout",
+    ]
+
+
+def test_unsigned_image_never_reaches_navigator(
+    tree: Path, tmp_path: Path, cosign: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = fake_navigator(tmp_path)
+    monkeypatch.setenv("FAKE_FAIL", "1")
+    code = main(["--root", str(tree), "--key", str(key(tmp_path)), "--run", "p.yml"])
+    assert code == 1 and not log.exists()
+
+
+def test_missing_navigator_is_reported(
+    tree: Path, tmp_path: Path, cosign: Path
+) -> None:
+    arguments = ["--root", str(tree), "--key", str(key(tmp_path)), "--run", "p.yml"]
+    assert main(arguments) == 1

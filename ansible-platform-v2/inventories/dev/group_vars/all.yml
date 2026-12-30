@@ -6,15 +6,15 @@ gp_platform:
     orders:
       repository: https://git.example.com/projects/orders.git
       git_secret_ref: orders/git
-  # Para coordinación compartida, sustituir por:
+  # Lock compartido con Kubernetes Lease. Sin clúster (laboratorio), usar:
   # lock_backend:
-  #   type: k8s_lease
-  #   namespace: golden-path-locks
-  #   ttl: 300
-  #   kubeconfig: /ruta/credencial/kubeconfig  # Omitir para identidad in-cluster.
+  #   type: file_lease
+  #   path: /tmp/golden-path-locks/dev
   lock_backend:
-    type: file_lease
-    path: /tmp/golden-path-locks/dev
+    type: k8s_lease
+    namespace: golden-path-locks
+    ttl: 300
+    # kubeconfig: /ruta/credencial/kubeconfig  # Omitir para identidad in-cluster.
   # Registro central append-only; las llaves llegan por la credencial de AAP del registro.
   record_backend:
     type: s3
