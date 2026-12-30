@@ -1138,7 +1138,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
   roles:
     - strategy_deploy_k8s
 </code></pre>
-<h4 id="ejecutar-playbook">Ejecutar el playbook</h4>
+<a id="ejecutar-el-playbook"></a><h4 id="ejecutar-playbook">Ejecutar el playbook</h4>
 <p>Configura la conexión en el inventario y las variables de aplicación en <code>vars/deploy-k8s/dev.yml</code>. <code>ansible-navigator</code> toma la imagen y el entorno de <code>ansible-navigator.yml</code>; consulta <a href="#ee-comandos">Comandos de ejecución</a>.</p>
 <pre class="code" tabindex="0"><code class="language-bash">cd ansible-platform
 export ANSIBLE_SECRET_BACKEND=&quot;&lt;identificador-del-backend&gt;&quot;
@@ -2671,7 +2671,7 @@ env:
 </code></pre>
 <p>El rol resuelve la credencial definida en el inventario.</p>
 <h2>Ejemplo de ejecución del playbook deploy-k8s</h2>
-<p>Consulta <a href="#ejecutar-playbook">Ejecutar el playbook</a> para la llamada y el archivo completo.</p>
+<p>Consulta <a href="#ejecutar-el-playbook">Ejecutar el playbook</a> para la llamada y el archivo completo.</p>
 <p>El Golden Path tiene un único playbook, <code>playbooks/deploy-k8s.yml</code>, que despliega cualquier combinación de objetos de Kubernetes, con o sin renderizado Helm. Organiza los archivos así. El playbook recibe la conexión del inventario y las variables de aplicación mediante extra_vars.</p>
 <pre class="code" tabindex="0"><code class="language-text">inventories/dev/hosts.yml
 inventories/dev/group_vars/k8s_deploy_targets.yml

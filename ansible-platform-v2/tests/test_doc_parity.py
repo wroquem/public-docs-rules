@@ -113,6 +113,28 @@ def test_code_and_tables_do_not_hide_following_prose() -> None:
     assert parity.list_items(text) == [("T", ("ul",), "Elemento posterior.")]
 
 
+def test_link_destinations_and_order_are_checked() -> None:
+    md = "# T\n\n[Uno](one.md) y [Dos](https://example.com).\n\n`[no](example)`\n"
+    html = '<h1>T</h1><p><a href="one.html">Uno</a> y <a href="https://example.com">Dos</a>.</p><p><code>[no](example)</code></p>'
+    assert not parity.compare(md, html)
+    assert parity.normalize_link(
+        "https://example.com/guide.md"
+    ) != parity.normalize_link("https://example.com/guide.html")
+    assert any(
+        "enlaces" in item
+        for item in parity.compare(md, html.replace("one.html", "other.html"))
+    )
+
+
+def test_links_in_tables_and_reference_links_are_checked() -> None:
+    md = "# T\n\n| Referencia |\n| --- |\n| [Manual][manual] |\n\n[manual]: https://example.com/guide\n"
+    html = '<h1>T</h1><table><tr><th>Referencia</th></tr><tr><td><a href="https://example.com/guide">Manual</a></td></tr></table>'
+    assert parity.markdown_links(md) == parity.html_links(html)
+    assert parity.markdown_links(md) != parity.html_links(
+        html.replace("/guide", "/other")
+    )
+
+
 def test_table_with_shell_redirection_does_not_truncate_markdown() -> None:
     md = "# T\n\n| Comando |\n| --- |\n| `openssl s_client </dev/null \\| grep ok` |\n\nTexto posterior.\n\n- Elemento posterior.\n"
     rendered = parity.markdown_module(md)
