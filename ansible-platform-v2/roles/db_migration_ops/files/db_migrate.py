@@ -100,7 +100,16 @@ def safe_environment() -> dict[str, str]:
     """Do not expose other job credentials or ambient Flyway settings to clients."""
     return {
         key: os.environ[key]
-        for key in ("PATH", "LANG", "LC_ALL", "JAVA_HOME")
+        for key in (
+            "PATH",
+            "LANG",
+            "LC_ALL",
+            "JAVA_HOME",
+            "LD_LIBRARY_PATH",
+            "COPLIB",
+            "COPERR",
+            "NLSPATH",
+        )
         if key in os.environ
     }
 

@@ -94,6 +94,35 @@ def test_clients_do_not_inherit_other_secrets(monkeypatch: pytest.MonkeyPatch) -
     assert "FLYWAY_CLEANONVALIDATIONERROR" not in env
 
 
+def test_client_processes_receive_only_allowed_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "bin"
+    directory.mkdir()
+    log = tmp_path / "env.jsonl"
+    for program in ("flyway", "bteq"):
+        fake(
+            directory / program,
+            f"import json\nopen({str(log)!r}, 'a').write(json.dumps(dict(os.environ)) + '\\n')\n",
+        )
+    monkeypatch.setenv("PATH", f"{directory}:/usr/bin:/bin")
+    monkeypatch.setenv("ANSIBLE_SECRET_OTHER", "do-not-inherit")
+    monkeypatch.setenv("FLYWAY_CLEANONVALIDATIONERROR", "true")
+    monkeypatch.setenv("COPLIB", "/opt/teradata/lib")
+    files = scripts(tmp_path, ["V1__a.sql"])
+    data = request("postgresql", files)
+    module.run_flyway("hist", data, module.validate("flyway", "hist", data))
+    module.bteq(request("teradata", files), "SELECT 1;\n")
+    environments = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len(environments) == 2
+    for env in environments:
+        assert "ANSIBLE_SECRET_OTHER" not in env
+        assert "FLYWAY_CLEANONVALIDATIONERROR" not in env
+        assert env["COPLIB"] == "/opt/teradata/lib"
+    assert environments[0]["FLYWAY_USER"] == "svc"
+    assert "FLYWAY_PASSWORD" not in environments[1]
+
+
 def test_mongodb_uses_native_url_and_javascript_suffix(
     tmp_path: Path, bin_dir: Path
 ) -> None:
