@@ -2,12 +2,12 @@
 
 El catálogo contiene los 27 roles implementados: cinco estrategias, ocho adaptadores y catorce operaciones. El diseño separa la interfaz (capa 3), las estrategias y adaptadores (capa 2), y las operaciones atómicas (capa 1). La integración y los prerrequisitos de cada destino deben validarse antes de usar la plataforma.
 
-## Decisiones abiertas implementadas
+## Estado de las decisiones tomadas
 
-- **Firma OCI:** se exige `cosign` con clave pública administrada por plataforma y referencia inmutable por digest; se recomienda mantener esta política y verificar también las imágenes de ejecución. Véase `roles/artifact_ops/README.md`. Los ejemplos usan referencias inmutables; la clave pública de confianza se configura como restricción de plataforma.
+- **Firma OCI:** se exige `cosign` con clave pública administrada por plataforma y referencia inmutable por digest; la verificación previa de las imágenes de ejecución sigue pendiente. Véase `roles/artifact_ops/README.md`. Los ejemplos usan referencias inmutables; la clave pública de confianza se configura como restricción de plataforma.
 - **Locks:** el backend compartido `k8s_lease` coordina múltiples controladores y renueva el lease; `file_lease` queda para laboratorio y no renueva.
-- **Registro:** el backend actual es local; se recomienda almacenamiento persistente compartido y reconciliación de ejecuciones interrumpidas.
-- **Migraciones:** se delegan a un adaptador específico del motor; se recomienda probar su historial, concurrencia y recuperación antes de producción.
+- **Registro:** la entrega de eventos a un registro central append-only compatible con S3 está pendiente de implementación y pruebas.
+- **Migraciones:** se decidió Flyway Community para Oracle, PostgreSQL y MongoDB y BTEQ con historial propio para Teradata; la adaptación y sus pruebas siguen pendientes.
 - **Adaptadores:** solo Linux y base de datos usan `*_adapter_*`; Kubernetes y API llaman directamente a operaciones atómicas.
 - **AAP y entornos de ejecución:** se usan credenciales personalizadas, un job template y un entorno de plataforma.
 

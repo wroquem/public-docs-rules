@@ -986,8 +986,15 @@ execution:
 </tr>
 </tbody>
 </table></div>
-<h2 id="decisiones-abiertas">Decisiones abiertas</h2>
-<p>Queda por validar la entrega de credenciales, las herramientas de migración, el backend de locks, el registro y la política de firmas.</p>
+<h2 id="decisiones-tomadas">Decisiones tomadas</h2>
+<ul>
+<li><strong>Credenciales:</strong> los tipos personalizados del job template entregan credenciales con mínimo privilegio. Un playbook externo de secretos se reserva para un ciclo de vida independiente.</li>
+<li><strong>Migraciones:</strong> se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Pendiente: adaptar los contratos, ejemplos y ejecutables actuales, y verificar las integraciones de cada motor.</li>
+<li><strong>Locks:</strong> <code>k8s_lease</code> es el backend compartido; <code>file_lease</code> en desarrollo es solo laboratorio sin clúster.</li>
+<li><strong>Registro:</strong> se decidió un registro central append-only e inmutable en almacenamiento compatible con S3, alimentado por eventos del job. Pendiente: implementar y verificar la captura, entrega e inmutabilidad; <code>set_stats</code> no proporciona almacenamiento persistente.</li>
+<li><strong>Firmas:</strong> se decidió verificar con cosign los artefactos y la imagen del entorno de ejecución por digest antes de ejecutar. La verificación de artefactos existe; falta implementar y verificar la de la imagen del entorno.</li>
+<li><strong>Adaptadores:</strong> solo las familias Linux y base de datos usan nombres <code>familia_adapter_tecnologia</code>, en minúsculas, con segmentos alfanuméricos separados por guiones bajos. El checker valida nombres y tablas de despacho.</li>
+</ul>
 <h2 id="plan-docs-as-code">Plan Docs-as-Code</h2>
 <ol>
 <li>Actualizar el estándar y el reconocimiento de nombres acordado.</li>
