@@ -4,6 +4,7 @@ import json
 import re
 import sys
 import tarfile
+import textwrap
 from pathlib import Path
 from typing import Any
 
@@ -74,8 +75,6 @@ def check_markdown(path: Path) -> set[str]:
             index += 1
         if index == len(lines):
             found.add("bloque sin cierre")
-        import textwrap
-
         content = textwrap.dedent("\n".join(block))
         keys: set[str] = set()
         for match in re.finditer(
@@ -176,6 +175,34 @@ def check_template(root: Path) -> list[str]:
             "{{ lookup('ansible.builtin.file', playbook_dir ~ "
             "'/../vars/deploy-k8s/' ~ controller_vars_file) | from_yaml }}"
         )
+        options = {
+            f"ask_{name}_on_launch"
+            for name in (
+                "variables",
+                "inventory",
+                "limit",
+                "credential",
+                "tags",
+                "skip_tags",
+                "scm_branch",
+                "job_type",
+                "execution_environment",
+                "labels",
+                "forks",
+                "verbosity",
+                "diff_mode",
+                "timeout",
+                "instance_groups",
+                "job_slice_count",
+            )
+        }
+        if any(template.get(option) is not False for option in options):
+            raise ValueError("opciones de lanzamiento no desactivadas")
+        if any(
+            key.startswith("ask_") and key.endswith("_on_launch") and value is not False
+            for key, value in template.items()
+        ):
+            raise ValueError("opción de lanzamiento no permitida")
         if template.get("extra_vars") != expected:
             raise ValueError("origen de extra_vars no admitido")
         directory = root / "vars/deploy-k8s"
@@ -220,7 +247,9 @@ def check(root: Path) -> list[str]:
         "**/vars/**/*.json",
         "examples/**/*.json",
         "examples/**/*.tar.gz",
-        "**/README.md",
+        "README.md",
+        "tools/README.md",
+        "roles/*/README.md",
         "examples/**/*.md",
     ):
         paths.update(root.glob(pattern))

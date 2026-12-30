@@ -201,3 +201,24 @@ def test_guide_variable_examples_match_html() -> None:
     assert examples
     for example in examples:
         assert example.strip() in rendered
+
+
+def test_template_rejects_launch_override(tmp_path: Path) -> None:
+    root, _ = template_project(tmp_path)
+    path = root / "aap/job-template.yml"
+    original = path.read_text(encoding="utf-8")
+    path.write_text(
+        original.replace(
+            "ask_inventory_on_launch: false", "ask_inventory_on_launch: true"
+        ),
+        encoding="utf-8",
+    )
+    assert any("opciones de lanzamiento" in error for error in checker.check(root))
+    path.write_text(
+        original.replace(
+            "survey_enabled: true",
+            "ask_future_on_launch: true\n        survey_enabled: true",
+        ),
+        encoding="utf-8",
+    )
+    assert any("opción de lanzamiento" in error for error in checker.check(root))
