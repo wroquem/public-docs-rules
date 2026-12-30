@@ -5,7 +5,7 @@ api:
   policy: standard
   rate_limit: 100
   authentication: jwt
-target_ref: gateway-prod
+target_ref: gateway-dev
 healthcheck:
   url: https://gateway-dev.example.com/health
   status_codes:

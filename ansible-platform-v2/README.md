@@ -10,3 +10,5 @@ El catálogo contiene los 27 roles implementados: cinco estrategias, ocho adapta
 - **Migraciones:** se delegan a un adaptador específico del motor; se recomienda probar su historial, concurrencia y recuperación antes de producción.
 - **Adaptadores:** solo Linux y base de datos usan `*_adapter_*`; Kubernetes y API llaman directamente a operaciones atómicas.
 - **AAP y entornos de ejecución:** se usan credenciales personalizadas, un job template y un entorno de plataforma.
+
+La v2 dispone únicamente del inventario `dev`.

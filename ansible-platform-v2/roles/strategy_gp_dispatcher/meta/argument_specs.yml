@@ -19,7 +19,7 @@ argument_specs:
       gp_environment:
         type: str
         required: true
-        choices: [dev, staging, prod]
+        choices: [dev]
       gp_request_id:
         type: str
         required: true

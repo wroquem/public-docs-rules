@@ -40,7 +40,7 @@ api:
   authentication: jwt
 # Tipo: string; opcional; propósito: Selecciona un destino autorizado del inventario.
 # Formato: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud máxima 512.
-target_ref: gateway-prod
+target_ref: gateway-dev
 # Tipo: object; obligatorio; propósito: Configura la comprobación de salud del gateway.
 # Formato: Objeto con los campos indicados.
 healthcheck:

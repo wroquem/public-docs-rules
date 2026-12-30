@@ -14,7 +14,8 @@ def test_aap() -> None:
         assert "\u0068\u0061\u0072\u0062\u006f\u0072" not in text.lower()
         if "job_template" in data:
             assert data["job_template"]["ask_variables_on_launch"] is False
-            assert data["job_template"]["ask_inventory_on_launch"] is True
+            assert data["job_template"]["ask_inventory_on_launch"] is False
+            assert data["job_template"]["inventory"] == "dev"
     assert "ANSIBLE_SECRET_" in (ROOT / "aap/credential-types.yml").read_text()
 
 
@@ -42,6 +43,8 @@ def test_survey_includes_only_common_variables() -> None:
         question for question in questions if question["variable"] == "gp_adapter"
     )
     assert adapter["required"] is False
+    environment = next(q for q in questions if q["variable"] == "gp_environment")
+    assert environment["choices"].splitlines() == ["dev"]
 
 
 def test_concurrency_configuration() -> None:

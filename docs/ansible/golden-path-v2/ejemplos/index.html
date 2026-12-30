@@ -124,7 +124,7 @@ migration:
   tool: liquibase
   changelog: changelog/db.changelog-master.yaml
   contexts:
-  - prod
+  - dev
 target_ref: orders-primary
 rollback_policy: manual
 execution:
@@ -142,7 +142,7 @@ databaseChangeLog:
   - changeSet:
       id: 001-create-orders
       author: team
-      context: prod
+      context: dev
       changes:
         - createTable:
             tableName: orders
@@ -209,6 +209,45 @@ execution:
 db.orders.createIndex({ orderId: 1 }, { unique: true });
 </code></pre>
 <p><code>migration.tool: native</code> es ilustrativo y depende de la decisión abierta sobre herramientas. La ejecución nativa y el historial propio son opciones sujetas a diseño y prueba.</p>
+<h2 id="api">API</h2>
+<p>La definición OpenAPI es un recurso referenciado dentro de <code>.deploy/</code>.</p>
+<pre><code class="language-yaml"># .deploy/golden-path.yaml
+---
+apiVersion: goldenpath.example.com/v2alpha1
+kind: GoldenPathDeployment
+metadata:
+  name: orders
+spec:
+  family: api
+</code></pre>
+<pre><code class="language-yaml"># .deploy/api.yaml
+---
+api:
+  definition: openapi.yaml
+  route: /orders
+  policy: standard
+  rate_limit: 100
+  authentication: jwt
+target_ref: gateway-dev
+healthcheck:
+  url: https://gateway-dev.example.com/health
+  status_codes:
+  - 200
+  timeout: 30
+</code></pre>
+<pre><code class="language-yaml"># .deploy/openapi.yaml
+---
+openapi: 3.0.3
+info:
+  title: Orders API
+  version: 1.0.0
+paths:
+  /orders:
+    get:
+      responses:
+        &#x27;200&#x27;:
+          description: OK
+</code></pre>
 </main><dialog class="zoom-dialog" aria-label="Visor de diagramas"><div class="zoom-toolbar"><strong class="zoom-name"></strong><button type="button" data-action="in" aria-label="Acercar">+</button><button type="button" data-action="out" aria-label="Alejar">−</button><button type="button" data-action="reset">100%</button><button type="button" data-action="fit">Ajustar</button><button type="button" data-action="close">Cerrar</button></div><div class="zoom-stage"></div></dialog>
 <script>
 (() => {

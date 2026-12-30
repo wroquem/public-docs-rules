@@ -40,7 +40,7 @@ migration:
   changelog: changelog/db.changelog-master.yaml
   # Tipo: array; opcional; propósito: Selecciona los contextos del changelog.
   # Formato: elementos únicos; elementos: longitud mínima 1; longitud máxima 512.
-  contexts: [prod]
+  contexts: [dev]
 # Tipo: string; obligatorio; propósito: Selecciona un destino autorizado del inventario.
 # Formato: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud máxima 512.
 target_ref: orders-primary
