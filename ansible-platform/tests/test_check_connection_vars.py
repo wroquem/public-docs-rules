@@ -189,10 +189,6 @@ def test_guide_variable_examples_match_html() -> None:
     import re
 
     guide = checker.ROOT.parent / "docs/ansible/golden-path-deploy-k8s"
-    if not guide.exists():
-        import pytest
-
-        pytest.skip("La guía no está presente")
     markdown = guide.joinpath("index.md").read_text(encoding="utf-8")
     rendered = html.unescape(
         re.sub(r"<[^>]+>", "", guide.joinpath("index.html").read_text(encoding="utf-8"))
