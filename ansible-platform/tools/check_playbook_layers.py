@@ -1,5 +1,6 @@
 """Comprueba la estructura de los playbooks distribuidos."""
 
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -38,8 +39,16 @@ ALLOWED = frozenset(
 def check_playbook(path: Path) -> list[str]:
     """Devuelve los errores de estructura de un archivo YAML."""
     try:
-        content: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+        return check_content(path.read_text(encoding="utf-8"), str(path))
+    except OSError as exc:
+        return [f"{path}: no se puede leer el playbook: {exc}"]
+
+
+def check_content(text: str, path: str) -> list[str]:
+    """Valida el contenido de un playbook."""
+    try:
+        content: Any = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
         return [f"{path}: no se puede leer el playbook: {exc}"]
     if (
         not isinstance(content, list)
@@ -71,6 +80,34 @@ def check_playbook(path: Path) -> list[str]:
     return errors
 
 
+FENCE = re.compile(
+    r"^```(?:yaml|yml)\s*\n(.*?)^```\s*$", re.MULTILINE | re.DOTALL | re.IGNORECASE
+)
+PLAY = re.compile(r"^-\s*[\w.]+\s*:", re.MULTILINE)
+HOSTS = re.compile(r"^\s*(?:-\s*)?hosts\s*:", re.MULTILINE)
+
+
+def check_document(path: Path) -> list[str]:
+    """Revisa playbooks en bloques YAML sin confundir inventarios."""
+    errors: list[str] = []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        return [f"{path}: no se puede leer el documento: {exc}"]
+    for match in FENCE.finditer(text):
+        block = match.group(1)
+        if not PLAY.search(block) or not (
+            HOSTS.search(block) or "import_playbook:" in block
+        ):
+            continue
+        line = text.count("\n", 0, match.start()) + 1
+        # La copia histórica inmutable usa un marcador para el rol estratégico.
+        if path == ROOT / "docs/ansible/v1/golden-path-deploy-k8s/index.md":
+            block = block.replace("<rol_estrategico>", "strategy_ejemplo")
+        errors.extend(check_content(block, f"{path}:{line}"))
+    return errors
+
+
 def main() -> int:
     """Revisa los playbooks del repositorio."""
     errors: list[str] = []
@@ -82,6 +119,11 @@ def main() -> int:
             and "molecule" not in path.parts
         ):
             errors.extend(check_playbook(path))
+    documents = list((ROOT / "docs").rglob("*.md"))
+    for project in ("ansible-platform", "ansible-platform-v2"):
+        documents.extend((ROOT / project).glob("README*.md"))
+    for path in sorted(documents):
+        errors.extend(check_document(path))
     for error in errors:
         print(error, file=sys.stderr)
     return int(bool(errors))
