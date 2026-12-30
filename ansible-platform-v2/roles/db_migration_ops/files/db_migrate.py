@@ -89,6 +89,25 @@ def credentials(request: dict[str, Any]) -> tuple[str, str]:
     return user, password
 
 
+def execute(
+    program: list[str], password: str, env: dict[str, str] | None, stdin: str | None
+) -> None:
+    """Run a client capturing bytes; redact the password before reporting."""
+    result = subprocess.run(
+        program,
+        input=stdin.encode() if stdin is not None else None,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    if result.returncode:
+        output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+        raise RuntimeError(
+            f"{program[0]} terminó con código {result.returncode}\n"
+            + output.replace(password, "***")[-2000:]
+        )
+
+
 def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> None:
     user, password = credentials(request)
     with tempfile.TemporaryDirectory(prefix="gp-flyway-") as directory:
@@ -100,7 +119,7 @@ def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> No
             database=request["database"],
         )
         env = dict(os.environ, FLYWAY_USER=user, FLYWAY_PASSWORD=password)
-        result = subprocess.run(
+        execute(
             [
                 "flyway",
                 f"-url={url}",
@@ -111,33 +130,22 @@ def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> No
                 "-outOfOrder=false",
                 "migrate",
             ],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
+            password,
+            env,
+            None,
         )
-        if result.returncode:
-            tail = (result.stdout + result.stderr).replace(password, "***")[-2000:]
-            raise RuntimeError(f"flyway terminó con código {result.returncode}\n{tail}")
 
 
-def bteq(request: dict[str, Any], text: str) -> None:
+def bteq(request: dict[str, Any], text: str, strict: bool = False) -> None:
     user, password = credentials(request)
     logon = f".LOGON {request['endpoint']}/{user},{password}\n"
-    result = subprocess.run(
+    mode = ".SET MAXERROR 1\n" if strict else ""
+    execute(
         ["bteq"],
-        input=".SET SESSION TRANSACTION BTET\n"
-        + logon
-        + ".SET MAXERROR 1\n"
-        + text
-        + ".LOGOFF\n.QUIT 0\n",
-        text=True,
-        capture_output=True,
-        check=False,
+        password,
+        None,
+        ".SET SESSION TRANSACTION BTET\n" + logon + mode + text + ".LOGOFF\n.QUIT 0\n",
     )
-    if result.returncode:
-        tail = (result.stdout + result.stderr).replace(password, "***")[-2000:]
-        raise RuntimeError(f"bteq terminó con código {result.returncode}\n{tail}")
 
 
 def applied_versions(
@@ -191,14 +199,18 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
     for path in pending:
         match = parse(path)
         body = contents[path].decode("utf-8").rstrip() + "\n"
+        if re.search(re.escape(history), body, re.IGNORECASE):
+            raise ValueError(f"El script {path.name} referencia la tabla de historial")
         bteq(
             request,
             f"INSERT INTO {history} (version, description, checksum, state) VALUES "
             f"('{match[1]}', '{match[2]}', '{digests[path]}', 'pending');\n"
             f".IF ERRORCODE <> 0 THEN .QUIT 8\n{body}"
             ".IF ERRORCODE <> 0 THEN .QUIT 8\n"
-            f"UPDATE {history} SET state = 'applied' WHERE version = '{match[1]}';\n"
-            ".IF ERRORCODE <> 0 THEN .QUIT 8\n",
+            f"UPDATE {history} SET state = 'applied' WHERE version = '{match[1]}' "
+            "AND state = 'pending';\n"
+            ".IF ERRORCODE <> 0 THEN .QUIT 8\n.IF ACTIVITYCOUNT <> 1 THEN .QUIT 8\n",
+            strict=True,
         )
 
 

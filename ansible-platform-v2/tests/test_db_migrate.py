@@ -282,3 +282,43 @@ def test_bteq_session_mode_is_explicit(tmp_path: Path, bin_dir: Path) -> None:
         call["stdin"].startswith(".SET SESSION TRANSACTION BTET\n.LOGON")
         for call in calls(tmp_path)
     )
+
+
+def test_history_creation_tolerates_existing_table_and_update_is_counted(
+    tmp_path: Path, bin_dir: Path
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql"])
+    module.run_bteq("hist", data, paths)
+    first, *_, last = [call["stdin"] for call in calls(tmp_path)]
+    assert "CREATE MULTISET TABLE hist" in first and "MAXERROR" not in first
+    assert ".IF ACTIVITYCOUNT <> 1 THEN .QUIT 8" in last and "MAXERROR 1" in last
+
+
+def test_script_cannot_reference_the_history_table(
+    tmp_path: Path, bin_dir: Path
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    files = scripts(tmp_path, ["V1__a.sql"], "DELETE FROM Hist;")
+    data = {
+        "engine": "teradata",
+        "endpoint": "td.example.com",
+        "credential": CREDENTIAL,
+    }
+    paths = module.validate("bteq", "hist", dict(data, scripts=files))
+    with pytest.raises(ValueError, match="historial"):
+        module.run_bteq("hist", data, paths)
+
+
+def test_undecodable_output_is_redacted_without_crashing(
+    tmp_path: Path, bin_dir: Path
+) -> None:
+    fake(
+        bin_dir / "flyway",
+        "sys.stderr.buffer.write(b'\\xff\\xfe pw=' + os.environ['FLYWAY_PASSWORD'].encode())\nsys.exit(2)\n",
+    )
+    files = scripts(tmp_path, ["V1__a.sql"])
+    data = request("postgresql", files)
+    with pytest.raises(RuntimeError, match="código 2") as error:
+        module.run_flyway("hist", data, module.validate("flyway", "hist", data))
+    assert "s3cret" not in str(error.value)
