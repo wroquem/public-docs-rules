@@ -76,13 +76,15 @@ def verify(reference: str, key: Path) -> None:
         raise RuntimeError("La firma no corresponde al digest solicitado")
 
 
-def clean_environment() -> dict[str, str]:
-    """Drop navigator settings from the environment so the verified image rules."""
-    return {
+def clean_environment(root: Path) -> dict[str, str]:
+    """Use the trusted settings file and discard inherited navigator settings."""
+    env = {
         key: value
         for key, value in os.environ.items()
         if not key.startswith("ANSIBLE_NAVIGATOR")
     }
+    env["ANSIBLE_NAVIGATOR_CONFIG"] = str((root / "ansible-navigator.yml").resolve())
+    return env
 
 
 def check_extra(extra: list[str]) -> None:
@@ -90,6 +92,8 @@ def check_extra(extra: list[str]) -> None:
     expect_value = False
     for argument in extra:
         if expect_value:
+            if argument.startswith("-"):
+                raise ValueError("Falta el valor de una opción del navegador")
             expect_value = False
         elif argument.split("=", 1)[0] in ALLOWED:
             expect_value = "=" not in argument
@@ -128,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             *extra,
         ]
         try:
-            os.execvpe(command[0], command, clean_environment())
+            os.execvpe(command[0], command, clean_environment(args.root))
         except OSError as exc:
             print(f"No se pudo ejecutar el comando: {exc}", file=sys.stderr)
             return 1
