@@ -7,7 +7,7 @@ El catálogo contiene los 27 roles implementados: cinco estrategias, ocho adapta
 - **Firma OCI:** se exige `cosign` con clave pública administrada por plataforma y referencia inmutable por digest; la verificación previa de las imágenes de ejecución sigue pendiente. Véase `roles/artifact_ops/README.md`. Los ejemplos usan referencias inmutables; la clave pública de confianza se configura como restricción de plataforma.
 - **Locks:** el backend compartido `k8s_lease` coordina múltiples controladores y renueva el lease; `file_lease` queda para laboratorio y no renueva.
 - **Registro:** la entrega de eventos a un registro central append-only compatible con S3 está pendiente de implementación y pruebas.
-- **Migraciones:** se decidió Flyway Community para Oracle, PostgreSQL y MongoDB y BTEQ con historial propio para Teradata; la adaptación y sus pruebas siguen pendientes.
+- **Migraciones:** Flyway Community para Oracle, PostgreSQL y MongoDB y BTEQ con tabla propia de versión y checksum para Teradata, mediante el migrador de referencia `roles/db_migration_ops/files/db_migrate.py`; probado con ejecutables falsos, falta validar cada motor real.
 - **Adaptadores:** solo Linux y base de datos usan `*_adapter_*`; Kubernetes y API llaman directamente a operaciones atómicas.
 - **AAP y entornos de ejecución:** se usan credenciales personalizadas, un job template y un entorno de plataforma.
 

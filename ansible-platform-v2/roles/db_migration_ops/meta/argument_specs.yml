@@ -11,9 +11,8 @@ argument_specs:
             type: str
             required: true
             choices:
-            - liquibase
+            - flyway
             - bteq
-            - native
           scripts:
             type: list
             elements: path

@@ -132,10 +132,9 @@ spec:
 database_type: relational
 engine: postgresql
 migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - dev
+  tool: flyway
+  scripts:
+  - migrations/V1__create_orders.sql
 target_ref: orders-primary
 rollback_policy: manual
 execution:
@@ -143,34 +142,12 @@ execution:
   history: orders_migration_history
 ```
 
-```yaml
-# .deploy/changelog/db.changelog-master.yaml
-databaseChangeLog:
-  - include:
-      file: changelog/001-create-orders.yaml
-      relativeToChangelogFile: false
+```sql
+-- .deploy/migrations/V1__create_orders.sql
+CREATE TABLE orders (id BIGINT NOT NULL PRIMARY KEY);
 ```
 
-```yaml
-# .deploy/changelog/001-create-orders.yaml
-databaseChangeLog:
-  - changeSet:
-      id: 001-create-orders
-      author: team
-      context: dev
-      changes:
-        - createTable:
-            tableName: orders
-            columns:
-              - column:
-                  name: id
-                  type: BIGINT
-                  constraints: {primaryKey: true, nullable: false}
-      rollback:
-        - dropTable: {tableName: orders}
-```
-
-El ejemplo muestra la forma de un changelog, no decide la herramienta de migración. La ruta de búsqueda es `.deploy/` y se verifican todas las inclusiones.
+Flyway Community aplica los scripts `V<versión>__<descripción>.sql` en orden numérico y valida su checksum antes de migrar. La ruta de búsqueda es `.deploy/`.
 
 ## Teradata
 
@@ -192,7 +169,7 @@ engine: teradata
 migration:
   tool: bteq
   scripts:
-  - migrations/001-create-orders.sql
+  - migrations/V1__create_orders.sql
 target_ref: orders-warehouse
 rollback_policy: manual
 execution:
@@ -201,11 +178,11 @@ execution:
 ```
 
 ```sql
--- .deploy/migrations/001-create-orders.sql
+-- .deploy/migrations/V1__create_orders.sql
 CREATE TABLE orders (id BIGINT NOT NULL PRIMARY KEY);
 ```
 
-`migration.tool: bteq` es ilustrativo y depende de la decisión abierta sobre herramientas. BTEQ no aporta historial de migraciones: el diseño necesita una tabla propia de versión y checksum.
+BTEQ no mantiene historial: el migrador crea la tabla `execution.history` con versión, descripción, checksum SHA-256 y fecha, rechaza un checksum modificado y registra una versión solo después de ejecutar su script sin error.
 
 ## MongoDB
 
@@ -225,9 +202,9 @@ spec:
 database_type: nonrelational
 engine: mongodb
 migration:
-  tool: native
+  tool: flyway
   scripts:
-  - migrations/001-create-index.js
+  - migrations/V1__create_orders.js
 target_ref: orders-document
 rollback_policy: manual
 execution:
@@ -236,11 +213,11 @@ execution:
 ```
 
 ```javascript
-// .deploy/migrations/001-create-index.js
-db.orders.createIndex({ orderId: 1 }, { unique: true });
+// .deploy/migrations/V1__create_orders.js
+db.createCollection("orders");
 ```
 
-`migration.tool: native` es ilustrativo y depende de la decisión abierta sobre herramientas. La ejecución nativa y el historial propio son opciones sujetas a diseño y prueba.
+Flyway Community ejecuta los scripts JavaScript versionados y conserva su historial en la colección `execution.history`.
 
 ## API
 

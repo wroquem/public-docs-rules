@@ -1,6 +1,4 @@
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
-# Decisión abierta: herramienta de migración por motor
 - name: Validar tipo y motor
   ansible.builtin.assert:
     that:
@@ -13,10 +11,11 @@
     name: db_migration_ops
     tasks_from: migrate
   vars:
-    db_migration_ops_migration: >-
-      {{ database_config.migration | combine({'scripts': database_config.migration.scripts
-      | default([database_config.migration.changelog | default('')])}) }}
+    db_migration_ops_migration: "{{ database_config.migration }}"
     db_migration_ops_command: "{{ database_target.command }}"
-    db_migration_ops_connection: "{{ database_target | combine(gp_credentials) }}"
+    db_migration_ops_connection: >-
+      {{ {'engine': database_config.engine, 'endpoint': database_target.endpoint,
+      'port': database_target.port | default(none), 'database': database_target.database | default(none),
+      'credential': gp_credentials[database_target.credential_ref]} }}
     db_migration_ops_history: "{{ database_target.history }}"
   no_log: true

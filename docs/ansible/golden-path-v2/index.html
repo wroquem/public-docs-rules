@@ -842,17 +842,16 @@ healthcheck:
 database_type: relational
 engine: postgresql
 migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - dev
+  tool: flyway
+  scripts:
+  - migrations/V1__create_orders.sql
 target_ref: orders-primary
 rollback_policy: manual
 execution:
   command: /usr/local/bin/db-migrate
   history: orders_migration_history
 </code></pre>
-<p><code>migration.tool</code> es ilustrativo y depende de la decisión abierta sobre herramientas.</p>
+<p>Los scripts de migración son versionados (<code>V&lt;versión&gt;__&lt;descripción&gt;.sql</code>) y se ejecutan con Flyway Community; Teradata usa BTEQ.</p>
 <p>La familia API solo publica en el gateway; el backend se despliega con K8s o Linux. La IDP encadena primero el despliegue del backend, después su prueba de salud y finalmente la publicación de la API. La familia Linux realiza preflight, guarda una versión anterior y, ante fallo, solicita rollback al mismo adaptador; limpia temporales en <code>always</code>. Por ejemplo, el adaptador WebLogic valida EAR/WAR y destino, recibe una credencial ya resuelta, verifica firma y digest, llama a <code>weblogic_ops</code> y propaga el fallo; la familia decide la recuperación.</p>
 <h3 id="migraciones-de-base-de-datos">Migraciones de base de datos</h3>
 <p>La familia cambia esquemas y datos en motores existentes, no instala bases. Despacha en dos niveles, sin otra capa de roles:</p>
@@ -865,38 +864,39 @@ execution:
     mongodb: database_adapter_mongodb
 </code></pre>
 <p>Se valida que grupo, motor e índice coincidan y que el adaptador exista antes de invocarlo. La migración corre una vez por base, no por host. No se revierte automáticamente un cambio destructivo: se prefiere expandir y luego contraer, detener ante fallo y registrar el estado para una corrección o rollback aprobado.</p>
-<p>La herramienta queda abierta; evaluar licencias, compatibilidad, control de historial, mantenimiento y pruebas de los cambios reales:</p>
+<p>La herramienta está decidida y su ejecutable de referencia es <code>db_migrate.py</code> (rol <code>db_migration_ops</code>):</p>
 <div class="tw"><table>
 <thead>
 <tr>
-<th>Opción</th>
+<th>Motor</th>
+<th>Herramienta</th>
 <th>Alcance y condición</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Liquibase Community 5.x</td>
-<td>FSL-1.1-ALv2, no open source según OSI; cada versión pasa a Apache 2.0 dos años después de publicarse. Las extensiones actuales <code>liquibase-mongodb</code> y <code>liquibase-teradata</code> usan FSL. Aceptar FSL es una opción.</td>
-</tr>
-<tr>
-<td>Liquibase 4.33.0</td>
-<td>Publicado el 9 de julio de 2025 bajo Apache 2.0. Fijarlo exige asumir su mantenimiento y verificar la licencia de extensiones compatibles.</td>
-</tr>
-<tr>
+<td>Oracle, PostgreSQL</td>
 <td>Flyway Community</td>
-<td>Apache 2.0; su lista incluye Oracle, PostgreSQL y MongoDB, no Teradata. Comprobar capacidades y edición para cada operación.</td>
-</tr>
-<tr>
-<td>Teradata nativo</td>
-<td>BTEQ ejecuta DDL/SQL y TPT realiza cargas; no mantienen historial de migraciones. Una tabla propia debe registrar versión y checksum.</td>
+<td>Apache 2.0. Ejecuta scripts SQL versionados <code>V&lt;versión&gt;__&lt;descripción&gt;.sql</code>, valida checksums y no usa <code>clean</code> ni migraciones fuera de orden.</td>
 </tr>
 <tr>
 <td>MongoDB</td>
-<td>Extensión <code>liquibase-mongodb</code>, Flyway, herramienta nativa o migraciones propias. MongoDB Server usa SSPL.</td>
+<td>Flyway Community</td>
+<td>Apache 2.0. Ejecuta scripts JavaScript versionados <code>V&lt;versión&gt;__&lt;descripción&gt;.js</code>. MongoDB Server usa SSPL; es una licencia del motor, no de la herramienta.</td>
+</tr>
+<tr>
+<td>Teradata</td>
+<td>BTEQ nativo</td>
+<td>BTEQ ejecuta el SQL y no mantiene historial: el migrador crea una tabla propia con versión, checksum SHA-256 y fecha, rechaza checksums modificados y registra una versión solo si su script terminó sin error.</td>
+</tr>
+<tr>
+<td>Liquibase 5</td>
+<td>Rechazado</td>
+<td>Su licencia FSL-1.1-ALv2 no es una licencia aprobada por OSI.</td>
 </tr>
 </tbody>
 </table></div>
-<p>La lista de Community 5.0 sí incluye Teradata Database; el soporte efectivo con Community 5.x y la compatibilidad de la extensión deben validarse con una prueba. Los drivers y clientes administrativos requieren revisión de licencia antes de incluirlos en el EE. No se elige una herramienta en este diseño.</p>
+<p>Los drivers y clientes administrativos (<code>flyway</code>, <code>bteq</code>) requieren revisión de licencia antes de incluirlos en el EE; la integración con cada motor real debe validarse en el entorno.</p>
 <h2 id="credenciales-resueltas-fuera-del-golden-path">Credenciales resueltas fuera del Golden Path</h2>
 <p>Un plano externo resuelve usuarios, contraseñas y tokens antes de la ejecución y entrega valores listos para usar. Golden Path no consulta gestores de secretos ni ejecuta su ciclo de vida. <code>.deploy/</code> contiene únicamente referencias autorizadas, nunca valores; la correspondencia entre referencia, destino y valor la controla la plataforma. El token Git también llega resuelto con alcance de solo lectura.</p>
 <div class="tw"><table>
@@ -989,7 +989,7 @@ execution:
 <h2 id="decisiones-tomadas">Decisiones tomadas</h2>
 <ul>
 <li><strong>Credenciales:</strong> los tipos personalizados del job template entregan credenciales con mínimo privilegio. Un playbook externo de secretos se reserva para un ciclo de vida independiente.</li>
-<li><strong>Migraciones:</strong> se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Pendiente: adaptar los contratos, ejemplos y ejecutables actuales, y verificar las integraciones de cada motor.</li>
+<li><strong>Migraciones:</strong> se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Implementado: esquemas, ejemplos, adaptadores y el migrador de referencia <code>db_migrate.py</code>, con pruebas que usan ejecutables falsos; falta validar la integración con cada motor real.</li>
 <li><strong>Locks:</strong> <code>k8s_lease</code> es el backend compartido; <code>file_lease</code> en desarrollo es solo laboratorio sin clúster.</li>
 <li><strong>Registro:</strong> se decidió un registro central append-only e inmutable en almacenamiento compatible con S3, alimentado por eventos del job. Pendiente: implementar y verificar la captura, entrega e inmutabilidad; <code>set_stats</code> no proporciona almacenamiento persistente.</li>
 <li><strong>Firmas:</strong> se decidió verificar con cosign los artefactos y la imagen del entorno de ejecución por digest antes de ejecutar. La verificación de artefactos existe; falta implementar y verificar la de la imagen del entorno.</li>

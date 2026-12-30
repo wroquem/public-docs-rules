@@ -1,0 +1,202 @@
+"""Exercise the reference migrator with fake Flyway and BTEQ executables."""
+
+import importlib.util
+import json
+import stat
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+spec = importlib.util.spec_from_file_location(
+    "db_migrate",
+    Path(__file__).resolve().parents[1] / "roles/db_migration_ops/files/db_migrate.py",
+)
+assert spec and spec.loader
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+
+CREDENTIAL = json.dumps({"username": "svc", "password": "s3cret"})
+
+
+def fake(path: Path, body: str) -> None:
+    path.write_text("#!/usr/bin/env python3\nimport os, sys\n" + body)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+def scripts(tmp_path: Path, names: list[str], text: str = "SELECT 1;") -> list[str]:
+    result = []
+    for name in names:
+        path = tmp_path / name
+        path.write_text(text)
+        result.append(str(path))
+    return result
+
+
+def request(engine: str, files: list[str]) -> dict[str, Any]:
+    return {
+        "engine": engine,
+        "endpoint": "db.example.com",
+        "port": 5432,
+        "database": "orders",
+        "credential": CREDENTIAL,
+        "scripts": files,
+    }
+
+
+@pytest.fixture
+def bin_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    directory = tmp_path / "bin"
+    directory.mkdir()
+    monkeypatch.setenv("PATH", f"{directory}:/usr/bin:/bin")
+    monkeypatch.setenv("GP_FAKE_LOG", str(tmp_path / "calls.jsonl"))
+    return directory
+
+
+def calls(tmp_path: Path) -> list[dict[str, Any]]:
+    log = tmp_path / "calls.jsonl"
+    return (
+        [json.loads(line) for line in log.read_text().splitlines()]
+        if log.exists()
+        else []
+    )
+
+
+def test_flyway_uses_environment_for_credentials(tmp_path: Path, bin_dir: Path) -> None:
+    fake(
+        bin_dir / "flyway",
+        "import json\nfiles = sorted(os.listdir([a for a in sys.argv if a.startswith('-locations')][0].split(':', 1)[1]))\n"
+        "open(os.environ['GP_FAKE_LOG'], 'a').write(json.dumps({'argv': sys.argv[1:], 'user': os.environ['FLYWAY_USER'], 'password': os.environ['FLYWAY_PASSWORD'], 'files': files}) + '\\n')\n",
+    )
+    files = scripts(tmp_path, ["V2__more.sql", "V1__create_orders.sql"])
+    module.run_flyway(
+        "hist",
+        request("postgresql", files),
+        module.validate("flyway", "hist", request("postgresql", files)),
+    )
+    [call] = calls(tmp_path)
+    assert call["files"] == ["V1__create_orders.sql", "V2__more.sql"]
+    assert "-url=jdbc:postgresql://db.example.com:5432/orders" in call["argv"]
+    assert "-table=hist" in call["argv"] and "-cleanDisabled=true" in call["argv"]
+    assert (call["user"], call["password"]) == ("svc", "s3cret")
+    assert "s3cret" not in json.dumps(call["argv"])
+
+
+@pytest.mark.parametrize(
+    ("tool", "engine", "name", "message"),
+    [
+        ("liquibase", "oracle", "V1__a.sql", "inválido"),
+        ("bteq", "oracle", "V1__a.sql", "incompatible"),
+        ("flyway", "teradata", "V1__a.sql", "incompatible"),
+        ("flyway", "oracle", "V1__a.js", "Script inválido"),
+        ("flyway", "mongodb", "V1__a.sql", "Script inválido"),
+        ("flyway", "oracle", "001-create.sql", "Script inválido"),
+    ],
+)
+def test_validate_rejects_invalid_contract(
+    tmp_path: Path, tool: str, engine: str, name: str, message: str
+) -> None:
+    files = scripts(tmp_path, [name])
+    with pytest.raises(ValueError, match=message):
+        module.validate(tool, "hist", request(engine, files))
+
+
+def test_validate_rejects_bad_connection_and_duplicates(tmp_path: Path) -> None:
+    files = scripts(tmp_path, ["V1__a.sql"])
+    for key, value in [
+        ("endpoint", "a b"),
+        ("port", 0),
+        ("database", "a;b"),
+        ("port", True),
+    ]:
+        bad = dict(request("oracle", files), **{key: value})
+        with pytest.raises(ValueError):
+            module.validate("flyway", "hist", bad)
+    with pytest.raises(ValueError, match="Historial"):
+        module.validate("flyway", "bad name", request("oracle", files))
+    other = tmp_path / "x"
+    other.mkdir()
+    twin = scripts(other, ["V1__a.sql"])
+    with pytest.raises(ValueError, match="duplicada"):
+        module.validate("flyway", "hist", request("oracle", files + twin))
+    with pytest.raises(ValueError, match="al menos"):
+        module.validate("flyway", "hist", request("oracle", []))
+
+
+def test_versions_sort_numerically(tmp_path: Path) -> None:
+    files = scripts(tmp_path, ["V10__c.sql", "V2__b.sql", "V1.5__a.sql"])
+    ordered = module.validate("flyway", "hist", request("oracle", files))
+    assert [path.name for path in ordered] == ["V1.5__a.sql", "V2__b.sql", "V10__c.sql"]
+
+
+BTEQ = """import json
+stdin = sys.stdin.read()
+open(os.environ['GP_FAKE_LOG'], 'a').write(json.dumps({'stdin': stdin, 'argv': sys.argv[1:]}) + '\\n')
+if 'EXPORT REPORT FILE' in stdin:
+    path = stdin.split('EXPORT REPORT FILE = ', 1)[1].split('\\n', 1)[0]
+    open(path, 'w').write(os.environ.get('GP_FAKE_APPLIED', ''))
+"""
+
+
+def teradata(tmp_path: Path, names: list[str]) -> tuple[dict[str, Any], list[Path]]:
+    files = scripts(tmp_path, names, "CREATE TABLE t (id INT);")
+    data: dict[str, Any] = {
+        "engine": "teradata",
+        "endpoint": "td.example.com",
+        "credential": CREDENTIAL,
+        "scripts": files,
+    }
+    return data, module.validate("bteq", "hist", data)
+
+
+def test_bteq_creates_history_and_records_checksum(
+    tmp_path: Path, bin_dir: Path
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql", "V2__b.sql"])
+    module.run_bteq("hist", data, paths)
+    texts = [call["stdin"] for call in calls(tmp_path)]
+    assert "CREATE MULTISET TABLE hist" in texts[0]
+    assert all(call["argv"] == [] for call in calls(tmp_path))
+    inserts = [text for text in texts if "INSERT INTO hist" in text]
+    assert len(inserts) == 2
+    assert module.checksum(paths[0]) in inserts[0] and "'1'" in inserts[0]
+    assert ".LOGON td.example.com/svc,s3cret" in texts[0]
+
+
+def test_bteq_skips_applied_and_rejects_changed_checksum(
+    tmp_path: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql", "V2__b.sql"])
+    monkeypatch.setenv("GP_FAKE_APPLIED", f"V|1|{module.checksum(paths[0])}\n")
+    module.run_bteq("hist", data, paths)
+    inserts = [c["stdin"] for c in calls(tmp_path) if "INSERT INTO hist" in c["stdin"]]
+    assert len(inserts) == 1 and "'2'" in inserts[0]
+    monkeypatch.setenv("GP_FAKE_APPLIED", "V|1|" + "0" * 64 + "\n")
+    with pytest.raises(ValueError, match="Checksum modificado"):
+        module.run_bteq("hist", data, paths)
+
+
+def test_bteq_rejects_pending_before_applied(
+    tmp_path: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql", "V3__c.sql"])
+    monkeypatch.setenv("GP_FAKE_APPLIED", f"V|3|{module.checksum(paths[1])}\n")
+    with pytest.raises(ValueError, match="anterior"):
+        module.run_bteq("hist", data, paths)
+
+
+def test_bteq_failure_stops_before_recording(tmp_path: Path, bin_dir: Path) -> None:
+    fake(bin_dir / "bteq", BTEQ + "if 'CREATE TABLE t' in stdin:\n    sys.exit(8)\n")
+    data, paths = teradata(tmp_path, ["V1__a.sql"])
+    with pytest.raises(Exception, match="bteq"):
+        module.run_bteq("hist", data, paths)
+    [call] = [c for c in calls(tmp_path) if "CREATE TABLE t" in c["stdin"]]
+    text = call["stdin"]
+    assert text.index(".IF ERRORCODE <> 0 THEN .QUIT 8") < text.index(
+        "INSERT INTO hist"
+    )

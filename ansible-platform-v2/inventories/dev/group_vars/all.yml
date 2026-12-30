@@ -113,6 +113,8 @@ gp_platform:
           credential_ref: orders/database
           database_lock_key: dev/orders-oracle
           endpoint: orders-oracle-dev.example.com
+          port: 1521
+          database: ORDERS
           allowed_commands:
           - /usr/local/bin/db-migrate
           allowed_histories:
@@ -122,6 +124,8 @@ gp_platform:
           credential_ref: orders/database
           database_lock_key: dev/orders-primary
           endpoint: orders-primary-dev.example.com
+          port: 5432
+          database: orders
           allowed_commands:
           - /usr/local/bin/db-migrate
           allowed_histories:
@@ -140,6 +144,8 @@ gp_platform:
           credential_ref: orders/database
           database_lock_key: dev/orders-document
           endpoint: orders-document-dev.example.com
+          port: 27017
+          database: orders
           allowed_commands:
           - /usr/local/bin/db-migrate
           allowed_histories:

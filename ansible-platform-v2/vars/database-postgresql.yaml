@@ -33,14 +33,13 @@ engine: postgresql
 # Formato: Objeto con los campos indicados.
 migration:
   # Tipo: string; obligatorio; propósito: Selecciona la herramienta de migración.
-  # Formato: Solo liquibase.
-  tool: liquibase
-  # Tipo: string; obligatorio; propósito: Identifica el changelog dentro de .deploy/.
-  # Formato: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud máxima 512.
-  changelog: changelog/db.changelog-master.yaml
-  # Tipo: array; opcional; propósito: Selecciona los contextos del changelog.
-  # Formato: elementos únicos; elementos: longitud mínima 1; longitud máxima 512.
-  contexts: [dev]
+  # Formato: Solo flyway.
+  tool: flyway
+  # Tipo: array; obligatorio; propósito: Enumera los scripts versionados dentro de .deploy/.
+  # mínimo de elementos 1; elementos únicos; elementos: longitud mínima 1;
+  # Formato: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)([A-Za-z0-9][A-Za-z0-9._-]*/)*V[0-9]+(\.[0-9]+)*__[A-Za-z0-9_]+\.sql$;
+  # Formato: longitud máxima 512.
+  scripts: [migrations/V1__create_orders.sql]
 # Tipo: string; obligatorio; propósito: Selecciona un destino autorizado del inventario.
 # Formato: Expresión: ^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$; longitud mínima 1; longitud máxima 512.
 target_ref: orders-primary

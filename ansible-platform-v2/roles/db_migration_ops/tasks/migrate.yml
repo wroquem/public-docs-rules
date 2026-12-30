@@ -1,14 +1,11 @@
 ---
-# Decisión abierta: herramienta de migración por motor
-- name: Ejecutar migraciones con el adaptador seleccionado
+- name: Ejecutar migraciones con el migrador autorizado
   ansible.builtin.command:
     argv:
       - "{{ db_migration_ops_command }}"
       - "{{ db_migration_ops_migration.tool }}"
       - "{{ db_migration_ops_history }}"
-    stdin: >-
-      {{ {'connection': db_migration_ops_connection, 'scripts': db_migration_ops_migration.scripts,
-      'contexts': db_migration_ops_migration.contexts | default([])} | to_json }}
+    stdin: "{{ db_migration_ops_connection | combine({'scripts': db_migration_ops_migration.scripts}) | to_json }}"
     stdin_add_newline: true
   changed_when: true
   no_log: true
