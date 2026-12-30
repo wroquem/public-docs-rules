@@ -242,6 +242,31 @@ strategy_gp_dispatcher_dispatch:
 `roles/strategy_gp_dispatcher/tasks/main.yml`
 ```yaml
 ---
+- name: Entrada | Validar credencial del registro sin exponerla
+  ansible.builtin.set_fact:
+    __gp_record_credential_valid: >-
+      {{ gp_record_credentials is defined and gp_record_credentials is mapping
+         and gp_record_credentials.access_key | default('') | string | length > 0
+         and gp_record_credentials.secret_key | default('') | string | length > 0 }}
+  no_log: true
+  run_once: true
+
+- name: Entrada | Exigir credencial del registro
+  ansible.builtin.assert:
+    that: __gp_record_credential_valid | bool
+    fail_msg: Se requiere la credencial de registro con ambas llaves no vacías.
+    quiet: true
+  run_once: true
+
+- name: Entrada | Exigir ID del job de AAP para el registro
+  ansible.builtin.assert:
+    that:
+      - awx_job_id is defined
+      - (awx_job_id | string) is match('^[A-Za-z0-9_-]{1,40}$')
+    fail_msg: El registro requiere un ID de job de AAP válido.
+    quiet: true
+  run_once: true
+
 - name: Entrada | Inicializar estado
   ansible.builtin.set_fact:
     __gp_dispatcher_status: failed
@@ -343,6 +368,7 @@ strategy_gp_dispatcher_dispatch:
         deploy_record_ops_credentials: "{{ gp_record_credentials }}"
         deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
       run_once: true
+      no_log: true
 
     - name: Entrada | Ejecutar familia k8s
       ansible.builtin.include_role:
@@ -461,6 +487,7 @@ strategy_gp_dispatcher_dispatch:
             deploy_record_ops_credentials: "{{ gp_record_credentials }}"
             deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
           run_once: true
+          no_log: true
       rescue:
         - name: Entrada | Registrar fallo de publicación
           ansible.builtin.set_fact:
@@ -969,7 +996,7 @@ El JT permite concurrencia. El backend compartido `k8s_lease` coordina ejecucion
 
 ## Auditoría y registro de despliegue
 
-Registrar inicio y fin con ID de solicitud, actor autenticado por la IDP, proyecto, familia, adaptador, ambiente, commit resuelto, digest de artefacto y EE, ID del job AAP, tiempos, resultado y rollback. Publicar resultados mediante `set_stats` para consulta de la IDP y enviarlos al registro central append-only, sin secretos: `deploy_record_ops` crea un objeto por evento (`<prefijo>/<ID de solicitud>/0001-started.json` y `0002-result.json`) con `If-None-Match`, sin sobrescribir ni borrar, con llaves de una credencial de AAP propia. El registro y la limpieza deben contemplar fallos y cancelaciones.
+El objetivo es registrar también el actor autenticado por la IDP, los digests del artefacto y del EE, tiempos y rollback; esos campos y la captura de cancelaciones todavía no están implementados. Actualmente `deploy_record_ops` envía inicio y fin con solicitud, proyecto, familia, adaptador, ambiente, commit, ID, usuario y plantilla del job AAP y hora. Solicita crear objetos `<prefijo>/<ID de solicitud>/<ID del job>/0001-started.json` y `0002-result.json` con `If-None-Match`; la inmutabilidad depende del almacenamiento. `set_stats` publica el resultado a la IDP.
 
 Los datos se seleccionan mediante una lista permitida, sin serializar variables completas, referencias sensibles ni mensajes de módulos que puedan contener credenciales. Registrar fases fallidas y resultado de recuperación sin copiar el error bruto. El actor debe proceder de identidad autenticada y no de texto elegido por quien solicita. La reconciliación identifica jobs interrumpidos y conserva su trazabilidad.
 
@@ -989,7 +1016,7 @@ Los datos se seleccionan mediante una lista permitida, sin serializar variables 
 - **Migraciones:** se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Implementado: esquemas, ejemplos, adaptadores y el migrador de referencia `db_migrate.py`, con pruebas que usan ejecutables falsos; falta validar la integración con cada motor real.
 - **Locks:** `k8s_lease` es el backend compartido y el del inventario dev, con el namespace `golden-path-locks`, TTL de 300 segundos y los permisos mínimos de `rbac/lock.yml`; `file_lease` queda solo para laboratorio sin clúster. Implementado y probado con una API en memoria; falta validar contra un clúster real.
 - **Registro:** registro central append-only en almacenamiento compatible con S3, alimentado por los eventos de inicio y fin del job de AAP. Implementado: `record_event.py` crea un objeto por evento con `If-None-Match` y firma SigV4, con pruebas contra un servidor local; la inmutabilidad (denegar borrado, bloqueo de objetos) y la integración con el almacenamiento real se validan en el entorno. `set_stats` solo publica el resultado a la IDP.
-- **Firmas:** Sigstore cosign con clave pública administrada por la plataforma verifica los artefactos y la imagen del entorno de ejecución por digest antes de ejecutar. Implementado: `artifact_ops` verifica antes de descargar y `tools/verify_ee_signature.py` exige el mismo digest en el navegador y el container group, rechaza etiquetas y el digest de ejemplo, y comprueba que el payload firmado nombre ese digest; pruebas con un `cosign` falso, falta validar contra el registro y la clave reales y reforzar en el clúster con una política de admisión.
+- **Firmas:** `artifact_ops` verifica los artefactos antes de descargarlos. `tools/verify_ee_signature.py` permite verificar por digest la imagen de ejemplo, pero su uso es manual: AAP y el navegador pueden ejecutarse sin él. Faltan la verificación del EE configurado en AAP, una política de admisión obligatoria y pruebas contra el registro y la clave reales.
 - **Adaptadores:** solo las familias Linux y base de datos usan nombres `familia_adapter_tecnologia`, en minúsculas, con segmentos alfanuméricos separados por guiones bajos. El checker valida nombres y tablas de despacho.
 
 ## Plan Docs-as-Code

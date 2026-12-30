@@ -153,7 +153,8 @@ def test_append_signs_and_creates_immutable_object(server: tuple[str, Store]) ->
     assert module.append(backend(endpoint), event(), NOW) == "created"
     [(path, body)] = store.objects.items()
     assert (
-        path == "/gp-records/dev/11111111-2222-3333-4444-555555555555/0001-started.json"
+        path
+        == "/gp-records/dev/11111111-2222-3333-4444-555555555555/42/0001-started.json"
     )
     document = json.loads(body)
     assert document["recorded_at"] == "2026-12-30T15:00:00Z"
@@ -230,7 +231,10 @@ def test_backend_validation(change: dict[str, str], message: str) -> None:
         ({"request_id": "a/b"}, "request_id"),
         ({"project": "UPPER"}, "project"),
         ({"commit": "xyz"}, "commit"),
-        ({"job_user": "a b;c"}, "job_user"),
+        ({"job_user": "alice\nother"}, "job_user"),
+        ({"job_user": "alice\u202eother"}, "job_user"),
+        ({"job_template": "job\u2028other"}, "job_template"),
+        ({"job_id": ""}, "job_id"),
         ({"request_id": ""}, "request_id"),
     ],
 )
@@ -244,13 +248,45 @@ def test_only_allowlisted_fields_are_stored() -> None:
     assert set(module.build(extra)) == set(module.FIELDS)
 
 
+def test_retry_in_new_job_records_an_independent_outcome(
+    server: tuple[str, Store],
+) -> None:
+    endpoint, store = server
+    module.append(backend(endpoint), event("started"), NOW)
+    module.append(backend(endpoint), event("failed"), NOW)
+    retry_start = dict(
+        event("started"),
+        job_id="43",
+        job_user="alice+ops@example.org",
+        job_template="Deployment (dev): retry",
+    )
+    retry_result = dict(retry_start, event="succeeded")
+    module.append(backend(endpoint), retry_start, NOW)
+    module.append(backend(endpoint), retry_result, NOW)
+    assert len(store.objects) == 4
+
+
+def test_signed_requests_do_not_follow_redirects() -> None:
+    handler = module.NoRedirect()
+    assert (
+        handler.redirect_request(
+            None, None, 302, "redirect", {}, "https://other.example"
+        )
+        is None
+    )
+
+
 def test_dispatcher_records_start_and_finish_with_backend() -> None:
     text = (ROOT / "roles/strategy_gp_dispatcher/tasks/main.yml").read_text()
     assert (
         text.count('deploy_record_ops_backend: "{{ gp_platform.record_backend }}"') == 2
     )
-    assert text.count('deploy_record_ops_credentials: "{{ gp_record_credentials }}"') == 2
+    assert (
+        text.count('deploy_record_ops_credentials: "{{ gp_record_credentials }}"') == 2
+    )
     assert "Se requiere la credencial de registro con ambas llaves no vacías" in text
+    assert "awx_job_id is defined" in text
+    assert "El registro requiere un ID de job de AAP válido" in text
     platform = yaml.safe_load((ROOT / "inventories/dev/group_vars/all.yml").read_text())
     record = platform["gp_platform"]["record_backend"]
     assert record["endpoint"].startswith("https://")
@@ -273,15 +309,21 @@ def test_registry_credentials_are_injected_only_for_the_record_task() -> None:
         (ROOT / "roles/deploy_record_ops/tasks/append.yml").read_text()
     )[0]
     assert set(task["environment"]) == {"GP_RECORD_ACCESS_KEY", "GP_RECORD_SECRET_KEY"}
-    assert task["environment"]["GP_RECORD_ACCESS_KEY"] == "{{ deploy_record_ops_credentials.access_key }}"
-    assert task["environment"]["GP_RECORD_SECRET_KEY"] == "{{ deploy_record_ops_credentials.secret_key }}"
+    assert (
+        task["environment"]["GP_RECORD_ACCESS_KEY"]
+        == "{{ deploy_record_ops_credentials.access_key }}"
+    )
+    assert (
+        task["environment"]["GP_RECORD_SECRET_KEY"]
+        == "{{ deploy_record_ops_credentials.secret_key }}"
+    )
     assert task["no_log"] is True
     assert all(field["secret"] for field in registry["inputs"]["fields"])
     others = [item for item in types if item is not registry]
     assert not any("GP_RECORD" in json.dumps(item) for item in others)
 
 
-def test_a_request_cannot_record_both_final_outcomes(server: tuple[str, Store]) -> None:
+def test_a_job_cannot_record_both_final_outcomes(server: tuple[str, Store]) -> None:
     endpoint, store = server
     module.append(backend(endpoint), event("succeeded"), NOW)
     with pytest.raises(module.Conflict):

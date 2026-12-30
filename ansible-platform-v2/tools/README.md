@@ -21,4 +21,4 @@ python ansible-platform-v2/tools/verify_ee_signature.py --key /etc/golden-path/e
   --run ansible-platform-v2/playbooks/golden-path.yml
 ```
 
-El pipeline que aplica `aap/` debe ejecutarlo antes de aprovisionar el container group, y las estaciones que usen `ansible-navigator` antes de iniciar el navegador. AAP descarga la imagen por su cuenta: reforzar la verificación en el clúster con una política de admisión de Sigstore es una medida adicional que la plataforma debe configurar. Las pruebas usan un `cosign` falso; la verificación contra el registro y la clave reales debe hacerse en el entorno.
+El pipeline que aplica `aap/` debe ejecutarlo antes de aprovisionar el container group, y las estaciones que usen `ansible-navigator` antes de iniciar el navegador. Actualmente el uso de esta herramienta es manual y puede omitirse. AAP descarga la imagen por su cuenta y el objeto de EE configurado en el controlador debe verificarse independientemente; falta imponer la firma mediante una política de admisión en el clúster. Las pruebas usan un `cosign` falso; la verificación contra el registro y la clave reales debe hacerse en el entorno.

@@ -100,7 +100,11 @@ def test_family_contract(index: Path, use_template: bool, tmp_path: Path) -> Non
     )
     assert not ArgumentSpecValidator(arguments).validate(supplied).errors.messages
     dispatcher = load_yaml(ROOT / "roles/strategy_gp_dispatcher/tasks/main.yml")
-    tasks = dispatcher[1]["block"]
+    tasks = next(
+        task["block"]
+        for task in dispatcher
+        if task.get("name") == "Entrada | Ejecución auditada"
+    )
     family_task = next(
         task
         for task in tasks
