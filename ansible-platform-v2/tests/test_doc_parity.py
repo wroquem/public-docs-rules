@@ -30,7 +30,8 @@ HTML = """<h1>Title</h1>
 
 def test_all_guides_have_matching_html() -> None:
     assert parity.pairs()
-    assert not parity.validate()
+    errors = parity.validate()
+    assert not errors, "\n".join(errors)
 
 
 def test_matching_pair_is_accepted() -> None:

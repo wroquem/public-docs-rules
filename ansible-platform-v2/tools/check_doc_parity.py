@@ -9,6 +9,7 @@ import html
 import re
 import sys
 from html.parser import HTMLParser
+from itertools import zip_longest
 from pathlib import Path
 
 import markdown  # type: ignore[import-untyped]
@@ -230,8 +231,9 @@ def compare(markdown: str, document: str) -> list[str]:
         ("lista", list_items(rendered), list_items(document)),
     ):
         if source != target:
+            first = next((a, b) for a, b in zip_longest(source, target) if a != b)
             errors.append(
-                f"{name}: Markdown y HTML difieren en contenido, orden o sección"
+                f"{name}: Markdown {str(first[0])[:180]} / HTML {str(first[1])[:180]}"
             )
     return errors
 
