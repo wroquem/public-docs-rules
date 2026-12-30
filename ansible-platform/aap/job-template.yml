@@ -23,6 +23,13 @@
         playbook: playbooks/deploy-k8s.yml
         extra_vars: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../vars/deploy-k8s/' ~ controller_vars_file) | from_yaml }}"
         ask_variables_on_launch: false
+        ask_inventory_on_launch: false
+        ask_limit_on_launch: false
+        ask_credential_on_launch: false
+        ask_tags_on_launch: false
+        ask_skip_tags_on_launch: false
+        ask_scm_branch_on_launch: false
+        ask_job_type_on_launch: false
         survey_enabled: true
         survey_spec:
           name: Aplicación
