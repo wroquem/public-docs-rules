@@ -92,7 +92,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>Las variables operativas obligatorias se declaran con <code>required: true</code> en <code>meta/argument_specs.yml</code>, nunca en <code>defaults/</code>. Los puntos de entrada alternativos con <code>tasks_from</code> tienen su propia especificación. Solo Linux y base de datos tienen adaptadores. Kubernetes y API llaman directamente a roles atómicos. <code>vars/</code> solo admite tablas de despacho cerradas o constantes internas declaradas explícitamente en la lista permitida del checker; los valores operativos, de entorno o de cliente vienen desde afuera y son obligatorios en el argument spec.</p>
+<p>Las variables operativas obligatorias se declaran con <code>required: true</code> en <code>meta/argument_specs.yml</code>, nunca en <code>defaults/</code>. Los puntos de entrada alternativos con <code>tasks_from</code> tienen su propia especificación. Solo Linux y base de datos tienen adaptadores. Sus nombres siguen <code>familia_adapter_tecnologia</code>, en minúsculas y con segmentos alfanuméricos separados por guiones bajos; el checker valida la convención. Kubernetes y API llaman directamente a roles atómicos. <code>vars/</code> solo admite tablas de despacho cerradas o constantes internas declaradas explícitamente en la lista permitida del checker; los valores operativos, de entorno o de cliente vienen desde afuera y son obligatorios en el argument spec.</p>
 <p>El playbook propuesto conserva el patrón de guardia de inventario:</p>
 <pre><code class="language-yaml">---
 - name: Golden Path
@@ -613,7 +613,7 @@ strategy_gp_linux_dispatch:
 <h3 id="linux_adapter_weblogic">linux_adapter_weblogic</h3>
 <p><code>roles/linux_adapter_weblogic/tasks/main.yml</code></p>
 <pre><code class="language-yaml">---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Convención: familia_adapter_tecnologia, validada por el checker
 - name: WebLogic | Validar artefacto y destino
   ansible.builtin.assert:
     that:
@@ -660,7 +660,7 @@ strategy_gp_linux_dispatch:
 <p>El adaptador devuelve el fallo a la familia, que es la única que ejecuta el rollback mediante <code>linux_adapter_weblogic/tasks/rollback.yml</code>. Para WebSphere o WebLogic, la familia conserva una copia de la ruta autorizada y entrega su ubicación al comando de rollback.
 <code>roles/linux_adapter_weblogic/meta/argument_specs.yml</code></p>
 <pre><code class="language-yaml">---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Convención: familia_adapter_tecnologia, validada por el checker
 argument_specs:
   main:
     short_description: Despliega un EAR o WAR en WebLogic
@@ -681,7 +681,7 @@ argument_specs:
 <p>El punto de entrada de recuperación usa la misma credencial ya entregada y restaura el snapshot; su contrato <code>rollback</code> aparece arriba.</p>
 <pre><code class="language-yaml"># linux_adapter_weblogic/tasks/rollback.yml
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Convención: familia_adapter_tecnologia, validada por el checker
 - name: WebLogic | Restaurar snapshot
   ansible.builtin.include_role:
     name: weblogic_ops

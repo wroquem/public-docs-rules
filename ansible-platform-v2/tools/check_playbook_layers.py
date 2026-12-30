@@ -17,6 +17,7 @@ DISPATCH_ROLES = {
     "strategy_gp_dispatcher": "strategy_gp_",
     **{f"strategy_gp_{family}": f"{family}_adapter_" for family in ADAPTER_FAMILIES},
 }
+ADAPTER_NAME = re.compile(r"(?:linux|database)_adapter_[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 SECRET = re.compile(r"gp_credentials|token|secret|password|kubeconfig", re.IGNORECASE)
 
 
@@ -52,11 +53,8 @@ def validate(root: Path = ROOT) -> list[str]:
             or role.name.endswith("_ops")
         ):
             errors.append(f"{role}: unrecognized layer")
-        if (
-            "_adapter_" in role.name
-            and role.name.split("_adapter_", 1)[0] not in ADAPTER_FAMILIES
-        ):
-            errors.append(f"{role}: adapters allowed only in multitechnology families")
+        if "_adapter_" in role.name and not ADAPTER_NAME.fullmatch(role.name):
+            errors.append(f"{role}: invalid adapter name or multitechnology family")
         for path in (role / "vars").rglob("*.yml"):
             inspect_role_vars(
                 yaml.safe_load(path.read_text()), role.name, roles, path, errors
