@@ -1,181 +1,498 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Golden Path v2 para principiantes</title><style>body{max-width:72rem;margin:auto;padding:1rem;font:16px/1.6 system-ui,sans-serif;color:#1f2430}a{color:#244f99}code{background:#f2f4f7}h2{border-bottom:2px solid #244f99}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #c9ced8;padding:7px;text-align:left;vertical-align:top}th{background:#eef1f6}pre{background:#1f2430;color:#fff;padding:14px;overflow:auto}pre code{background:none;color:inherit}blockquote{background:#fff7e0;border-left:4px solid #805800;margin:12px 0;padding:6px 14px}</style></head><body><main>
-<h1>Golden Path v2 para principiantes</h1>
+<h1>Golden Path v2 para principiantes: el nivel playbook</h1>
 <p><a href="index.html">Golden Path v2</a> · <a href="../../../index.html">Inicio</a> · <a href="guia-principiantes.md">Versión Markdown</a></p>
-<p>Esta guía explica la v2 con palabras sencillas. Cada idea trae una analogía y un ejemplo tomado del repositorio. Todo lo que se describe existe en <code>ansible-platform-v2/</code>. Lo que aún no está hecho se marca como <strong>pendiente</strong>. Los datos de los ejemplos son ficticios.</p>
-<h2>1. Qué es, en una frase</h2>
-<p>El Golden Path v2 es una sola puerta de entrada en Ansible Automation Platform (AAP) que recibe una solicitud de despliegue, comprueba que sea válida y segura, y la ejecuta de la misma forma para cuatro familias: <code>k8s</code>, <code>linux</code>, <code>api</code> y <code>database</code>.</p>
-<p><strong>Analogía:</strong> es la ventanilla única de un banco. Llegas con un formulario, siempre la misma ventanilla, y detrás de ella cada trámite sigue su propio procedimiento.</p>
-<h2>2. Las piezas</h2>
+<p>Esta guía explica cómo se escribe y se corre un despliegue con el Golden Path v2 <strong>a nivel de playbook</strong>: los archivos de <code>ansible-platform-v2/</code>, uno por uno. Usa frases cortas, una analogía por idea y ejemplos tomados del repositorio. Los datos son ficticios.</p>
+<blockquote>
+<p><strong>Fuera de esta guía:</strong> los job templates, Ansible Automation Platform (AAP) y el Execution Environment existen y se describen en el <a href="index.html">diseño v2</a> y en <a href="../../../ansible-platform-v2/aap/README.md"><code>aap/README.md</code></a>.</p>
+</blockquote>
+<p>Cada afirmación se comprobó contra el código el 2026-12-30, con <code>ansible-core 2.22.1</code> (la versión fijada en <code>requirements-dev.txt</code>) y Helm 3.17.3. Las salidas que se muestran son reales. Lo que no está implementado, o no funciona hoy, se marca como <strong>pendiente</strong>.</p>
+<h2>Estado verificado: léelo primero</h2>
+<p>Al ejecutar el ejemplo <code>k8s</code> de punta a punta aparecen tres problemas. Están descritos en el lugar donde ocurren.</p>
 <table>
 <thead>
 <tr>
-<th>Pieza</th>
-<th>Qué hace</th>
+<th>#</th>
+<th>Problema</th>
+<th>Dónde se explica</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Sin <code>gp_adapter</code> (familias <code>k8s</code> y <code>api</code>), la primera validación falla: <code>Object of type '_OmitType' is not JSON serializable</code>.</td>
+<td>Sección 6</td>
+</tr>
+<tr>
+<td>2</td>
+<td>El modo <code>--check</code> falla en la validación de la solicitud.</td>
+<td>Sección 6</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>helm lint</code> y <code>helm template</code> rechazan <code>values.schema.json</code>: <code>pattern must be a valid regex</code>.</td>
+<td>Sección 8</td>
+</tr>
+</tbody>
+</table>
+<p>Mientras no se corrijan, ninguna ejecución <code>k8s</code> termina en éxito. Para mostrar salidas reales, las secciones 5 a 7 usan una copia del repositorio con el problema 1 corregido (una línea quitada). Lo que no se pudo probar (un clúster real, OpenShift) lo dice el texto.</p>
+<h2>El mapa: tres capas</h2>
+<pre><code class="language-mermaid">flowchart TD
+  P[Capa 3: playbook golden-path.yml] --&gt; D[Capa 2: strategy_gp_dispatcher]
+  D --&gt; S[Capa 2: strategy_gp_k8s]
+  S --&gt; O1[Capa 1: credentials_ops]
+  S --&gt; O2[Capa 1: k8s_ops]
+  S --&gt; O3[Capa 1: artifact_ops]
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Capa</th>
+<th>Qué contiene</th>
 <th>Analogía</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>IDP (plataforma de desarrolladores)</td>
-<td>Pide el despliegue. Solo habla con la API de AAP.</td>
-<td>El cliente que llena el formulario.</td>
+<td>3</td>
+<td>El playbook: la puerta de entrada.</td>
+<td>El mostrador.</td>
 </tr>
 <tr>
-<td>Job template (JT)</td>
-<td>Plantilla de AAP <code>golden-path-platform</code>. Define qué playbook corre y qué preguntas (survey) se hacen.</td>
-<td>El formulario impreso, con casillas fijas.</td>
+<td>2</td>
+<td>Estrategias (<code>strategy_gp_*</code>) y adaptadores (<code>*_adapter_*</code>). Deciden el orden y la recuperación.</td>
+<td>El jefe de cocina.</td>
 </tr>
 <tr>
-<td>Survey</td>
-<td>Las seis preguntas del formulario: <code>gp_family</code>, <code>gp_adapter</code>, <code>gp_project</code>, <code>gp_ref</code>, <code>gp_environment</code>, <code>gp_request_id</code>.</td>
-<td>Las casillas del formulario.</td>
-</tr>
-<tr>
-<td>Execution Environment (EE)</td>
-<td>Imagen de contenedor con Ansible, colecciones y Helm. Es donde corre el playbook.</td>
-<td>Una cocina equipada, siempre igual.</td>
-</tr>
-<tr>
-<td>Container group</td>
-<td>Grupo de AAP que lanza un pod nuevo con la imagen del EE por cada job. Se llama <code>golden-path-containers</code>. Hay un grupo de respaldo con VMs: <code>golden-path-vms</code>.</td>
-<td>Una cocina nueva y limpia para cada pedido.</td>
-</tr>
-<tr>
-<td>Playbook <code>golden-path.yml</code></td>
-<td>Un play con un solo rol: el dispatcher.</td>
-<td>La ventanilla.</td>
-</tr>
-<tr>
-<td>Dispatcher (<code>strategy_gp_dispatcher</code>)</td>
-<td>Valida, descarga la configuración, toma el lock, elige la familia y cierra. En el repo se llama dispatcher; no existe un componente llamado "lanzador".</td>
-<td>El cajero que revisa el formulario y pasa el trámite al área correcta.</td>
-</tr>
-<tr>
-<td>Estrategia de familia (<code>strategy_gp_k8s</code>, <code>strategy_gp_linux</code>, <code>strategy_gp_api</code>, <code>strategy_gp_database</code>)</td>
-<td>Dirige el despliegue de su familia y decide la recuperación.</td>
-<td>El jefe de cada área.</td>
-</tr>
-<tr>
-<td>Roles <code>*_ops</code></td>
-<td>Operaciones pequeñas y reutilizables: <code>lock_ops</code>, <code>credentials_ops</code>, <code>k8s_ops</code>...</td>
-<td>Las herramientas del taller.</td>
-</tr>
-<tr>
-<td>Lock (<code>lock_ops</code>)</td>
-<td>Evita que dos despliegues pisen lo mismo a la vez.</td>
-<td>El letrero de "ocupado" en un baño.</td>
-</tr>
-<tr>
-<td>Registro (<code>deploy_record_ops</code>)</td>
-<td>Anota el inicio y el resultado de la ejecución.</td>
-<td>El cuaderno de visitas.</td>
-</tr>
-<tr>
-<td>Firma (<code>cosign</code>)</td>
-<td>Comprueba que un artefacto es auténtico antes de usarlo.</td>
-<td>El sello de lacre de una carta.</td>
+<td>1</td>
+<td>Roles atómicos (<code>*_ops</code>). Hacen una sola cosa.</td>
+<td>Las herramientas: cuchillo, olla, horno.</td>
 </tr>
 </tbody>
 </table>
-<p>Las capas son tres. La capa 3 es el playbook. La capa 2 son el dispatcher, las estrategias y los adaptadores. La capa 1 son los roles <code>*_ops</code>. Solo Linux y base de datos tienen adaptadores (por ejemplo <code>linux_adapter_weblogic</code>). Kubernetes y API llaman directo a los roles <code>*_ops</code>.</p>
-<p>El playbook completo es este:</p>
-<pre><code class="language-yaml"># ansible-platform-v2/playbooks/golden-path.yml
+<p>Un adaptador existe solo para Linux y base de datos (<code>linux_adapter_python</code>, <code>database_adapter_oracle</code>...). Kubernetes y API llaman directo a los roles <code>*_ops</code>. Lo dice <code>roles/README.md</code> y lo exige el checker <code>tools/check_playbook_layers.py</code> (<code>ADAPTER_FAMILIES = {linux, database}</code>).</p>
+<h2>1. El playbook delgado</h2>
+<p>Este es el archivo completo:</p>
+<pre><code class="language-yaml"># playbooks/golden-path.yml
+---
 - name: Golden Path
   hosts: localhost,all
   gather_facts: false
   roles:
     - strategy_gp_dispatcher
 </code></pre>
-<h2>3. El viaje de una ejecución</h2>
-<p>Ejemplo: desplegar la app <code>orders</code> en Kubernetes, en <code>dev</code>.</p>
-<pre><code>flowchart TD
-  A[IDP lanza el JT por la API de AAP] --&gt; B[AAP crea un pod con el EE]
-  B --&gt; C[Guardia de inventario]
-  C --&gt; D[Validar la solicitud]
-  D --&gt; E[Descargar .deploy/ de Git]
-  E --&gt; F[Leer y validar la configuración]
-  F --&gt; G[Tomar el lock]
-  G --&gt; H[Registrar inicio]
-  H --&gt; I[Estrategia de la familia: helm]
-  I --&gt; J[Registrar resultado, soltar lock, limpiar]
+<p>Qué tiene y por qué:</p>
+<ul>
+<li><strong>Un play y un rol.</strong> El rol es <code>strategy_gp_dispatcher</code>. Desde ahí se llega a la estrategia de cada familia.</li>
+<li><strong>Cero lógica.</strong> No hay <code>vars</code>, <code>tasks</code>, <code>when</code> ni <code>pre_tasks</code>. El checker lo exige: un play solo puede tener <code>name</code>, <code>hosts</code>, <code>gather_facts</code> y <code>roles</code>, y el rol debe empezar por <code>strategy_</code>. Si agregas otra directiva, CI falla con <code>play contains extra directives</code>.</li>
+<li><strong><code>gather_facts: false</code>.</strong> No recoge datos de los hosts; no los necesita.</li>
+<li><strong><code>hosts: localhost,all</code>.</strong> El control corre en <code>localhost</code>. Los hosts del inventario se usan en la familia Linux. La guardia de inventario exige al menos un host distinto de <code>localhost</code> (<code>groups['all'] | difference(['localhost']) | length &gt; 0</code>).</li>
+</ul>
+<p><strong>Analogía:</strong> el mostrador solo recibe el pedido y lo pasa a la cocina. Si el mostrador cocinara, cada cambio tocaría el mostrador y habría que revisarlo todo otra vez.</p>
+<p>Antes de la primera tarea, <code>strategy_gp_dispatcher/meta/main.yml</code> declara una dependencia: <code>inventory_guard_ops</code>. Comprueba que <code>gp_environment</code> y el inventario son <code>dev</code>.</p>
+<h2>2. El rol estratégico: <code>strategy_gp_k8s</code></h2>
+<p>La estrategia es el guion del despliegue. Tiene cuatro partes: preflight, block, rescue y always.</p>
+<pre><code class="language-mermaid">flowchart TD
+  A[Preflight: validar familia y preparar datos] --&gt; B[block: validar credencial y desplegar]
+  B --&gt;|éxito| E[always: limpiar temporales]
+  B --&gt;|falla| R[rescue: intentar rollback y terminar con error]
+  R --&gt; E
 </code></pre>
+<pre><code class="language-yaml"># roles/strategy_gp_k8s/tasks/main.yml (resumen; las líneas con &quot;...&quot; se omitieron)
+# 1) Preflight
+- name: Kubernetes | Validar familia
+  ansible.builtin.assert:
+    that:
+      - strategy_gp_k8s_context.family == 'k8s'
+- name: Kubernetes | Preparar parámetros internos
+  ansible.builtin.set_fact:
+    __gp_context: &quot;{{ strategy_gp_k8s_context }}&quot;
+    __gp_credentials: &quot;{{ strategy_gp_k8s_credentials }}&quot;
+  no_log: true
+
+- name: Kubernetes | Ejecutar despliegue
+  block:                              # 2) Camino normal
+    - name: Helm | Validar credencial autorizada
+      ansible.builtin.include_role:
+        name: credentials_ops
+        tasks_from: validate
+    - name: Helm | Desplegar chart
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: deploy
+  rescue:                             # 3) Si algo falló
+    - name: Helm | Restaurar revisión
+      ansible.builtin.include_role:
+        name: k8s_ops
+        tasks_from: rollback
+      when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
+    - name: Kubernetes | Terminar con error
+      ansible.builtin.fail:
+        msg: Falló el despliegue de Kubernetes
+  always:                             # 4) Pase lo que pase
+    - name: Kubernetes | Limpiar temporales
+      ansible.builtin.include_role:
+        name: artifact_ops
+        tasks_from: cleanup
+</code></pre>
+<p>Parte por parte:</p>
+<ol>
+<li><strong>Preflight.</strong> Antes de hacer nada, comprueba que todo está en orden. Aquí valida que la familia sea <code>k8s</code> y copia las entradas a variables internas (<code>__gp_*</code>). Además, el dispatcher incluye este rol con <code>rolespec_validate: true</code>: Ansible valida las entradas contra <code>meta/argument_specs.yml</code> antes de la primera tarea (sección 4).</li>
+<li><strong><code>block</code>.</strong> El camino feliz. Primero <code>credentials_ops</code> comprueba que la credencial del destino está autorizada y resuelta. Después <code>k8s_ops</code> despliega el chart con Helm.</li>
+<li><strong><code>rescue</code>.</strong> Corre solo si algo del <code>block</code> falló. Intenta restaurar la revisión anterior y termina con <code>fail</code>, para que el job quede en error.</li>
+<li><strong><code>always</code>.</strong> Corre siempre, con éxito o con error. Borra <code>/tmp/gp-artifact-&lt;request_id&gt;</code>.</li>
+</ol>
+<p>La estrategia <strong>no instala nada ella misma</strong>. Decide el orden y llama a roles atómicos con <code>include_role</code>. Las variables <code>k8s_ops_*</code> se pasan con <code>vars:</code> en cada llamada.</p>
+<p>Las tareas con secretos llevan <code>no_log: true</code>. El checker falla si una tarea nombra <code>gp_credentials</code>, <code>token</code>, <code>secret</code>, <code>password</code> o <code>kubeconfig</code> sin <code>no_log</code>.</p>
+<p><strong>Analogía:</strong> el <code>block</code> es ir al trabajo en coche; el <code>rescue</code>, el plan B si se pincha una rueda; el <code>always</code>, cerrar la puerta al salir, llegues o no.</p>
+<blockquote>
+<p><strong>Pendiente:</strong> el rollback de k8s no puede ejecutarse hoy. Necesita <code>__gp_snapshot.revision</code>, y ninguna tarea de k8s la guarda. Solo <code>artifact_ops/tasks/snapshot.yml</code> define <code>__gp_snapshot</code>, y solo lo llama <code>strategy_gp_linux</code>. En la salida real de la sección 7, <code>Helm | Restaurar revisión</code> aparece como <code>skipping</code>.</p>
+</blockquote>
+<p>Las estrategias de Linux y base de datos tienen la misma forma, con un paso más: leen el adaptador elegido y lo ejecutan con <code>include_role</code>. Mira <code>roles/strategy_gp_linux/tasks/main.yml</code> para compararlas.</p>
+<h2>3. Un rol atómico por dentro: <code>k8s_ops</code></h2>
+<pre><code class="language-text">roles/k8s_ops/
+├── README.md
+├── meta/argument_specs.yml    # contrato: qué variables pide
+└── tasks/
+    ├── deploy.yml             # instala o actualiza un chart
+    └── rollback.yml           # vuelve a una revisión
+</code></pre>
+<p>Cada archivo de <code>tasks/</code> es <strong>un punto de entrada</strong>. Se llama con <code>tasks_from: deploy</code> o <code>tasks_from: rollback</code>. <code>deploy.yml</code> completo:</p>
+<pre><code class="language-yaml"># roles/k8s_ops/tasks/deploy.yml
+---
+- name: Desplegar chart con values nativo
+  kubernetes.core.helm:
+    name: &quot;{{ k8s_ops_release }}&quot;
+    chart_ref: &quot;{{ k8s_ops_chart }}&quot;
+    release_namespace: &quot;{{ k8s_ops_namespace }}&quot;
+    values_files:
+    - &quot;{{ k8s_ops_values_file }}&quot;
+    kubeconfig: &quot;{{ k8s_ops_kubeconfig }}&quot;
+    state: present
+    wait: true
+  no_log: true
+</code></pre>
+<p>Y su contrato:</p>
+<pre><code class="language-yaml"># roles/k8s_ops/meta/argument_specs.yml (solo deploy)
+argument_specs:
+  deploy:
+    short_description: Despliega un chart Helm
+    options:
+      k8s_ops_release: {type: str, required: true}
+      k8s_ops_chart: {type: str, required: true}
+      k8s_ops_namespace: {type: str, required: true}
+      k8s_ops_values_file: {type: path, required: true}
+      k8s_ops_kubeconfig: {type: path, required: true, no_log: true}
+</code></pre>
+<p>Reglas de un rol atómico, todas comprobadas por <code>tools/check_playbook_layers.py</code>:</p>
+<ul>
+<li><strong>Hace una cosa.</strong> Aquí: una llamada a <code>kubernetes.core.helm</code>.</li>
+<li><strong>No tiene <code>rescue</code>.</strong> Si falla, falla. Quien decide qué hacer es la estrategia (<code>rescue forbidden in ops</code>).</li>
+<li><strong>Sus variables llevan el nombre del rol como prefijo</strong> (<code>k8s_ops_*</code>). Así nunca chocan con las de otro rol.</li>
+<li><strong>Todo es <code>required: true</code></strong> en <code>argument_specs.yml</code>. Los datos sensibles llevan <code>no_log: true</code>.</li>
+<li><strong>Trae <code>README.md</code> y <code>meta/argument_specs.yml</code>.</strong> Sin ellos CI falla (<code>missing README.md</code>).</li>
+</ul>
+<p><strong>Analogía:</strong> un destornillador no decide qué mueble armar. Solo gira el tornillo.</p>
+<h2>4. Cómo entran las variables</h2>
+<p>Hay tres orígenes. Cada uno tiene dueño:</p>
 <table>
 <thead>
 <tr>
-<th>Paso</th>
-<th>Qué pasa</th>
-<th>Qué archivo se lee</th>
+<th>Origen</th>
+<th>Quién lo escribe</th>
+<th>Contiene</th>
+<th>Archivo de ejemplo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Archivo externo <code>-e @vars.yml</code></td>
+<td>Quien lanza el despliegue</td>
+<td>La solicitud (<code>gp_family</code>, <code>gp_project</code>, <code>gp_ref</code>, <code>gp_request_id</code>) y las credenciales (<code>gp_credentials</code>).</td>
+<td><code>vars.yml</code> (el ejemplo está más abajo)</td>
+</tr>
+<tr>
+<td>Inventario</td>
+<td>El equipo de plataforma</td>
+<td><code>gp_environment</code> y <code>gp_platform</code>: repositorios, destinos, backend de lock.</td>
+<td><code>inventories/dev/group_vars/all.yml</code></td>
+</tr>
+<tr>
+<td><code>.deploy/</code> del proyecto</td>
+<td>El equipo de la app</td>
+<td><code>golden-path.yaml</code> y <code>values.yaml</code>.</td>
+<td><code>examples/deployments/k8s/.deploy/</code></td>
+</tr>
+</tbody>
+</table>
+<p>El archivo externo de la solicitud:</p>
+<pre><code class="language-yaml"># vars.yml (ficticio)
+gp_family: k8s
+gp_project: orders
+gp_ref: 5d16fc73ee617745d4ecf16ba78ed74cc7ce7696   # SHA de 40 caracteres o refs/tags/&lt;tag&gt;
+gp_environment: dev
+gp_request_id: 11111111-1111-4111-8111-111111111111   # un UUID nuevo por ejecución
+gp_credentials:
+  git_token: token-ficticio
+  orders/k8s: /ruta/al/kubeconfig
+</code></pre>
+<blockquote>
+<p><code>gp_environment</code> también aparece en <code>inventories/dev/group_vars/all.yml</code>. Un <code>-e</code> pesa más que el inventario y ambos deben valer <code>dev</code>, o la guardia falla.</p>
+</blockquote>
+<h3>Por qué <code>required: true</code> y no <code>defaults</code></h3>
+<p>El dispatcher declara su contrato así:</p>
+<pre><code class="language-yaml"># roles/strategy_gp_dispatcher/meta/argument_specs.yml (resumen)
+argument_specs:
+  main:
+    options:
+      gp_family:     {type: str, required: true, choices: [k8s, linux, api, database]}
+      gp_project:    {type: str, required: true}
+      gp_ref:        {type: str, required: true}
+      gp_environment: {type: str, required: true, choices: [dev]}
+      gp_request_id: {type: str, required: true}
+      gp_platform:   {type: dict, required: true}
+      gp_credentials: {type: dict, required: true, no_log: true}
+      gp_adapter:    {type: str, required: false}   # solo Linux y base de datos
+</code></pre>
+<p>Un valor por defecto esconde un olvido. Si falta <code>gp_ref</code> y el rol pone uno por su cuenta, despliegas algo que nadie pidió. Con <code>required: true</code>, falta el dato y el job se detiene antes de tocar nada. Salida real al quitar <code>gp_ref</code> de <code>vars.yml</code>:</p>
+<pre><code class="language-text">TASK [strategy_gp_dispatcher : Validating arguments against arg spec 'main' - Valida la solicitud y enruta al Golden Path] ***
+[ERROR]: Task failed: Action failed: Validation of arguments failed:
+missing required arguments: gp_ref
+</code></pre>
+<p>CI lo impone. El checker rechaza:</p>
+<ul>
+<li>una opción de <code>argument_specs.yml</code> sin <code>required: true</code> o con <code>default</code> (<code>must be required and have no default</code>). La única excepción es <code>gp_adapter</code> en el dispatcher;</li>
+<li>cualquier <code>defaults/main.yml</code> con contenido (<code>operational defaults forbidden</code>). Hoy ningún rol tiene carpeta <code>defaults/</code>;</li>
+<li>cualquier variable en <code>vars/</code> que no sea una tabla de despacho cerrada o una constante interna declarada. La única constante son los tiempos de espera del lock (<code>lock_ops_wait_timeout: 300</code> y <code>lock_ops_retry_interval: 5</code>).</li>
+</ul>
+<p><strong>Analogía:</strong> un formulario con casillas obligatorias. Si dejas una en blanco, no se envía. No hay una casilla "rellenada por defecto".</p>
+<h2>5. El dispatcher: qué decide</h2>
+<p><code>strategy_gp_dispatcher</code> es el primer rol del playbook. No despliega nada. <strong>Decide si puede avanzar y hacia dónde.</strong> En orden:</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Decisión</th>
+<th>Rol que la ejecuta</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>1</td>
-<td>La IDP lanza el JT con las seis respuestas del survey.</td>
-<td><code>aap/job-template-platform.yml</code></td>
+<td>¿La solicitud es válida y el proyecto existe en la plataforma?</td>
+<td><code>deploy_config_ops</code> (<code>request</code>)</td>
 </tr>
 <tr>
 <td>2</td>
-<td>AAP elige un grupo y levanta un pod con la imagen del EE.</td>
-<td><code>aap/container-group.yml</code>, <code>execution-environments/platform/execution-environment.yml</code></td>
+<td>Descargar solo <code>.deploy/</code> en el commit exacto.</td>
+<td><code>deploy_source_ops</code> (<code>fetch</code>)</td>
 </tr>
 <tr>
 <td>3</td>
-<td>Corre el playbook. Antes de la primera tarea, la guardia comprueba que el ambiente es <code>dev</code> y que el inventario coincide.</td>
-<td><code>playbooks/golden-path.yml</code>, <code>roles/strategy_gp_dispatcher/meta/main.yml</code>, <code>roles/inventory_guard_ops/tasks/main.yml</code></td>
+<td>¿Los archivos del proyecto cumplen los esquemas y el destino está autorizado?</td>
+<td><code>deploy_config_ops</code> (<code>load</code>)</td>
 </tr>
 <tr>
 <td>4</td>
-<td>Se valida la solicitud contra un esquema y se busca el repositorio del proyecto.</td>
-<td><code>schemas/request.schema.json</code>, <code>inventories/dev/group_vars/all.yml</code></td>
+<td>¿Qué clave de lock corresponde?</td>
+<td>el propio dispatcher</td>
 </tr>
 <tr>
 <td>5</td>
-<td>Se descarga solo la carpeta <code>.deploy/</code> con sparse checkout, en un commit exacto.</td>
-<td><code>roles/deploy_source_ops/tasks/fetch.yml</code></td>
+<td>Tomar el lock.</td>
+<td><code>lock_ops</code> (<code>acquire</code>)</td>
 </tr>
 <tr>
 <td>6</td>
-<td>Se leen <code>golden-path.yaml</code> y <code>values.yaml</code> y se validan con esquemas.</td>
-<td><code>.deploy/golden-path.yaml</code>, <code>.deploy/values.yaml</code>, <code>schemas/golden-path.schema.json</code></td>
+<td>¿Existe el rol de la familia?</td>
+<td><code>deploy_config_ops</code> (<code>check_role</code>)</td>
 </tr>
 <tr>
 <td>7</td>
-<td>Se toma el lock con la clave <code>dev/orders/k8s</code>.</td>
-<td><code>roles/lock_ops/tasks/acquire.yml</code></td>
+<td>Registrar inicio y ejecutar la estrategia de la familia.</td>
+<td><code>deploy_record_ops</code>, <code>strategy_gp_&lt;familia&gt;</code></td>
 </tr>
 <tr>
 <td>8</td>
-<td>Se comprueba que existe el rol de la familia y se registra el inicio.</td>
-<td><code>roles/strategy_gp_dispatcher/vars/main.yml</code>, <code>roles/deploy_record_ops/tasks/start.yml</code></td>
-</tr>
-<tr>
-<td>9</td>
-<td><code>strategy_gp_k8s</code> valida la credencial y despliega el chart con Helm.</td>
-<td><code>roles/strategy_gp_k8s/tasks/main.yml</code>, <code>roles/k8s_ops/tasks/deploy.yml</code></td>
-</tr>
-<tr>
-<td>10</td>
-<td>Se publica el resultado, se suelta el lock y se borran los temporales.</td>
-<td><code>roles/deploy_record_ops/tasks/finish.yml</code>, <code>roles/lock_ops/tasks/release.yml</code>, <code>roles/deploy_source_ops/tasks/cleanup.yml</code></td>
+<td>Cerrar: publicar resultado, soltar el lock, limpiar.</td>
+<td>en el <code>always</code></td>
 </tr>
 </tbody>
 </table>
-<h3>Qué se pregunta (paso 1)</h3>
-<p>El survey solo admite estos campos. No hay variables libres.</p>
-<pre><code class="language-yaml"># aap/job-template-platform.yml (resumen)
-survey_spec:
-  spec:
-  - variable: gp_family        # k8s, linux, api o database
-  - variable: gp_adapter       # solo Linux y database
-  - variable: gp_project       # por ejemplo: orders
-  - variable: gp_ref           # SHA de 40 caracteres o refs/tags/&lt;tag&gt;
-  - variable: gp_environment   # hoy solo: dev
-  - variable: gp_request_id    # UUID de 36 caracteres
+<p>La elección de la familia sale de una tabla cerrada:</p>
+<pre><code class="language-yaml"># roles/strategy_gp_dispatcher/vars/main.yml
+strategy_gp_dispatcher_dispatch:
+  k8s: strategy_gp_k8s
+  linux: strategy_gp_linux
+  api: strategy_gp_api
+  database: strategy_gp_database
 </code></pre>
-<p><strong>Analogía:</strong> un formulario con casillas cerradas. No puedes escribir una nota al margen.</p>
-<h3>Qué hay en el proyecto (pasos 5 y 6)</h3>
-<p>El proyecto guarda su configuración en la carpeta <code>.deploy/</code> de su repositorio.</p>
+<p>El checker exige que cada valor sea un rol que exista, que empiece por <code>strategy_gp_</code> y que coincida con su clave.</p>
+<h3>Un ejemplo: entrada y salida</h3>
+<p><strong>Entrada</strong> (la solicitud de la sección 4, con <code>gp_family: k8s</code> y <code>gp_project: orders</code>, más <code>inventories/dev/group_vars/all.yml</code> y los dos archivos de <code>.deploy/</code>).</p>
+<p><strong>Salida</strong> de la decisión 3 (<code>load.py</code>, resumida; es el resultado real de correrlo con esa entrada):</p>
+<pre><code class="language-json">{
+  &quot;index&quot;:  {&quot;kind&quot;: &quot;GoldenPathDeployment&quot;, &quot;metadata&quot;: {&quot;name&quot;: &quot;orders&quot;}, &quot;spec&quot;: {&quot;family&quot;: &quot;k8s&quot;}},
+  &quot;targets&quot;: {&quot;namespace&quot;: &quot;orders-dev&quot;, &quot;credential_ref&quot;: &quot;orders/k8s&quot;, &quot;authorized_refs&quot;: [&quot;orders/k8s&quot;]},
+  &quot;family_vars&quot;: {
+    &quot;strategy_gp_k8s_config&quot;:  {&quot;replicaCount&quot;: 3, &quot;image&quot;: {&quot;repository&quot;: &quot;registry.example.com/apps/orders&quot;, &quot;digest&quot;: &quot;sha256:3333…&quot;}, &quot;service&quot;: {&quot;port&quot;: 8080}, &quot;secretRefs&quot;: {&quot;DATABASE_URL&quot;: &quot;orders/database&quot;}},
+    &quot;strategy_gp_k8s_targets&quot;: {&quot;namespace&quot;: &quot;orders-dev&quot;, &quot;credential_ref&quot;: &quot;orders/k8s&quot;, &quot;authorized_refs&quot;: [&quot;orders/k8s&quot;]},
+    &quot;strategy_gp_k8s_resources&quot;: {&quot;chart&quot;: &quot;&lt;ruta&gt;/charts/k8s-app&quot;, &quot;values_file&quot;: &quot;&lt;ruta&gt;/.deploy/values.yaml&quot;}
+  }
+}
+</code></pre>
+<p>Y las decisiones 4 y 6: clave de lock <code>dev/orders/k8s</code>; rol elegido <code>strategy_gp_k8s</code>. Esas variables <code>strategy_gp_k8s_*</code> son exactamente las que la estrategia declara <code>required: true</code>. Ahí se cierra el círculo: el dispatcher las arma y la estrategia las exige.</p>
+<p>Los datos de <code>values.yaml</code> se pasan sin cambios al chart; el destino (<code>orders-dev</code>, <code>orders/k8s</code>) lo pone la plataforma, no el proyecto.</p>
+<p><strong>Una entrada rechazada.</strong> Con <code>gp_ref: main</code> (una rama), la validación de la solicitud falla porque solo se aceptan SHA de 40 caracteres o <code>refs/tags/&lt;tag&gt;</code>:</p>
+<pre><code class="language-text">jsonschema.exceptions.ValidationError: 'main' does not match
+'^(?:[0-9a-fA-F]{40}|refs/tags/[A-Za-z0-9][A-Za-z0-9._/-]*)(?![\\s\\S])'
+On instance['gp_ref']: 'main'
+</code></pre>
+<p>Con <code>gp_ref: refs/tags/v1.0.0</code> la misma validación devuelve el proyecto: <code>{"repository": "https://git.example.com/projects/orders.git", "git_secret_ref": "orders/git"}</code>.</p>
+<p>Reglas de seguridad al leer <code>.deploy/</code> (<code>deploy_config_ops/files/load.py</code> y <code>deploy_source_ops/tasks/fetch.yml</code>): sin plantillas <code>{{ }}</code> ni <code>{% %}</code>, sin enlaces simbólicos, sin variables <code>ansible_*</code>, <code>become</code>, <code>connection</code>, <code>remote_user</code> y sin rutas fuera de <code>.deploy/</code>.</p>
+<p><strong>Analogía:</strong> el dispatcher es el recepcionista de un hospital. Comprueba tus papeles, te pone en la cola y te lleva al consultorio correcto. Él no te opera.</p>
+<h2>6. Correrlo en local, paso a paso</h2>
+<p>El comando base:</p>
+<pre><code class="language-bash">cd ansible-platform-v2
+ansible-playbook -i inventario -e @vars.yml playbooks/golden-path.yml
+</code></pre>
+<h3>Qué necesitas</h3>
+<ul>
+<li><code>ansible-core</code> 2.22.1 y las colecciones de <code>requirements.yml</code> (<code>ansible-galaxy collection install -r requirements.yml</code>).</li>
+<li><code>python3</code> con <code>jsonschema</code> y <code>PyYAML</code>, <code>git</code> y <code>helm</code>.</li>
+<li>Un repositorio de proyecto con <code>.deploy/golden-path.yaml</code> y <code>.deploy/values.yaml</code>, y su SHA.</li>
+</ul>
+<h3>Paso 1. Un inventario de laboratorio</h3>
+<p>El inventario <code>dev</code> apunta por SSH a un host de ejemplo (<code>linux-dev.example.com</code>). Para el laboratorio, cópialo y pon ese host en modo local. El nombre <code>linux-01</code> se queda; la guardia lo necesita.</p>
+<pre><code class="language-bash">cp -r inventories/dev /tmp/lab-inv
+# en /tmp/lab-inv/hosts.yml: ansible_connection: local y borra ansible_host
+</code></pre>
+<h3>Paso 2. Alinear el proyecto con la plataforma</h3>
+<p><code>gp_platform.projects.orders.repository</code> es <code>https://git.example.com/projects/orders.git</code>. Sin servidor Git, redirige esa URL a una carpeta local con un <code>gitconfig</code> temporal:</p>
+<pre><code class="language-ini"># /tmp/gitconfig
+[url &quot;/tmp/repos/orders&quot;]
+  insteadOf = https://git.example.com/projects/orders.git
+</code></pre>
+<pre><code class="language-bash">export GIT_CONFIG_GLOBAL=/tmp/gitconfig
+</code></pre>
+<h3>Paso 3. Validar sin ejecutar</h3>
+<p>Esto sí funciona hoy:</p>
+<pre><code class="language-bash">ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-check
+# playbook: playbooks/golden-path.yml
+
+ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --list-tasks
+</code></pre>
+<p><code>--list-tasks</code> muestra las tareas del dispatcher, incluidas las cuatro <code>Entrada | Ejecutar familia ...</code> (k8s, linux, database y api). Los roles que se incluyen con <code>include_role</code> no se listan; se resuelven al ejecutar.</p>
+<p>También puedes correr las tres validaciones que corre CI:</p>
+<pre><code class="language-bash">python3 tools/validate_v2_contracts.py   # Contracts: OK
+python3 tools/check_playbook_layers.py   # Playbook layers: OK
+python3 tools/check_connection_vars.py   # Connection variables: OK
+</code></pre>
+<h3>Paso 4. Modo check</h3>
+<pre><code class="language-bash">ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml --check
+</code></pre>
+<blockquote>
+<p><strong>Pendiente (problema 2):</strong> hoy <code>--check</code> no sirve para este playbook. Las validaciones de solicitud y configuración usan <code>ansible.builtin.command</code>, y en modo check <code>command</code> no se ejecuta. La tarea siguiente intenta leer una salida vacía:</p>
+<p><code>text
+TASK [deploy_config_ops : Configuración | Publicar solicitud] ******************
+[ERROR]: Task failed: Finalization of task args for 'ansible.builtin.set_fact' failed:
+Error while resolving value for '__gp_request': The filter plugin 'ansible.builtin.from_json'
+failed: Expecting value: line 1 column 1 (char 0)</code></p>
+<p>El <code>rescue</code> y el <code>always</code> del dispatcher sí corren y el job termina con un error controlado (<code>Falló el Golden Path en: Configuración | Publicar solicitud</code>).</p>
+</blockquote>
+<h3>Paso 5. La ejecución real</h3>
+<pre><code class="language-bash">ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml
+</code></pre>
+<blockquote>
+<p><strong>Pendiente (problema 1):</strong> en el estado actual del repositorio, este comando falla en la primera validación de la solicitud:</p>
+<p><code>text
+TASK [deploy_config_ops : Configuración | Validar solicitud y resolver proyecto] ***
+[ERROR]: Task failed: Finalization of task args for 'ansible.builtin.command' failed: Error while
+resolving value for 'stdin': The filter plugin 'ansible.builtin.to_json' failed: Object of type
+'_OmitType' is not JSON serializable by the 'tagless' profile.</code></p>
+<p>La causa está en <code>roles/strategy_gp_dispatcher/tasks/main.yml</code>: <code>gp_adapter: "{{ gp_adapter | default(omit, true) }}"</code>. Para <code>k8s</code> y <code>api</code> no hay adaptador, el valor es <code>omit</code> y <code>to_json</code> no puede serializarlo. Lo comprobé en una copia con esa línea quitada; el resto de la guía usa esa copia para mostrar salidas reales.</p>
+</blockquote>
+<h3>Qué mirar en la salida</h3>
+<p>Con la copia corregida, estas son las tareas clave de una ejecución, en orden. Para <code>k8s</code> sale así (resumen):</p>
+<pre><code class="language-text">TASK [inventory_guard_ops : Validar que el inventario contiene destinos] ***   ok
+TASK [Entrada | Preflight de la solicitud] ***                                 included: deploy_config_ops
+TASK [deploy_source_ops : Fuente | Clonar revisión dispersa] ***               changed
+TASK [deploy_config_ops : Configuración | Validar índice, archivos y destino]  ok
+TASK [lock_ops : Lock | Adquirir lease] ***                                    changed
+TASK [Entrada | Registrar inicio] ***                                          included: deploy_record_ops
+TASK [Entrada | Ejecutar familia k8s] ***                                      included: strategy_gp_k8s
+TASK [credentials_ops : Validar referencias autorizadas y valores resueltos]   ok
+TASK [k8s_ops : Desplegar chart con values nativo] ***                         &lt;- aquí se despliega
+</code></pre>
+<p>Cómo leerlo:</p>
+<ul>
+<li><code>ok</code> = la tarea se cumplió sin cambiar nada. <code>changed</code> = cambió algo. <code>included</code> = un rol entró en juego.</li>
+<li>Las tareas con <code>no_log: true</code> muestran <code>(censored due to no_log)</code> en lugar de sus datos. Es lo esperado.</li>
+<li>Al final, <code>PLAY RECAP</code> resume por host. Mira <code>failed=</code> y <code>rescued=</code>.</li>
+<li>El mensaje de error del dispatcher nombra la última tarea que falló (<code>Falló el Golden Path en: ...</code>). La causa real está en el primer <code>[ERROR]</code> anterior.</li>
+</ul>
+<h2>7. Qué pasa cuando falla una tarea</h2>
+<p>Prueba real: todo funciona hasta Helm, pero el clúster no responde (kubeconfig apuntando a <code>127.0.0.1:6443</code>, sin nada escuchando). El orden de los hechos:</p>
+<ol>
+<li><code>k8s_ops</code> falla. Su salida está censurada por <code>no_log</code>; el <code>[ERROR]</code> anterior dice la causa.</li>
+<li>Entra el <code>rescue</code> de <code>strategy_gp_k8s</code>. El rollback se salta (no hay snapshot). Corre <code>Kubernetes | Terminar con error</code>.</li>
+<li>Corre el <code>always</code> de la estrategia: limpia temporales.</li>
+<li>Entra el <code>rescue</code> del dispatcher: guarda el error y lo propaga.</li>
+<li>Corre el <code>always</code> del dispatcher: publica el resultado, libera el lock y limpia la fuente.</li>
+</ol>
+<pre><code class="language-text">TASK [k8s_ops : Desplegar chart con values nativo] *****************************
+[ERROR]: Task failed: Module failed: Failure when executing Helm command. Exited 1.
+stderr: Error: Kubernetes cluster unreachable: Get &quot;https://127.0.0.1:6443/version&quot;:
+dial tcp 127.0.0.1:6443: connect: connection refused
+
+TASK [Helm | Restaurar revisión] ***********************************************
+skipping: [localhost]
+
+TASK [strategy_gp_k8s : Kubernetes | Terminar con error] ***********************
+fatal: [localhost]: FAILED! =&gt; {&quot;changed&quot;: false, &quot;msg&quot;: &quot;Falló el despliegue de Kubernetes&quot;}
+
+TASK [Kubernetes | Limpiar temporales] *****************************************
+TASK [artifact_ops : Artefacto | Eliminar temporal] ****************************
+ok: [localhost]
+
+TASK [strategy_gp_dispatcher : Entrada | Conservar el error] *******************
+TASK [strategy_gp_dispatcher : Entrada | Propagar el error] ********************
+fatal: [localhost]: FAILED! =&gt; {&quot;changed&quot;: false, &quot;msg&quot;: &quot;Falló el Golden Path en: Kubernetes | Terminar con error&quot;}
+
+TASK [Entrada | Publicar resultado] ********************************************
+TASK [deploy_record_ops : Publicar resultado del despliegue] *******************
+TASK [Entrada | Liberar lock propio] *******************************************
+TASK [lock_ops : Lock | Liberar lease] *****************************************
+changed: [localhost]
+TASK [Entrada | Eliminar temporales] *******************************************
+TASK [deploy_source_ops : Fuente | Limpiar temporales] *************************
+changed: [localhost]
+
+PLAY RECAP *********************************************************************
+linux-01  : ok=10  changed=0  unreachable=0  failed=1  skipped=1  rescued=1  ignored=0
+localhost : ok=63  changed=8  unreachable=0  failed=1  skipped=3  rescued=2  ignored=0
+</code></pre>
+<p>Tres cosas para notar:</p>
+<ul>
+<li><strong>El error final nombra la tarea del <code>rescue</code></strong>, no la de Helm. Por eso se lee el primer <code>[ERROR]</code>.</li>
+<li><strong><code>rescued=2</code> en <code>localhost</code></strong> significa que se activaron dos <code>rescue</code>: el de la estrategia y el del dispatcher.</li>
+<li><strong><code>linux-01</code> también aparece con <code>failed=1</code>.</strong> El playbook corre en <code>localhost,all</code>, así que el host extra recorre el dispatcher y también termina en error. Mira primero <code>localhost</code>.</li>
+</ul>
+<p>Si algo falla dentro del <code>always</code> del dispatcher (publicar, liberar el lock o limpiar), cada cierre está en su propio bloque. Los otros se ejecutan igual y, al final, <code>Informar errores de cierre</code> hace fallar el job.</p>
+<p>Sobre el lock: la clave es <code>ambiente/proyecto/familia</code>, aquí <code>dev/orders/k8s</code>. Con el backend compartido <code>k8s_lease</code>, si otra solicitud con el mismo <code>gp_request_id</code> está en curso falla con <code>duplicate_running</code>; si ya terminó bien se omite el despliegue (<code>duplicate_succeeded</code>). El backend de laboratorio <code>file_lease</code> (el del inventario <code>dev</code>) rechaza cualquier ID repetido, incluso tras un fallo: <strong>usa un UUID nuevo en cada intento</strong>. Detalles en <a href="concurrencia.html">concurrencia</a>.</p>
+<h2>8. Ejercicio guiado: una app en Kubernetes y en OpenShift</h2>
+<p>Objetivo: desplegar la app <code>orders</code> con 3 réplicas en el namespace <code>orders-dev</code>, primero en Kubernetes y luego en OpenShift. <strong>Los dos usan la misma familia <code>k8s</code>, el mismo playbook y el mismo chart.</strong> Cambian el destino y la credencial.</p>
+<blockquote>
+<p><strong>Pendiente:</strong> hoy el ejercicio no termina (problemas 1 y 3). La salida de éxito no se pudo comprobar y no se muestra. Los pasos 1 a 5 sí se verificaron; el paso 6 requiere un clúster.</p>
+</blockquote>
+<p>El problema 3: <code>helm lint</code> y <code>helm template</code> fallan con el chart y los valores de ejemplo.</p>
+<pre><code class="language-text">$ helm lint charts/k8s-app -f examples/deployments/k8s/.deploy/values.yaml
+[ERROR] values.yaml: pattern must be a valid regex
+Error: 1 chart(s) linted, 1 chart(s) failed
+</code></pre>
+<p>La causa: <code>charts/k8s-app/values.schema.json</code> usa en <code>secretRefs</code> el patrón <code>^(?!/)(?!.*\.\.)...</code>, con <code>(?!...)</code>. Helm valida con expresiones regulares de Go (RE2) y RE2 no admite esa sintaxis. CI no ejecuta Helm sobre el chart, por eso nadie lo vio. El EE copia Helm 3.16.4; la prueba fue con 3.17.3.</p>
+<h3>Paso 1. Escribe la configuración de la app (<code>.deploy/</code>)</h3>
+<p>En el repositorio del proyecto, la carpeta <code>.deploy/</code> con dos archivos. Parte de <code>examples/deployments/k8s/.deploy/</code>:</p>
 <pre><code class="language-yaml"># .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
 kind: GoldenPathDeployment
@@ -191,212 +508,136 @@ image:
   digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
 service:
   port: 8080
+secretRefs:
+  DATABASE_URL: orders/database
 </code></pre>
-<p>El <code>golden-path.yaml</code> es el índice: dice a qué proyecto y familia pertenece. El <code>values.yaml</code> es la configuración nativa de la familia (aquí, los valores del chart Helm). El proyecto debe coincidir con <code>gp_project</code>, y la familia con <code>gp_family</code>. Si no coinciden, la ejecución falla.</p>
-<p><strong>Analogía:</strong> el índice es la carátula de una carpeta y <code>values.yaml</code> es el contenido.</p>
-<p>Reglas de seguridad al leer (<code>roles/deploy_config_ops/files/load.py</code> y <code>roles/deploy_source_ops/tasks/fetch.yml</code>):</p>
-<ul>
-<li>La referencia debe ser un SHA completo o un tag. Las ramas no se aceptan, porque cambian.</li>
-<li>No se permiten plantillas (<code>{{ }}</code>) dentro de <code>.deploy/</code>.</li>
-<li>No se permiten enlaces simbólicos.</li>
-<li>No se permiten variables de conexión como <code>ansible_*</code> o <code>become</code>.</li>
-</ul>
-<h2>4. Cómo se inyecta una variable y una credencial</h2>
-<p>Una variable puede venir de tres lugares. Cada lugar tiene un dueño distinto.</p>
-<table>
-<thead>
-<tr>
-<th>Origen</th>
-<th>Quién lo controla</th>
-<th>Ejemplo</th>
-<th>Archivo</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Survey</td>
-<td>Quien pide el despliegue</td>
-<td><code>gp_project: orders</code></td>
-<td><code>aap/job-template-platform.yml</code></td>
-</tr>
-<tr>
-<td>Plataforma</td>
-<td>El equipo de plataforma</td>
-<td><code>gp_platform</code>: repositorios, destinos, backend de lock</td>
-<td><code>inventories/dev/group_vars/all.yml</code></td>
-</tr>
-<tr>
-<td>Proyecto</td>
-<td>El equipo de la app</td>
-<td><code>replicaCount: 3</code></td>
-<td><code>.deploy/values.yaml</code></td>
-</tr>
-</tbody>
-</table>
-<p>La idea clave: quien pide el despliegue no puede elegir destinos ni credenciales. Solo puede elegir entre lo que la plataforma ya autorizó.</p>
-<h3>Una variable, paso a paso</h3>
-<p>El usuario escribe <code>gp_project: orders</code>. El dispatcher lo pasa a <code>request.py</code>, que lo busca en la plataforma:</p>
-<pre><code class="language-yaml"># inventories/dev/group_vars/all.yml
+<p>Haz commit y anota el SHA: <code>git rev-parse HEAD</code>.</p>
+<h3>Paso 2. La plataforma autoriza el destino</h3>
+<p>El equipo de plataforma declara el proyecto y el destino en el inventario (<code>gp_platform</code>):</p>
+<pre><code class="language-yaml"># inventories/dev/group_vars/all.yml (resumen)
 gp_platform:
   projects:
     orders:
       repository: https://git.example.com/projects/orders.git
+      git_secret_ref: orders/git
+  allowed_secret_refs: [orders/git, orders/database, orders/k8s]
   targets:
     k8s:
       orders-k8s:
         namespace: orders-dev
         credential_ref: orders/k8s
+        authorized_refs: [orders/k8s]
 </code></pre>
-<p>Si <code>orders</code> no existe en <code>gp_platform.projects</code>, la solicitud falla. <strong>Analogía:</strong> pedir un plato que no está en la carta.</p>
-<h3>Una credencial, paso a paso</h3>
-<p>Los valores secretos no están en Git ni en el survey. AAP los guarda en un tipo de credencial personalizado y los entrega al job de dos formas: como variables de entorno <code>ANSIBLE_SECRET_*</code> y como la variable <code>gp_credentials</code>.</p>
-<pre><code class="language-yaml"># aap/credential-types.yml (resumen)
-injectors:
-  env:
-    ANSIBLE_SECRET_GIT_TOKEN: '{{ git_token }}'
-    ANSIBLE_SECRET_K8S: '{{ k8s_credential }}'
-  extra_vars:
-    gp_credentials:
-      git_token: '{{ git_token }}'
-      orders/k8s: '{{ k8s_credential }}'
-</code></pre>
-<p>El flujo para <code>k8s</code> es este:</p>
-<ol>
-<li>La plataforma dice que el destino <code>orders-k8s</code> usa la referencia <code>orders/k8s</code> (<code>credential_ref</code>).</li>
-<li><code>credentials_ops</code> comprueba que la referencia está autorizada y que <code>gp_credentials</code> trae su valor.</li>
-<li><code>strategy_gp_k8s</code> usa ese valor como <code>kubeconfig</code> de Helm.</li>
-<li>Las tareas con secretos llevan <code>no_log: true</code>, para que no salgan en el log.</li>
-</ol>
-<p>El token de Git sigue otro camino: <code>deploy_source_ops</code> lo entrega a Git mediante un script temporal (<code>GIT_ASKPASS</code>), con permisos <code>0700</code>. Ese token debe ser de solo lectura.</p>
-<p><strong>Analogía:</strong> el formulario trae el nombre de la llave ("orders/k8s"), pero la llave la guarda el portero (AAP) y solo la entrega a quien está autorizado.</p>
-<p>Los archivos <code>.deploy/</code> solo contienen referencias, nunca valores. Por ejemplo, un archivo de valores puede decir <code>DATABASE_URL: orders/database</code>, que es el nombre de una credencial.</p>
-<h2>5. Qué pasa si algo falla</h2>
-<h3>Rescue: el plan B</h3>
-<p>El dispatcher envuelve todo en un <code>block</code> con <code>rescue</code> y <code>always</code>.</p>
+<p><code>gp_platform.targets.k8s</code> debe tener <strong>un único destino</strong>. Con dos o más, <code>load.py</code> falla con <code>Destino ambiguo</code>, y el esquema de valores de k8s no admite <code>target_ref</code> para elegir (pendiente).</p>
+<h3>Paso 3. Prepara el clúster</h3>
+<p>El chart no crea el namespace ni los secretos. Deben existir antes:</p>
 <ul>
-<li><code>block</code>: los pasos normales.</li>
-<li><code>rescue</code>: si un paso falla, guarda el nombre de la tarea que falló y termina con error: <code>Falló el Golden Path en: &lt;tarea&gt;</code>.</li>
-<li><code>always</code>: pase lo que pase, publica el resultado, suelta el lock y limpia los temporales.</li>
+<li>El namespace <code>orders-dev</code>.</li>
+<li>Un Secret por cada entrada de <code>secretRefs</code>. La referencia <code>orders/database</code> se vuelve el nombre <code>orders-database</code> (el chart cambia <code>/</code> por <code>-</code>) y la clave interna es <code>value</code>.</li>
 </ul>
-<p>En <code>always</code>, cada cierre está en su propio bloque. Si uno falla, los otros se ejecutan igual. Al final, si alguno falló, el job termina con error.</p>
-<p><strong>Analogía:</strong> al salir de casa, aunque se te caiga el café, igual apagas la luz y cierras la puerta.</p>
-<p>La familia también tiene su propio <code>rescue</code>. En k8s, si Helm falla, intenta restaurar la revisión anterior:</p>
-<pre><code class="language-yaml"># roles/strategy_gp_k8s/tasks/main.yml (resumen)
-rescue:
-  - name: Helm | Restaurar revisión
-    ansible.builtin.include_role:
-      name: k8s_ops
-      tasks_from: rollback
-    when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
+<h3>Paso 4. Escribe <code>vars.yml</code></h3>
+<p>Como en la sección 4. <code>gp_credentials["orders/k8s"]</code> es la <strong>ruta a un kubeconfig</strong>, que se pasa a Helm tal cual. <code>gp_request_id</code> debe ser un UUID nuevo.</p>
+<h3>Paso 5. Valida</h3>
+<pre><code class="language-bash">cd ansible-platform-v2
+python3 tools/validate_v2_contracts.py
+ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-check
 </code></pre>
-<blockquote>
-<p><strong>Pendiente:</strong> el rollback de k8s espera la variable <code>__gp_snapshot.revision</code>, pero hoy ninguna tarea de k8s guarda la revisión previa de Helm. Sin ese dato, la condición no se cumple y no se restaura nada. Linux sí guarda una copia previa con <code>artifact_ops</code> (<code>snapshot</code>) antes de desplegar.</p>
-</blockquote>
-<h3>Lock: el letrero de ocupado</h3>
-<p>El lock evita que dos ejecuciones toquen lo mismo a la vez. La clave es <code>ambiente/proyecto/familia</code>, por ejemplo <code>dev/orders/k8s</code>. Para <code>database</code> la clave es <code>database_lock_key</code> del destino, como <code>dev/orders-primary</code>, porque dos proyectos pueden compartir una base.</p>
-<ul>
-<li>Si el lock está ocupado, espera hasta 300 segundos y reintenta cada 5 (<code>roles/lock_ops/vars/main.yml</code>).</li>
-<li>Si ya hay otra solicitud con el mismo ID en curso, falla con <code>duplicate_running</code>.</li>
-<li>Si el mismo ID ya terminó bien, devuelve <code>duplicate_succeeded</code> y se omite el despliegue. Repetir un clic no repite el despliegue.</li>
-<li>Si el proceso muere sin soltar el lock, el lease vence solo (TTL).</li>
-</ul>
-<p>Hay dos backends de lock. En el inventario <code>dev</code> está activo <code>file_lease</code>, solo para laboratorio: no renueva y rechaza cualquier ID repetido, incluso tras un fallo. El backend <code>k8s_lease</code> es el compartido: usa un Lease de Kubernetes, lo renueva cada tercio del TTL y permite reintentar una solicitud fallida. Hay un ejemplo comentado en <code>all.yml</code> para cambiar a <code>k8s_lease</code>. Detalles en <a href="concurrencia.html">concurrencia</a>.</p>
-<h3>Registro: el cuaderno de visitas</h3>
-<p><code>deploy_record_ops</code> hace dos cosas:</p>
-<ul>
-<li><code>start</code> guarda en memoria el ID, el commit y el estado <code>started</code>.</li>
-<li><code>finish</code> publica con <code>set_stats</code> solo tres datos: <code>request_id</code>, <code>commit</code> y <code>status</code> (<code>succeeded</code> o <code>failed</code>).</li>
-</ul>
-<pre><code class="language-yaml"># roles/deploy_record_ops/tasks/finish.yml
-- name: Publicar resultado del despliegue
-  ansible.builtin.set_stats:
-    data:
-      golden_path:
-        request_id: &quot;{{ deploy_record_ops_request_id }}&quot;
-        commit: &quot;{{ (__gp_record | default({})).commit | default('') }}&quot;
-        status: &quot;{{ deploy_record_ops_status }}&quot;
+<h3>Paso 6. Ejecuta</h3>
+<pre><code class="language-bash">ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml
 </code></pre>
-<blockquote>
-<p><strong>Pendiente:</strong> el registro central de eventos, inmutable y compatible con S3, está decidido pero no implementado. Hoy <code>set_stats</code> no guarda nada de forma persistente: el resultado vive en el job de AAP.</p>
-</blockquote>
-<h3>Firma: el sello de lacre</h3>
-<p>Hay dos firmas distintas. No hay que confundirlas.</p>
+<p>Para comprobar el resultado, en Kubernetes: <code>kubectl get deploy,svc -n orders-dev</code>. En OpenShift: <code>oc get deploy,svc -n orders-dev</code>. (Comandos estándar; no se ejecutaron aquí por falta de clúster.)</p>
+<h3>Qué cambia entre Kubernetes y OpenShift</h3>
 <table>
 <thead>
 <tr>
-<th>Qué se firma</th>
-<th>Estado</th>
+<th>Tema</th>
+<th>Kubernetes</th>
+<th>OpenShift</th>
+<th>Estado en el repo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Familia y playbook</td>
+<td><code>k8s</code></td>
+<td><code>k8s</code>, igual</td>
+<td>Sin cambios</td>
+</tr>
+<tr>
+<td>Namespace</td>
+<td><code>orders-dev</code></td>
+<td>Un <em>project</em> con ese nombre (<code>oc new-project orders-dev</code>). En OpenShift un project es un namespace.</td>
+<td>El chart no lo crea; hay que crearlo antes</td>
+</tr>
+<tr>
+<td>Credencial</td>
+<td>kubeconfig del clúster</td>
+<td>kubeconfig generado con <code>oc login --server=&lt;api&gt; --token=&lt;token&gt; --kubeconfig=&lt;ruta&gt;</code></td>
+<td>Mismo <code>gp_credentials["orders/k8s"]</code></td>
+</tr>
+<tr>
+<td>Imagen</td>
+<td>Cualquiera</td>
+<td>Debe poder correr <strong>sin root y con un usuario arbitrario</strong>: OpenShift asigna el UID (política de seguridad <code>restricted-v2</code>).</td>
+<td>El chart no fija <code>securityContext</code>; no se probó en OpenShift</td>
+</tr>
+<tr>
+<td>Acceso externo</td>
+<td>Un Ingress o un Service</td>
+<td>Una Route</td>
+<td><strong>Pendiente:</strong> el chart solo crea Deployment y Service. Una Route manual: <code>oc expose service orders -n orders-dev</code></td>
+</tr>
+</tbody>
+</table>
+<p>La última fila es el hueco principal para OpenShift: ninguna pieza del repo crea Routes. Está en la lista de pendientes.</p>
+<h2>9. Pendientes</h2>
+<table>
+<thead>
+<tr>
+<th>Pendiente</th>
 <th>Dónde</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Artefacto de una app (Linux)</td>
-<td>Implementado: <code>cosign verify --key</code> antes de descargar con <code>oras pull</code>. La referencia debe ser <code>oci://...@sha256:&lt;64 hex&gt;</code>.</td>
-<td><code>roles/artifact_ops/tasks/fetch.yml</code></td>
+<td><code>default(omit, true)</code> rompe la validación de la solicitud para <code>k8s</code> y <code>api</code>.</td>
+<td>Sección 6</td>
 </tr>
 <tr>
-<td>Imagen del EE</td>
-<td><strong>Pendiente:</strong> está decidido verificarla con <code>cosign</code> por digest antes de ejecutar, pero la verificación no está implementada.</td>
-<td><code>docs/ansible/golden-path-v2/index.md</code></td>
+<td><code>--check</code> falla en la validación de la solicitud.</td>
+<td>Sección 6</td>
+</tr>
+<tr>
+<td><code>values.schema.json</code> usa expresiones que Helm no acepta.</td>
+<td>Sección 8</td>
+</tr>
+<tr>
+<td>El rollback de k8s no guarda ni usa una revisión previa.</td>
+<td>Sección 2</td>
+</tr>
+<tr>
+<td>Ruta (Route) de OpenShift y comprobación del chart con la política <code>restricted-v2</code>.</td>
+<td>Sección 8</td>
+</tr>
+<tr>
+<td>Un solo destino <code>k8s</code> por plataforma: <code>load.py</code> falla con <code>Destino ambiguo</code> si hay más de uno, y el esquema de valores de k8s no admite <code>target_ref</code>.</td>
+<td>Sección 8</td>
+</tr>
+<tr>
+<td>Registro central de eventos: hoy <code>set_stats</code> solo deja <code>request_id</code>, <code>commit</code> y <code>status</code> en el job.</td>
+<td><code>roles/deploy_record_ops/tasks/finish.yml</code></td>
+</tr>
+<tr>
+<td>Ambientes <code>staging</code> y <code>prod</code>: la v2 solo tiene <code>dev</code>.</td>
+<td><code>roles/strategy_gp_dispatcher/meta/argument_specs.yml</code></td>
+</tr>
+<tr>
+<td><code>roles/strategy_gp_k8s/README.md</code> nombra variables que ya no existen (<code>gp_context</code>, <code>gp_config</code>...); las vigentes son <code>strategy_gp_k8s_*</code>.</td>
+<td><code>roles/strategy_gp_k8s/README.md</code></td>
 </tr>
 </tbody>
 </table>
-<p>Lo que sí existe para el EE: se construye desde <code>execution-environments/platform/execution-environment.yml</code> (imagen base, colecciones <code>ansible.posix</code>, <code>community.general</code> y <code>kubernetes.core</code>, y Helm 3). El container group y <code>ansible-navigator.yml</code> la referencian por digest <code>sha256</code>, que no cambia. Los digests del repositorio son de ejemplo (<code>sha256:000...</code>): hay que sustituirlos por el digest verificado antes de usarlos.</p>
-<h2>6. Diferencias entre v1 y v2</h2>
-<table>
-<thead>
-<tr>
-<th>Tema</th>
-<th>v1 (<code>ansible-platform/</code>)</th>
-<th>v2 (<code>ansible-platform-v2/</code>)</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Alcance</td>
-<td>Despliegue en Kubernetes.</td>
-<td>Cuatro familias: k8s, linux, api, database.</td>
-</tr>
-<tr>
-<td>Entrada</td>
-<td>Playbook <code>deploy-k8s.yml</code>.</td>
-<td>Un solo playbook y un dispatcher.</td>
-</tr>
-<tr>
-<td>Job template</td>
-<td>Uno por ambiente, con survey de un solo campo (<code>deploy_k8s_app_name</code>).</td>
-<td>Un solo JT con seis campos cerrados.</td>
-</tr>
-<tr>
-<td>Configuración del proyecto</td>
-<td>Archivos en <code>vars/deploy-k8s/</code> del propio repositorio de plataforma.</td>
-<td><code>.deploy/</code> en el repositorio del proyecto, en un commit exacto.</td>
-</tr>
-<tr>
-<td>Lock</td>
-<td><code>lease</code> o <code>shared_volume</code>. Si está ocupado, falla sin esperar.</td>
-<td><code>k8s_lease</code> o <code>file_lease</code>. Espera hasta 300 s.</td>
-</tr>
-<tr>
-<td>Registro</td>
-<td><code>deploy_record</code> con ConfigMap o volumen.</td>
-<td><code>deploy_record_ops</code> con <code>set_stats</code>. El registro central está pendiente.</td>
-</tr>
-<tr>
-<td>Credenciales</td>
-<td>Incluye los roles <code>secrets_ops</code> y <code>strategy_secrets_lifecycle</code>.</td>
-<td>Tipos de credencial personalizados de AAP: <code>ANSIBLE_SECRET_*</code> y <code>gp_credentials</code>.</td>
-</tr>
-<tr>
-<td>Ambientes</td>
-<td><code>dev</code> y los que se agreguen.</td>
-<td>Solo <code>dev</code>. <code>staging</code> y <code>prod</code> están pendientes.</td>
-</tr>
-</tbody>
-</table>
-<p>La v1 sigue disponible en el tag <code>golden-path-v1.0.0</code>. Ver el <a href="../v1/index.html">archivo de versiones</a>.</p>
-<h2>7. Glosario</h2>
+<h2>10. Glosario</h2>
 <table>
 <thead>
 <tr>
@@ -406,77 +647,54 @@ rescue:
 </thead>
 <tbody>
 <tr>
-<td>AAP</td>
-<td>Ansible Automation Platform: el servidor que lanza y controla los jobs.</td>
-</tr>
-<tr>
 <td>Adaptador</td>
-<td>Rol que traduce la configuración de una tecnología (por ejemplo WebLogic) en operaciones.</td>
+<td>Rol de capa 2 que traduce una tecnología (WebLogic, PostgreSQL...) en operaciones. Solo Linux y base de datos.</td>
 </tr>
 <tr>
-<td>Container group</td>
-<td>Grupo de AAP que lanza cada job en un pod nuevo.</td>
+<td>Always</td>
+<td>Parte de un <code>block</code> que corre siempre.</td>
+</tr>
+<tr>
+<td>Block</td>
+<td>Grupo de tareas que se tratan juntas ante un error.</td>
 </tr>
 <tr>
 <td>Dispatcher</td>
-<td>El rol <code>strategy_gp_dispatcher</code>: la ventanilla que coordina todo.</td>
-</tr>
-<tr>
-<td>EE</td>
-<td>Execution Environment: imagen de contenedor donde corre Ansible.</td>
+<td><code>strategy_gp_dispatcher</code>: valida y enruta.</td>
 </tr>
 <tr>
 <td>Familia</td>
 <td>Tipo de destino: <code>k8s</code>, <code>linux</code>, <code>api</code> o <code>database</code>.</td>
 </tr>
 <tr>
-<td>IDP</td>
-<td>Plataforma de desarrolladores que pide el despliegue.</td>
-</tr>
-<tr>
-<td>Job</td>
-<td>Una ejecución concreta de un job template.</td>
-</tr>
-<tr>
-<td>Job template</td>
-<td>Plantilla de AAP que define playbook, EE, inventario y survey.</td>
-</tr>
-<tr>
-<td>Lease</td>
-<td>Reserva con dueño y vencimiento, usada como lock.</td>
-</tr>
-<tr>
 <td>Lock</td>
-<td>Candado que evita dos despliegues a la vez sobre lo mismo.</td>
+<td>Candado para que dos despliegues no pisen lo mismo.</td>
+</tr>
+<tr>
+<td>Preflight</td>
+<td>Comprobaciones antes de actuar.</td>
 </tr>
 <tr>
 <td>Rescue</td>
-<td>Bloque de Ansible que se ejecuta si el bloque principal falla.</td>
+<td>Parte de un <code>block</code> que corre solo si algo falló.</td>
 </tr>
 <tr>
-<td>Rollback</td>
-<td>Volver a la versión anterior.</td>
+<td>Rol atómico</td>
+<td>Rol <code>*_ops</code> de capa 1: hace una sola cosa.</td>
 </tr>
 <tr>
-<td>SHA</td>
-<td>Identificador de 40 caracteres de un commit de Git.</td>
+<td>Route</td>
+<td>Objeto de OpenShift que publica un Service fuera del clúster.</td>
 </tr>
 <tr>
-<td>Survey</td>
-<td>Preguntas fijas que AAP muestra al lanzar un job.</td>
+<td>SCC</td>
+<td>Security Context Constraint: política de seguridad de OpenShift para los pods.</td>
 </tr>
 <tr>
-<td>TTL</td>
-<td>Tiempo de vida: pasado ese tiempo, un lease vence.</td>
+<td>Estrategia</td>
+<td>Rol <code>strategy_gp_*</code> de capa 2: decide el orden y la recuperación.</td>
 </tr>
 </tbody>
 </table>
-<h2>8. Preguntas frecuentes</h2>
-<p><strong>¿Puedo desplegar una rama?</strong> No. <code>gp_ref</code> debe ser un SHA de 40 caracteres o <code>refs/tags/&lt;tag&gt;</code>. Una rama cambia con el tiempo y el despliegue dejaría de ser repetible.</p>
-<p><strong>¿Puedo desplegar en <code>staging</code> o <code>prod</code>?</strong> Todavía no. La v2 solo tiene el inventario <code>dev</code>. El esquema ya prepara la regla para <code>prod</code>: solo SHA completo.</p>
-<p><strong>¿Qué pasa si lanzo dos veces la misma solicitud?</strong> Depende del backend. Con <code>k8s_lease</code>, si la primera sigue en curso falla con <code>duplicate_running</code>, y si ya terminó bien se omite con <code>duplicate_succeeded</code>. Con <code>file_lease</code>, cualquier repetición del mismo ID se rechaza.</p>
-<p><strong>¿Dónde veo el resultado?</strong> En el job de AAP, con <code>request_id</code>, <code>commit</code> y <code>status</code>. Un historial central persistente está pendiente.</p>
-<p><strong>¿Los secretos aparecen en el log?</strong> Las tareas que los usan llevan <code>no_log: true</code> y los archivos <code>.deploy/</code> solo guardan referencias.</p>
-<p><strong>¿Cómo agrego un proyecto nuevo?</strong> El equipo de plataforma lo agrega en <code>gp_platform.projects</code> y sus destinos en <code>gp_platform.targets</code>. El equipo de la app crea su carpeta <code>.deploy/</code>. Ver los <a href="ejemplos/index.html">ejemplos completos</a>.</p>
-<p><strong>¿Dónde está el detalle técnico?</strong> En el <a href="index.html">diseño v2</a>, el <a href="contrato-deployment.html">contrato de despliegue</a>, el <a href="adaptadores/index.html">catálogo de adaptadores</a> y la página de <a href="concurrencia.html">concurrencia</a>.</p>
+<p>Más detalle: <a href="index.html">diseño v2</a>, <a href="contrato-deployment.html">contrato de despliegue</a>, <a href="adaptadores/index.html">catálogo de adaptadores</a>, <a href="ejemplos/index.html">ejemplos completos</a> y <a href="concurrencia.html">concurrencia</a>.</p>
 </main></body></html>
