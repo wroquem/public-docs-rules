@@ -286,3 +286,12 @@ def test_plain_http_requires_the_loopback_test_switch(
     monkeypatch.delenv("GP_RECORD_ALLOW_LOOPBACK", raising=False)
     with pytest.raises(ValueError, match="Endpoint"):
         module.validate(backend("http://127.0.0.1:9000"), event())
+
+
+def test_bucket_policy_example_denies_deletes_and_unconditional_writes() -> None:
+    policy = json.loads((ROOT / "rbac/registry-bucket-policy.json").read_text())
+    statements = {item["Sid"]: item for item in policy["Statement"]}
+    assert "s3:DeleteObject" in statements["DenyDelete"]["Action"]
+    condition = statements["DenyUnconditionalWrites"]["Condition"]
+    assert condition == {"Null": {"s3:if-none-match": "true"}}
+    assert all(item["Effect"] == "Deny" for item in policy["Statement"])

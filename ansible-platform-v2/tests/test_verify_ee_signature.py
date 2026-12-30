@@ -167,3 +167,22 @@ def test_missing_navigator_is_reported(
 ) -> None:
     arguments = ["--root", str(tree), "--key", str(key(tmp_path)), "--run", "p.yml"]
     assert main(arguments) == 1
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--eei", "other"],
+        ["--execution-environment-image=other"],
+        ["--ee", "false"],
+        ["--mode"],
+        ["stray"],
+    ],
+)
+def test_navigator_options_that_could_change_the_image_are_rejected(
+    tree: Path, tmp_path: Path, cosign: Path, extra: list[str]
+) -> None:
+    log = fake_navigator(tmp_path)
+    arguments = ["--root", str(tree), "--key", str(key(tmp_path)), "--run", "p.yml"]
+    assert main([*arguments, *extra]) == 1
+    assert not log.exists() and not cosign.exists()

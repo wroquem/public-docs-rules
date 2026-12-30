@@ -21,6 +21,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = re.compile(r"^[A-Za-z0-9._:/-]+@(sha256:[0-9a-f]{64})$")
 PLACEHOLDER = "sha256:" + "0" * 64
+ALLOWED = {"--mode", "-m", "-i", "--inventory", "-e", "--extra-vars", "-l", "--limit"}
 
 
 def navigator_image(root: Path = ROOT) -> str:
@@ -75,6 +76,20 @@ def verify(reference: str, key: Path) -> None:
         raise RuntimeError("La firma no corresponde al digest solicitado")
 
 
+def check_extra(extra: list[str]) -> None:
+    """Accept only allow-listed navigator options so the image cannot change."""
+    expect_value = False
+    for argument in extra:
+        if expect_value:
+            expect_value = False
+        elif argument.split("=", 1)[0] in ALLOWED:
+            expect_value = "=" not in argument
+        else:
+            raise ValueError(f"Argumento no permitido para el navegador: {argument}")
+    if expect_value:
+        raise ValueError("Falta el valor de la última opción")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--key", type=Path, required=True)
@@ -83,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", metavar="PLAYBOOK", help="playbook to run")
     args, extra = parser.parse_known_args(argv)
     try:
+        check_extra(extra)
         reference = validate(args.root, args.allow_placeholder)
         verify(reference, args.key)
     except (ValueError, RuntimeError, OSError) as exc:
