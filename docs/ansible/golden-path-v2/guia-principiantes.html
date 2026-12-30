@@ -8,7 +8,7 @@
 </blockquote>
 <p>Cada afirmación se comprobó contra el código el 2026-12-30, con <code>ansible-core 2.22.1</code> (la versión fijada en <code>requirements-dev.txt</code>) y Helm 3.17.3. Las salidas que se muestran son reales. Lo que no está implementado, o no funciona hoy, se marca como <strong>pendiente</strong>.</p>
 <h2>Estado verificado: léelo primero</h2>
-<p>Al ejecutar el ejemplo <code>k8s</code> de punta a punta aparecen tres problemas. Están descritos en el lugar donde ocurren.</p>
+<p>Al ejecutar el ejemplo <code>k8s</code> de punta a punta queda un problema abierto. Está descrito en el lugar donde ocurre.</p>
 <table>
 <thead>
 <tr>
@@ -20,22 +20,12 @@
 <tbody>
 <tr>
 <td>1</td>
-<td>Sin <code>gp_adapter</code> (familias <code>k8s</code> y <code>api</code>), la primera validación falla: <code>Object of type '_OmitType' is not JSON serializable</code>.</td>
-<td>Sección 6</td>
-</tr>
-<tr>
-<td>2</td>
 <td>El modo <code>--check</code> falla en la validación de la solicitud.</td>
 <td>Sección 6</td>
 </tr>
-<tr>
-<td>3</td>
-<td><code>helm lint</code> y <code>helm template</code> rechazan <code>values.schema.json</code>: <code>pattern must be a valid regex</code>.</td>
-<td>Sección 8</td>
-</tr>
 </tbody>
 </table>
-<p>Mientras no se corrijan, ninguna ejecución <code>k8s</code> termina en éxito. Para mostrar salidas reales, las secciones 5 a 7 usan una copia del repositorio con el problema 1 corregido (una línea quitada). Lo que no se pudo probar (un clúster real, OpenShift) lo dice el texto.</p>
+<p>Los fallos de <code>default(omit, true)</code> (familias <code>k8s</code> y <code>api</code>) y del esquema del chart (<code>helm lint</code>) ya están corregidos en <code>main</code> (PR #72). Las salidas de las secciones 5 a 7 se tomaron con el repositorio corregido. Lo que no se pudo probar (un clúster real, OpenShift) lo dice el texto.</p>
 <h2>El mapa: tres capas</h2>
 <pre><code class="language-mermaid">flowchart TD
   P[Capa 3: playbook golden-path.yml] --&gt; D[Capa 2: strategy_gp_dispatcher]
@@ -403,17 +393,9 @@ failed: Expecting value: line 1 column 1 (char 0)</code></p>
 <h3>Paso 5. La ejecución real</h3>
 <pre><code class="language-bash">ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml
 </code></pre>
-<blockquote>
-<p><strong>Pendiente (problema 1):</strong> en el estado actual del repositorio, este comando falla en la primera validación de la solicitud:</p>
-<p><code>text
-TASK [deploy_config_ops : Configuración | Validar solicitud y resolver proyecto] ***
-[ERROR]: Task failed: Finalization of task args for 'ansible.builtin.command' failed: Error while
-resolving value for 'stdin': The filter plugin 'ansible.builtin.to_json' failed: Object of type
-'_OmitType' is not JSON serializable by the 'tagless' profile.</code></p>
-<p>La causa está en <code>roles/strategy_gp_dispatcher/tasks/main.yml</code>: <code>gp_adapter: "{{ gp_adapter | default(omit, true) }}"</code>. Para <code>k8s</code> y <code>api</code> no hay adaptador, el valor es <code>omit</code> y <code>to_json</code> no puede serializarlo. Lo comprobé en una copia con esa línea quitada; el resto de la guía usa esa copia para mostrar salidas reales.</p>
-</blockquote>
+<p>Sin clúster, la ejecución pasa la validación de la solicitud, la descarga de <code>.deploy/</code>, la validación de la configuración y el lock, y falla recién en Helm (sección 7). Con un clúster y un kubeconfig válidos, esa tarea es la que despliega.</p>
 <h3>Qué mirar en la salida</h3>
-<p>Con la copia corregida, estas son las tareas clave de una ejecución, en orden. Para <code>k8s</code> sale así (resumen):</p>
+<p>Estas son las tareas clave de una ejecución, en orden. Para <code>k8s</code> sale así (resumen):</p>
 <pre><code class="language-text">TASK [inventory_guard_ops : Validar que el inventario contiene destinos] ***   ok
 TASK [Entrada | Preflight de la solicitud] ***                                 included: deploy_config_ops
 TASK [deploy_source_ops : Fuente | Clonar revisión dispersa] ***               changed
@@ -483,14 +465,8 @@ localhost : ok=63  changed=8  unreachable=0  failed=1  skipped=3  rescued=2  ign
 <h2>8. Ejercicio guiado: una app en Kubernetes y en OpenShift</h2>
 <p>Objetivo: desplegar la app <code>orders</code> con 3 réplicas en el namespace <code>orders-dev</code>, primero en Kubernetes y luego en OpenShift. <strong>Los dos usan la misma familia <code>k8s</code>, el mismo playbook y el mismo chart.</strong> Cambian el destino y la credencial.</p>
 <blockquote>
-<p><strong>Pendiente:</strong> hoy el ejercicio no termina (problemas 1 y 3). La salida de éxito no se pudo comprobar y no se muestra. Los pasos 1 a 5 sí se verificaron; el paso 6 requiere un clúster.</p>
+<p><strong>Sin clúster:</strong> los pasos 1 a 5 se verificaron con ansible-core 2.22.1 y Helm 3.17.3 (<code>helm lint</code> y <code>helm template</code> pasan con los valores de ejemplo y con la Route activada). La salida de éxito del paso 6 no se pudo comprobar y no se muestra: requiere un clúster Kubernetes u OpenShift.</p>
 </blockquote>
-<p>El problema 3: <code>helm lint</code> y <code>helm template</code> fallan con el chart y los valores de ejemplo.</p>
-<pre><code class="language-text">$ helm lint charts/k8s-app -f examples/deployments/k8s/.deploy/values.yaml
-[ERROR] values.yaml: pattern must be a valid regex
-Error: 1 chart(s) linted, 1 chart(s) failed
-</code></pre>
-<p>La causa: <code>charts/k8s-app/values.schema.json</code> usa en <code>secretRefs</code> el patrón <code>^(?!/)(?!.*\.\.)...</code>, con <code>(?!...)</code>. Helm valida con expresiones regulares de Go (RE2) y RE2 no admite esa sintaxis. CI no ejecuta Helm sobre el chart, por eso nadie lo vio. El EE copia Helm 3.16.4; la prueba fue con 3.17.3.</p>
 <h3>Paso 1. Escribe la configuración de la app (<code>.deploy/</code>)</h3>
 <p>En el repositorio del proyecto, la carpeta <code>.deploy/</code> con dos archivos. Parte de <code>examples/deployments/k8s/.deploy/</code>:</p>
 <pre><code class="language-yaml"># .deploy/golden-path.yaml
@@ -511,6 +487,11 @@ service:
 secretRefs:
   DATABASE_URL: orders/database
 </code></pre>
+<p>Para <strong>OpenShift</strong>, agrega al final de <code>values.yaml</code> la Route (opcional; en Kubernetes no se escribe):</p>
+<pre><code class="language-yaml">route:
+  enabled: true
+  host: orders-dev.apps.example.com   # opcional: si falta, OpenShift asigna uno
+</code></pre>
 <p>Haz commit y anota el SHA: <code>git rev-parse HEAD</code>.</p>
 <h3>Paso 2. La plataforma autoriza el destino</h3>
 <p>El equipo de plataforma declara el proyecto y el destino en el inventario (<code>gp_platform</code>):</p>
@@ -528,11 +509,22 @@ gp_platform:
         credential_ref: orders/k8s
         authorized_refs: [orders/k8s]
 </code></pre>
+<p>Para <strong>OpenShift</strong> el destino lleva dos campos más, que fija solo la plataforma (el repositorio del proyecto no puede pedirlos):</p>
+<pre><code class="language-yaml">  targets:
+    k8s:
+      orders-openshift:
+        namespace: orders-dev
+        distribution: openshift   # por defecto: kubernetes
+        ensure_namespace: true    # por defecto: false
+        credential_ref: orders/k8s
+        authorized_refs: [orders/k8s]
+</code></pre>
+<p>Con <code>ensure_namespace: true</code>, <code>k8s_ops</code> crea el Project (<code>ProjectRequest</code>) o el namespace si no existe, justo antes de Helm. La credencial debe tener permiso para crearlo.</p>
 <p><code>gp_platform.targets.k8s</code> debe tener <strong>un único destino</strong>. Con dos o más, <code>load.py</code> falla con <code>Destino ambiguo</code>, y el esquema de valores de k8s no admite <code>target_ref</code> para elegir (pendiente).</p>
 <h3>Paso 3. Prepara el clúster</h3>
 <p>El chart no crea el namespace ni los secretos. Deben existir antes:</p>
 <ul>
-<li>El namespace <code>orders-dev</code>.</li>
+<li>El namespace <code>orders-dev</code>. Si el destino tiene <code>ensure_namespace: true</code>, el despliegue lo crea; si no, créalo tú (<code>oc new-project orders-dev</code> en OpenShift).</li>
 <li>Un Secret por cada entrada de <code>secretRefs</code>. La referencia <code>orders/database</code> se vuelve el nombre <code>orders-database</code> (el chart cambia <code>/</code> por <code>-</code>) y la clave interna es <code>value</code>.</li>
 </ul>
 <h3>Paso 4. Escribe <code>vars.yml</code></h3>
@@ -553,7 +545,7 @@ ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-ch
 <th>Tema</th>
 <th>Kubernetes</th>
 <th>OpenShift</th>
-<th>Estado en el repo</th>
+<th>Cómo lo resuelve el repo</th>
 </tr>
 </thead>
 <tbody>
@@ -561,13 +553,13 @@ ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-ch
 <td>Familia y playbook</td>
 <td><code>k8s</code></td>
 <td><code>k8s</code>, igual</td>
-<td>Sin cambios</td>
+<td>Sin cambios: sin adaptador nuevo ni cambio del checker</td>
 </tr>
 <tr>
 <td>Namespace</td>
 <td><code>orders-dev</code></td>
-<td>Un <em>project</em> con ese nombre (<code>oc new-project orders-dev</code>). En OpenShift un project es un namespace.</td>
-<td>El chart no lo crea; hay que crearlo antes</td>
+<td>Un <em>project</em> con ese nombre. En OpenShift un project es un namespace.</td>
+<td><code>ensure_namespace: true</code> y <code>distribution: openshift</code> en el destino: <code>k8s_ops</code> crea el Project con <code>ProjectRequest</code></td>
 </tr>
 <tr>
 <td>Credencial</td>
@@ -578,18 +570,24 @@ ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-ch
 <tr>
 <td>Imagen</td>
 <td>Cualquiera</td>
-<td>Debe poder correr <strong>sin root y con un usuario arbitrario</strong>: OpenShift asigna el UID (política de seguridad <code>restricted-v2</code>).</td>
-<td>El chart no fija <code>securityContext</code>; no se probó en OpenShift</td>
+<td>Debe poder correr <strong>sin root y con un usuario arbitrario</strong>: OpenShift asigna el UID (política <code>restricted-v2</code>).</td>
+<td>El chart fija <code>runAsNonRoot</code>, sin escalada de privilegios, sin capacidades y <code>seccompProfile: RuntimeDefault</code>, y no fija <code>runAsUser</code>. La imagen debe usar un puerto mayor que 1024 y permisos de grupo 0 donde escriba</td>
 </tr>
 <tr>
 <td>Acceso externo</td>
-<td>Un Ingress o un Service</td>
+<td>Un Service (o un Ingress aparte)</td>
 <td>Una Route</td>
-<td><strong>Pendiente:</strong> el chart solo crea Deployment y Service. Una Route manual: <code>oc expose service orders -n orders-dev</code></td>
+<td><code>route.enabled: true</code> en <code>values.yaml</code> crea la Route con TLS y redirección de HTTP (<code>edge</code> por defecto; con <code>passthrough</code> la aplicación debe servir TLS)</td>
+</tr>
+<tr>
+<td>Controlador</td>
+<td><code>Deployment</code></td>
+<td><code>Deployment</code></td>
+<td>Sin <code>DeploymentConfig</code></td>
 </tr>
 </tbody>
 </table>
-<p>La última fila es el hueco principal para OpenShift: ninguna pieza del repo crea Routes. Está en la lista de pendientes.</p>
+<p>Qué no se probó: no hubo clúster OpenShift. La política <code>restricted-v2</code> y la Route se comprobaron solo por el manifiesto que genera <code>helm template</code> y por las pruebas del repositorio.</p>
 <h2>9. Pendientes</h2>
 <table>
 <thead>
@@ -600,24 +598,20 @@ ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-ch
 </thead>
 <tbody>
 <tr>
-<td><code>default(omit, true)</code> rompe la validación de la solicitud para <code>k8s</code> y <code>api</code>.</td>
-<td>Sección 6</td>
-</tr>
-<tr>
 <td><code>--check</code> falla en la validación de la solicitud.</td>
 <td>Sección 6</td>
-</tr>
-<tr>
-<td><code>values.schema.json</code> usa expresiones que Helm no acepta.</td>
-<td>Sección 8</td>
 </tr>
 <tr>
 <td>El rollback de k8s no guarda ni usa una revisión previa.</td>
 <td>Sección 2</td>
 </tr>
 <tr>
-<td>Ruta (Route) de OpenShift y comprobación del chart con la política <code>restricted-v2</code>.</td>
+<td>Prueba del despliegue en un clúster OpenShift real (Project, Route, SCC <code>restricted-v2</code>).</td>
 <td>Sección 8</td>
+</tr>
+<tr>
+<td>El host extra del inventario (<code>linux-01</code>) falla con <code>__gp_lock_status is undefined</code> en las familias <code>k8s</code> y <code>api</code>.</td>
+<td>Sección 7</td>
 </tr>
 <tr>
 <td>Un solo destino <code>k8s</code> por plataforma: <code>load.py</code> falla con <code>Destino ambiguo</code> si hay más de uno, y el esquema de valores de k8s no admite <code>target_ref</code>.</td>
@@ -630,10 +624,6 @@ ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-ch
 <tr>
 <td>Ambientes <code>staging</code> y <code>prod</code>: la v2 solo tiene <code>dev</code>.</td>
 <td><code>roles/strategy_gp_dispatcher/meta/argument_specs.yml</code></td>
-</tr>
-<tr>
-<td><code>roles/strategy_gp_k8s/README.md</code> nombra variables que ya no existen (<code>gp_context</code>, <code>gp_config</code>...); las vigentes son <code>strategy_gp_k8s_*</code>.</td>
-<td><code>roles/strategy_gp_k8s/README.md</code></td>
 </tr>
 </tbody>
 </table>

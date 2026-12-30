@@ -8,6 +8,12 @@ argument_specs:
       k8s_ops_namespace: {type: str, required: true}
       k8s_ops_values_file: {type: path, required: true}
       k8s_ops_kubeconfig: {type: path, required: true, no_log: true}
+  project:
+    short_description: Crea el namespace (Kubernetes) o el Project (OpenShift) si no existe
+    options:
+      k8s_ops_namespace: {type: str, required: true}
+      k8s_ops_distribution: {type: str, required: true, choices: [kubernetes, openshift]}
+      k8s_ops_kubeconfig: {type: path, required: true, no_log: true}
   rollback:
     short_description: Restaura una revisión Helm
     options:

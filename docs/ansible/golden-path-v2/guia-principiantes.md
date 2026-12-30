@@ -10,15 +10,13 @@ Cada afirmación se comprobó contra el código el 2026-12-30, con `ansible-core
 
 ## Estado verificado: léelo primero
 
-Al ejecutar el ejemplo `k8s` de punta a punta aparecen tres problemas. Están descritos en el lugar donde ocurren.
+Al ejecutar el ejemplo `k8s` de punta a punta queda un problema abierto. Está descrito en el lugar donde ocurre.
 
 | # | Problema | Dónde se explica |
 | --- | --- | --- |
-| 1 | Sin `gp_adapter` (familias `k8s` y `api`), la primera validación falla: `Object of type '_OmitType' is not JSON serializable`. | Sección 6 |
-| 2 | El modo `--check` falla en la validación de la solicitud. | Sección 6 |
-| 3 | `helm lint` y `helm template` rechazan `values.schema.json`: `pattern must be a valid regex`. | Sección 8 |
+| 1 | El modo `--check` falla en la validación de la solicitud. | Sección 6 |
 
-Mientras no se corrijan, ninguna ejecución `k8s` termina en éxito. Para mostrar salidas reales, las secciones 5 a 7 usan una copia del repositorio con el problema 1 corregido (una línea quitada). Lo que no se pudo probar (un clúster real, OpenShift) lo dice el texto.
+Los fallos de `default(omit, true)` (familias `k8s` y `api`) y del esquema del chart (`helm lint`) ya están corregidos en `main` (PR #72). Las salidas de las secciones 5 a 7 se tomaron con el repositorio corregido. Lo que no se pudo probar (un clúster real, OpenShift) lo dice el texto.
 
 ## El mapa: tres capas
 
@@ -393,20 +391,11 @@ ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.ym
 ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml
 ```
 
-> **Pendiente (problema 1):** en el estado actual del repositorio, este comando falla en la primera validación de la solicitud:
->
-> ```text
-> TASK [deploy_config_ops : Configuración | Validar solicitud y resolver proyecto] ***
-> [ERROR]: Task failed: Finalization of task args for 'ansible.builtin.command' failed: Error while
-> resolving value for 'stdin': The filter plugin 'ansible.builtin.to_json' failed: Object of type
-> '_OmitType' is not JSON serializable by the 'tagless' profile.
-> ```
->
-> La causa está en `roles/strategy_gp_dispatcher/tasks/main.yml`: `gp_adapter: "{{ gp_adapter | default(omit, true) }}"`. Para `k8s` y `api` no hay adaptador, el valor es `omit` y `to_json` no puede serializarlo. Lo comprobé en una copia con esa línea quitada; el resto de la guía usa esa copia para mostrar salidas reales.
+Sin clúster, la ejecución pasa la validación de la solicitud, la descarga de `.deploy/`, la validación de la configuración y el lock, y falla recién en Helm (sección 7). Con un clúster y un kubeconfig válidos, esa tarea es la que despliega.
 
 ### Qué mirar en la salida
 
-Con la copia corregida, estas son las tareas clave de una ejecución, en orden. Para `k8s` sale así (resumen):
+Estas son las tareas clave de una ejecución, en orden. Para `k8s` sale así (resumen):
 
 ```text
 TASK [inventory_guard_ops : Validar que el inventario contiene destinos] ***   ok
@@ -485,17 +474,7 @@ Sobre el lock: la clave es `ambiente/proyecto/familia`, aquí `dev/orders/k8s`. 
 
 Objetivo: desplegar la app `orders` con 3 réplicas en el namespace `orders-dev`, primero en Kubernetes y luego en OpenShift. **Los dos usan la misma familia `k8s`, el mismo playbook y el mismo chart.** Cambian el destino y la credencial.
 
-> **Pendiente:** hoy el ejercicio no termina (problemas 1 y 3). La salida de éxito no se pudo comprobar y no se muestra. Los pasos 1 a 5 sí se verificaron; el paso 6 requiere un clúster.
-
-El problema 3: `helm lint` y `helm template` fallan con el chart y los valores de ejemplo.
-
-```text
-$ helm lint charts/k8s-app -f examples/deployments/k8s/.deploy/values.yaml
-[ERROR] values.yaml: pattern must be a valid regex
-Error: 1 chart(s) linted, 1 chart(s) failed
-```
-
-La causa: `charts/k8s-app/values.schema.json` usa en `secretRefs` el patrón `^(?!/)(?!.*\.\.)...`, con `(?!...)`. Helm valida con expresiones regulares de Go (RE2) y RE2 no admite esa sintaxis. CI no ejecuta Helm sobre el chart, por eso nadie lo vio. El EE copia Helm 3.16.4; la prueba fue con 3.17.3.
+> **Sin clúster:** los pasos 1 a 5 se verificaron con ansible-core 2.22.1 y Helm 3.17.3 (`helm lint` y `helm template` pasan con los valores de ejemplo y con la Route activada). La salida de éxito del paso 6 no se pudo comprobar y no se muestra: requiere un clúster Kubernetes u OpenShift.
 
 ### Paso 1. Escribe la configuración de la app (`.deploy/`)
 
@@ -523,6 +502,14 @@ secretRefs:
   DATABASE_URL: orders/database
 ```
 
+Para **OpenShift**, agrega al final de `values.yaml` la Route (opcional; en Kubernetes no se escribe):
+
+```yaml
+route:
+  enabled: true
+  host: orders-dev.apps.example.com   # opcional: si falta, OpenShift asigna uno
+```
+
 Haz commit y anota el SHA: `git rev-parse HEAD`.
 
 ### Paso 2. La plataforma autoriza el destino
@@ -545,13 +532,28 @@ gp_platform:
         authorized_refs: [orders/k8s]
 ```
 
+Para **OpenShift** el destino lleva dos campos más, que fija solo la plataforma (el repositorio del proyecto no puede pedirlos):
+
+```yaml
+  targets:
+    k8s:
+      orders-openshift:
+        namespace: orders-dev
+        distribution: openshift   # por defecto: kubernetes
+        ensure_namespace: true    # por defecto: false
+        credential_ref: orders/k8s
+        authorized_refs: [orders/k8s]
+```
+
+Con `ensure_namespace: true`, `k8s_ops` crea el Project (`ProjectRequest`) o el namespace si no existe, justo antes de Helm. La credencial debe tener permiso para crearlo.
+
 `gp_platform.targets.k8s` debe tener **un único destino**. Con dos o más, `load.py` falla con `Destino ambiguo`, y el esquema de valores de k8s no admite `target_ref` para elegir (pendiente).
 
 ### Paso 3. Prepara el clúster
 
 El chart no crea el namespace ni los secretos. Deben existir antes:
 
-- El namespace `orders-dev`.
+- El namespace `orders-dev`. Si el destino tiene `ensure_namespace: true`, el despliegue lo crea; si no, créalo tú (`oc new-project orders-dev` en OpenShift).
 - Un Secret por cada entrada de `secretRefs`. La referencia `orders/database` se vuelve el nombre `orders-database` (el chart cambia `/` por `-`) y la clave interna es `value`.
 
 ### Paso 4. Escribe `vars.yml`
@@ -576,29 +578,28 @@ Para comprobar el resultado, en Kubernetes: `kubectl get deploy,svc -n orders-de
 
 ### Qué cambia entre Kubernetes y OpenShift
 
-| Tema | Kubernetes | OpenShift | Estado en el repo |
+| Tema | Kubernetes | OpenShift | Cómo lo resuelve el repo |
 | --- | --- | --- | --- |
-| Familia y playbook | `k8s` | `k8s`, igual | Sin cambios |
-| Namespace | `orders-dev` | Un *project* con ese nombre (`oc new-project orders-dev`). En OpenShift un project es un namespace. | El chart no lo crea; hay que crearlo antes |
+| Familia y playbook | `k8s` | `k8s`, igual | Sin cambios: sin adaptador nuevo ni cambio del checker |
+| Namespace | `orders-dev` | Un *project* con ese nombre. En OpenShift un project es un namespace. | `ensure_namespace: true` y `distribution: openshift` en el destino: `k8s_ops` crea el Project con `ProjectRequest` |
 | Credencial | kubeconfig del clúster | kubeconfig generado con `oc login --server=<api> --token=<token> --kubeconfig=<ruta>` | Mismo `gp_credentials["orders/k8s"]` |
-| Imagen | Cualquiera | Debe poder correr **sin root y con un usuario arbitrario**: OpenShift asigna el UID (política de seguridad `restricted-v2`). | El chart no fija `securityContext`; no se probó en OpenShift |
-| Acceso externo | Un Ingress o un Service | Una Route | **Pendiente:** el chart solo crea Deployment y Service. Una Route manual: `oc expose service orders -n orders-dev` |
+| Imagen | Cualquiera | Debe poder correr **sin root y con un usuario arbitrario**: OpenShift asigna el UID (política `restricted-v2`). | El chart fija `runAsNonRoot`, sin escalada de privilegios, sin capacidades y `seccompProfile: RuntimeDefault`, y no fija `runAsUser`. La imagen debe usar un puerto mayor que 1024 y permisos de grupo 0 donde escriba |
+| Acceso externo | Un Service (o un Ingress aparte) | Una Route | `route.enabled: true` en `values.yaml` crea la Route con TLS y redirección de HTTP (`edge` por defecto; con `passthrough` la aplicación debe servir TLS) |
+| Controlador | `Deployment` | `Deployment` | Sin `DeploymentConfig` |
 
-La última fila es el hueco principal para OpenShift: ninguna pieza del repo crea Routes. Está en la lista de pendientes.
+Qué no se probó: no hubo clúster OpenShift. La política `restricted-v2` y la Route se comprobaron solo por el manifiesto que genera `helm template` y por las pruebas del repositorio.
 
 ## 9. Pendientes
 
 | Pendiente | Dónde |
 | --- | --- |
-| `default(omit, true)` rompe la validación de la solicitud para `k8s` y `api`. | Sección 6 |
 | `--check` falla en la validación de la solicitud. | Sección 6 |
-| `values.schema.json` usa expresiones que Helm no acepta. | Sección 8 |
 | El rollback de k8s no guarda ni usa una revisión previa. | Sección 2 |
-| Ruta (Route) de OpenShift y comprobación del chart con la política `restricted-v2`. | Sección 8 |
+| Prueba del despliegue en un clúster OpenShift real (Project, Route, SCC `restricted-v2`). | Sección 8 |
+| El host extra del inventario (`linux-01`) falla con `__gp_lock_status is undefined` en las familias `k8s` y `api`. | Sección 7 |
 | Un solo destino `k8s` por plataforma: `load.py` falla con `Destino ambiguo` si hay más de uno, y el esquema de valores de k8s no admite `target_ref`. | Sección 8 |
 | Registro central de eventos: hoy `set_stats` solo deja `request_id`, `commit` y `status` en el job. | `roles/deploy_record_ops/tasks/finish.yml` |
 | Ambientes `staging` y `prod`: la v2 solo tiene `dev`. | `roles/strategy_gp_dispatcher/meta/argument_specs.yml` |
-| `roles/strategy_gp_k8s/README.md` nombra variables que ya no existen (`gp_context`, `gp_config`...); las vigentes son `strategy_gp_k8s_*`. | `roles/strategy_gp_k8s/README.md` |
 
 ## 10. Glosario
 

@@ -51,6 +51,30 @@
         "maxLength": 512,
         "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9_/-]|\\.[A-Za-z0-9_/-])*\\.?$"
       }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "pattern": "^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)*$"
+        },
+        "termination": {
+          "enum": [
+            "edge",
+            "passthrough"
+          ]
+        }
+      },
+      "required": [
+        "enabled"
+      ]
     }
   },
   "required": [

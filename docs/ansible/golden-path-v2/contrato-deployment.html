@@ -136,7 +136,11 @@
 <tr><td><code>image.digest</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^sha256:[a-f0-9]{64}$</code></td><td>Fija el digest inmutable de la imagen</td></tr>
 <tr><td><code>service</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Configura el servicio de Kubernetes</td></tr>
 <tr><td><code>service.port</code></td><td>integer</td><td>Obligatorio</td><td>mínimo 1; máximo 65535</td><td>Indica el puerto del servicio</td></tr>
-<tr><td><code>secretRefs</code></td><td>object</td><td>Obligatorio</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
+<tr><td><code>route</code></td><td>object</td><td>Opcional</td><td>Objeto con los campos indicados; solo OpenShift; TLS siempre activo</td><td>Publica el servicio con una Route de OpenShift</td></tr>
+<tr><td><code>route.enabled</code></td><td>boolean</td><td>Obligatorio</td><td>true o false</td><td>Activa la creación de la Route</td></tr>
+<tr><td><code>route.host</code></td><td>string</td><td>Opcional</td><td>Expresión: <code>^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)*$</code>; longitud mínima 1; longitud máxima 253</td><td>Nombre de host de la Route; si falta, OpenShift asigna uno</td></tr>
+<tr><td><code>route.termination</code></td><td>string</td><td>Opcional</td><td>Uno de: edge, passthrough</td><td>Modo de terminación TLS; por defecto edge</td></tr>
+<tr><td><code>secretRefs</code></td><td>object</td><td>Obligatorio</td><td>claves: expresión <code>^[A-Z][A-Z0-9_]*$</code>; valores: Expresión: <code>^[A-Za-z0-9](?:[A-Za-z0-9_/-]|\.[A-Za-z0-9_/-])*\.?$</code>; longitud mínima 1; longitud máxima 512</td><td>Asocia variables con referencias a secretos externos</td></tr>
 </tbody>
 </table></div>
 <h2>linux / nodejs — linux.yaml</h2>
