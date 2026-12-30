@@ -75,9 +75,16 @@ def validate(tool: str, history: str, request: dict[str, Any]) -> list[Path]:
     return sorted(paths, key=lambda path: version_key(parse(path)[1]))
 
 
+USER = re.compile(r"[A-Za-z0-9_.$#@-]{1,128}")
+PASSWORD = re.compile(r"[\x21-\x7e]{1,256}")
+
+
 def credentials(request: dict[str, Any]) -> tuple[str, str]:
     value = json.loads(request["credential"])
-    return str(value["username"]), str(value["password"])
+    user, password = str(value["username"]), str(value["password"])
+    if not USER.fullmatch(user) or not PASSWORD.fullmatch(password) or "," in password:
+        raise ValueError("Credencial con caracteres no admitidos")
+    return user, password
 
 
 def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> None:
@@ -110,22 +117,32 @@ def run_flyway(history: str, request: dict[str, Any], scripts: list[Path]) -> No
 def bteq(request: dict[str, Any], text: str) -> None:
     user, password = credentials(request)
     logon = f".LOGON {request['endpoint']}/{user},{password}\n"
-    subprocess.run(
-        ["bteq"], input=logon + text + ".LOGOFF\n.QUIT 0\n", text=True, check=True
+    result = subprocess.run(
+        ["bteq"],
+        input=logon + ".SET MAXERROR 1\n" + text + ".LOGOFF\n.QUIT 0\n",
+        text=True,
+        capture_output=True,
+        check=False,
     )
+    if result.returncode:
+        tail = (result.stdout + result.stderr).replace(password, "***")[-2000:]
+        raise RuntimeError(f"bteq terminó con código {result.returncode}\n{tail}")
 
 
-def applied_versions(history: str, request: dict[str, Any]) -> dict[str, str]:
+def applied_versions(
+    history: str, request: dict[str, Any]
+) -> dict[str, tuple[str, str]]:
     with tempfile.TemporaryDirectory(prefix="gp-bteq-") as directory:
         report = Path(directory) / "applied.txt"
         bteq(
             request,
-            f".SET WIDTH 300\n.SET TITLEDASHES OFF\n.EXPORT REPORT FILE = {report}\n"
-            f"SELECT 'V|' || version || '|' || checksum (TITLE '') FROM {history};\n"
+            f".SET WIDTH 400\n.SET TITLEDASHES OFF\n.EXPORT REPORT FILE = {report}\n"
+            "SELECT 'V|' || version || '|' || checksum || '|' || state "
+            f"(TITLE '') FROM {history};\n"
             ".EXPORT RESET\n.IF ERRORCODE <> 0 THEN .QUIT 8\n",
         )
         rows = [line.strip().split("|") for line in report.read_text().splitlines()]
-    return {row[1]: row[2] for row in rows if len(row) == 3 and row[0] == "V"}
+    return {row[1]: (row[2], row[3]) for row in rows if len(row) == 4 and row[0] == "V"}
 
 
 def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None:
@@ -133,15 +150,24 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
         request,
         f"CREATE MULTISET TABLE {history} (version VARCHAR(64) NOT NULL, "
         "description VARCHAR(200), checksum CHAR(64) NOT NULL, "
+        "state VARCHAR(10) NOT NULL, "
         "installed_on TIMESTAMP(0) DEFAULT CURRENT_TIMESTAMP(0)) "
         "UNIQUE PRIMARY INDEX (version);\n"
         ".IF ERRORCODE = 0 THEN .GOTO ready\n.IF ERRORCODE = 3803 THEN .GOTO ready\n"
         ".QUIT 8\n.LABEL ready\n",
     )
-    applied = applied_versions(history, request)
+    contents = {path: path.read_bytes() for path in scripts}
+    digests = {
+        path: hashlib.sha256(data).hexdigest() for path, data in contents.items()
+    }
     known = {parse(path)[1]: path for path in scripts}
-    for version, digest in applied.items():
-        if version in known and checksum(known[version]) != digest:
+    applied = applied_versions(history, request)
+    for version, (digest, state) in applied.items():
+        if version not in known:
+            raise ValueError(f"Versión aplicada ausente de los scripts: {version}")
+        if state != "applied":
+            raise ValueError(f"Migración incompleta en la versión {version}")
+        if digests[known[version]] != digest:
             raise ValueError(f"Checksum modificado en la versión {version}")
     pending = [path for path in scripts if parse(path)[1] not in applied]
     if applied and pending:
@@ -150,12 +176,14 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
             raise ValueError("Migración pendiente anterior a una versión aplicada")
     for path in pending:
         match = parse(path)
-        body = path.read_text(encoding="utf-8").rstrip() + "\n"
+        body = contents[path].decode("utf-8").rstrip() + "\n"
         bteq(
             request,
-            f"{body}.IF ERRORCODE <> 0 THEN .QUIT 8\n"
-            f"INSERT INTO {history} (version, description, checksum) VALUES "
-            f"('{match[1]}', '{match[2]}', '{checksum(path)}');\n"
+            f"INSERT INTO {history} (version, description, checksum, state) VALUES "
+            f"('{match[1]}', '{match[2]}', '{digests[path]}', 'pending');\n"
+            f".IF ERRORCODE <> 0 THEN .QUIT 8\n{body}"
+            ".IF ERRORCODE <> 0 THEN .QUIT 8\n"
+            f"UPDATE {history} SET state = 'applied' WHERE version = '{match[1]}';\n"
             ".IF ERRORCODE <> 0 THEN .QUIT 8\n",
         )
 

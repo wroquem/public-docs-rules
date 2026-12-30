@@ -182,7 +182,7 @@ execution:
 CREATE TABLE orders (id BIGINT NOT NULL PRIMARY KEY);
 ```
 
-BTEQ no mantiene historial: el migrador crea la tabla `execution.history` con versión, descripción, checksum SHA-256 y fecha, rechaza un checksum modificado y registra una versión solo después de ejecutar su script sin error.
+BTEQ no mantiene historial: el migrador crea la tabla `execution.history` con versión, descripción, checksum SHA-256, estado y fecha, rechaza un checksum modificado y registra la versión como pendiente antes de ejecutar y la marca aplicada solo si su script terminó sin error.
 
 ## MongoDB
 

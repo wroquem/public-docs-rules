@@ -887,7 +887,7 @@ execution:
 <tr>
 <td>Teradata</td>
 <td>BTEQ nativo</td>
-<td>BTEQ ejecuta el SQL y no mantiene historial: el migrador crea una tabla propia con versión, checksum SHA-256 y fecha, rechaza checksums modificados y registra una versión solo si su script terminó sin error.</td>
+<td>BTEQ ejecuta el SQL y no mantiene historial: el migrador crea una tabla propia con versión, checksum SHA-256, estado y fecha, rechaza checksums modificados y registra la versión como pendiente antes de ejecutar y la marca aplicada solo si su script terminó sin error; una versión pendiente interrumpida exige revisión manual.</td>
 </tr>
 <tr>
 <td>Liquibase 5</td>
