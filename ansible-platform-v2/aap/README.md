@@ -4,9 +4,11 @@ Un job template utiliza el entorno de ejecución de plataforma. El job template 
 
 Las credenciales personalizadas reciben valores resueltos externamente, con acceso mínimo y rotación; nunca se registran sus valores. Estas definiciones son declarativas y deben adaptarse al mecanismo de provisión del controlador.
 
-El inyector `extra_vars` entrega al job template `gp_credentials` con `git_token`, `deployment`, las referencias autorizadas por familia (`orders/k8s`, `orders/linux`, `orders/api`, `orders/database`) y las credenciales de servidores Java (`weblogic_username`, `weblogic_password`, `websphere_username`, `websphere_password`). También expone sus equivalentes `ANSIBLE_SECRET_*` como variables de entorno para herramientas externas. El tipo `Golden Path registro de eventos` inyecta solo `GP_RECORD_ACCESS_KEY` y `GP_RECORD_SECRET_KEY`, con permisos de escritura y lectura del prefijo del registro; el job template debe asociarlo junto al tipo de valores resueltos. Cada entorno productivo debe restringir el conjunto de campos a las referencias autorizadas para el track correspondiente.
+El inyector `extra_vars` entrega al job template `gp_credentials` con `git_token`, `deployment`, las referencias autorizadas por familia (`orders/k8s`, `orders/linux`, `orders/api`, `orders/database`) y las credenciales de servidores Java (`weblogic_username`, `weblogic_password`, `websphere_username`, `websphere_password`). También expone sus equivalentes `ANSIBLE_SECRET_*` como variables de entorno para herramientas externas. El tipo `Golden Path registro de eventos` inyecta `gp_record_credentials`, con permisos de escritura y lectura del prefijo del registro; solo la tarea de registro lo pasa al entorno de su cliente. El job template debe asociarlo junto al tipo de valores resueltos. Cada entorno productivo debe restringir el conjunto de campos a las referencias autorizadas para el track correspondiente.
 
 El campo secreto de base de datos contiene un objeto JSON con las claves `username` y `password`. El adaptador pasa únicamente la credencial del destino al migrador. Los caracteres aceptados para BTEQ están descritos en el README del rol de migración; probar la inyección en el controlador antes de utilizarla.
+
+Al actualizar una instalación existente se debe reaplicar el tipo de credencial de registro en el controlador y asociar la credencial al job template. Validar el flujo de inyección antes de habilitar despliegues.
 
 ## Capacidad y ejecución
 

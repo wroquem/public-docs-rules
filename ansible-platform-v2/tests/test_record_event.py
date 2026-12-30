@@ -249,24 +249,33 @@ def test_dispatcher_records_start_and_finish_with_backend() -> None:
     assert (
         text.count('deploy_record_ops_backend: "{{ gp_platform.record_backend }}"') == 2
     )
+    assert text.count('deploy_record_ops_credentials: "{{ gp_record_credentials }}"') == 2
+    assert "Se requiere la credencial de registro con ambas llaves no vacías" in text
     platform = yaml.safe_load((ROOT / "inventories/dev/group_vars/all.yml").read_text())
     record = platform["gp_platform"]["record_backend"]
     assert record["endpoint"].startswith("https://")
     module.validate(record, event())
 
 
-def test_registry_credentials_are_a_separate_environment_only_type() -> None:
+def test_registry_credentials_are_injected_only_for_the_record_task() -> None:
     types = yaml.safe_load((ROOT / "aap/credential-types.yml").read_text())[
         "credential_types"
     ]
     registry = next(
         item for item in types if item["name"].endswith("registro de eventos")
     )
-    assert set(registry["injectors"]) == {"env"}
-    assert set(registry["injectors"]["env"]) == {
-        "GP_RECORD_ACCESS_KEY",
-        "GP_RECORD_SECRET_KEY",
+    assert set(registry["injectors"]) == {"extra_vars"}
+    assert set(registry["injectors"]["extra_vars"]["gp_record_credentials"]) == {
+        "access_key",
+        "secret_key",
     }
+    task = yaml.safe_load(
+        (ROOT / "roles/deploy_record_ops/tasks/append.yml").read_text()
+    )[0]
+    assert set(task["environment"]) == {"GP_RECORD_ACCESS_KEY", "GP_RECORD_SECRET_KEY"}
+    assert task["environment"]["GP_RECORD_ACCESS_KEY"] == "{{ deploy_record_ops_credentials.access_key }}"
+    assert task["environment"]["GP_RECORD_SECRET_KEY"] == "{{ deploy_record_ops_credentials.secret_key }}"
+    assert task["no_log"] is True
     assert all(field["secret"] for field in registry["inputs"]["fields"])
     others = [item for item in types if item is not registry]
     assert not any("GP_RECORD" in json.dumps(item) for item in others)
