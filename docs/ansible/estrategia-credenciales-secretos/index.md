@@ -1,8 +1,8 @@
+# Estrategia de Credenciales y Secretos en Ansible Core — Arquitectura de 3 Planos y Guía del Proveedor Central
+
 [Diseño v2 propuesto](../golden-path-v2/index.md)
 
 [Versiones anteriores: v1](../v1/estrategia-credenciales-secretos/index.md)
-
-# Estrategia de Credenciales y Secretos en Ansible Core — Arquitectura de 3 Planos y Guía del Proveedor Central
 
 [Inicio](../../../index.html) · [OpenShift y API](../../openshift/buenas-practicas-despliegue-oc-api/index.md) · [Objetos YAML](../../kubernetes/buenas-practicas-objetos-yaml/index.md) · [Golden path Ansible](../golden-path-deploy-k8s/index.md) · Versión HTML: [index.html](index.html)
 

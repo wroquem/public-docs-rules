@@ -1,21 +1,145 @@
 """Check that every Markdown guide and its HTML twin carry the same content.
 
-Compared per pair: headings, fenced code blocks, table rows and the number of
-diagrams (Mermaid blocks in Markdown, inline SVG in HTML). The archived v1
-documentation is excluded.
+Compared per pair: headings, fenced code blocks, table rows, ordered prose and
+lists with section context, and diagram counts. Link destinations, inline
+formatting and diagram meaning are not compared. Archived v1 is excluded.
 """
 
 import html
 import re
 import sys
 from html.parser import HTMLParser
+from itertools import zip_longest
 from pathlib import Path
+
+import markdown  # type: ignore[import-untyped]
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 FENCE = re.compile(r"(?ms)^(```|~~~)([^\n]*)\n(.*?)^\1[ \t]*$")
 Page = dict[str, list[str] | int | list[list[str]]]
 DIAGRAM = re.compile(r"(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram)\b")
+
+
+class SectionParser(HTMLParser):
+    """Track the current heading and element nesting."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stack: list[str] = []
+        self.section = ""
+        self.heading: list[str] | None = None
+
+    def start(self, tag: str) -> None:
+        self.stack.append(tag)
+        if re.fullmatch(r"h[1-6]", tag) and "nav" not in self.stack:
+            self.heading = []
+
+    def end(self, tag: str) -> None:
+        if re.fullmatch(r"h[1-6]", tag) and self.heading is not None:
+            self.section = squash("".join(self.heading))
+            self.heading = None
+        if tag in self.stack:
+            self.stack = self.stack[: len(self.stack) - 1 - self.stack[::-1].index(tag)]
+
+    def data(self, text: str) -> None:
+        if self.heading is not None:
+            self.heading.append(text)
+
+
+class Prose(SectionParser):
+    """Extract prose while ignoring navigation, scripts, tables and code."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.current: list[str] | None = None
+        self.target: str | None = None
+        self.paragraphs: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.start(tag)
+        is_note = tag == "div" and "note" in (dict(attrs).get("class") or "").split()
+        if (
+            self.current is None
+            and (tag in {"p", "footer", "caption"} or is_note)
+            and not any(
+                name in self.stack for name in ("nav", "pre", "svg", "script", "style")
+            )
+            and ("table" not in self.stack or tag == "caption")
+        ):
+            self.current, self.target = [], tag
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.current is not None and tag == self.target:
+            value = squash("".join(self.current))
+            if value:
+                self.paragraphs.append((self.section, value))
+            self.current, self.target = None, None
+        self.end(tag)
+
+    def handle_data(self, data: str) -> None:
+        self.data(data)
+        if self.current is not None:
+            self.current.append(data)
+
+
+def prose(text: str) -> list[tuple[str, str]]:
+    parser = Prose()
+    parser.feed(without_nonprose(text))
+    return parser.paragraphs
+
+
+class ListItems(SectionParser):
+    """Extract list item text, excluding navigation and embedded code."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list[tuple[str, tuple[str, ...], list[str]]] = []
+        self.values: list[tuple[str, tuple[str, ...], str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.start(tag)
+        if tag == "li":
+            self.items.append(
+                (self.section, tuple(t for t in self.stack if t in {"ul", "ol"}), [])
+            )
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "li" and self.items:
+            section, hierarchy, content = self.items.pop()
+            value = squash("".join(content))
+            if value:
+                self.values.append((section, hierarchy, value))
+        self.end(tag)
+
+    def handle_data(self, data: str) -> None:
+        self.data(data)
+        if self.items and not any(
+            tag in self.stack
+            for tag in ("nav", "pre", "table", "svg", "script", "style")
+        ):
+            self.items[-1][2].append(data)
+
+
+def list_items(text: str) -> list[tuple[str, tuple[str, ...], str]]:
+    parser = ListItems()
+    parser.feed(without_nonprose(text))
+    return parser.values
+
+
+def without_nonprose(text: str) -> str:
+    """Remove code and table bodies before parsing; preserve table captions."""
+    text = re.sub(r"(?is)<pre\b[^>]*>.*?</pre\s*>", "", text)
+    text = re.sub(
+        r"(?is)<(?:svg|script|style)\b[^>]*>.*?</(?:svg|script|style)\s*>", "", text
+    )
+    return re.sub(
+        r"(?is)<table\b[^>]*>.*?</table\s*>",
+        lambda match: "".join(
+            re.findall(r"(?is)<caption\b[^>]*>.*?</caption\s*>", match[0])
+        ),
+        text,
+    )
 
 
 def squash(text: str) -> str:
@@ -111,11 +235,35 @@ def html_page(text: str) -> Page:
 
 def compare(markdown: str, document: str) -> list[str]:
     left, right = markdown_page(markdown), html_page(document)
-    return [
+    errors = [
         f"{name}: Markdown y HTML difieren"
         for name in ("headings", "code", "diagrams", "rows")
         if left[name] != right[name]
     ]
+    rendered = markdown_module(markdown)
+    for name, source, target in (
+        ("prosa", prose(rendered), prose(document)),
+        ("lista", list_items(rendered), list_items(document)),
+    ):
+        if source != target:
+            first = next((a, b) for a, b in zip_longest(source, target) if a != b)
+            errors.append(
+                f"{name}: Markdown {str(first[0])[:180]} / HTML {str(first[1])[:180]}"
+            )
+    return errors
+
+
+def markdown_module(text: str) -> str:
+    # The corresponding HTML table of contents is navigation, not guide prose.
+    text = re.sub(r"(?m)^\*\*Índice\*\*\n\n(?:\d+\. .*\n)+", "", text)
+    text = re.sub(
+        r"(?m)^\[(?:Inicio|Golden Path v2)\]\([^\n]*Versión HTML[^\n]*\n", "", text
+    )
+    # Code and table rows are compared separately. Removing them before
+    # rendering also avoids treating shell redirections as raw HTML.
+    text = FENCE.sub("", text)
+    text = re.sub(r"(?m)^\|[^\n]*\n?", "", text)
+    return markdown.markdown(text, extensions=["fenced_code", "tables"])
 
 
 def pairs(docs: Path = DOCS) -> list[Path]:

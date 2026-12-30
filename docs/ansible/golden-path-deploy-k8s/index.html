@@ -692,7 +692,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 </table></div>
 <p>El CI publica por separado la imagen en el registro de contenedores y el <code>tar.gz</code> de manifiestos en el repositorio de artefactos. La referencia de la imagen vive en el <code>deployment.yml</code>, con el tag que fijó el CI. Ansible nunca descarga la imagen: OpenShift la baja del registro al aplicar el Deployment.</p>
 <p>El paquete puede contener uno o varios manifiestos, en archivos separados o en un YAML multi-documento. <code>k8s_ops.classify</code> los valida y clasifica por kind; <code>k8s_ops.apply</code> los aplica.</p>
-<p>Los ejemplos requieren el lookup y acceso al proveedor. Define el mapa de credenciales en group_vars; el entorno entrega al lookup sus credenciales de acceso.</p>
+<p>Los ejemplos requieren que el Execution Environment tenga configurado el lookup y acceso al proveedor. Define el mapa de credenciales en group_vars; el entorno entrega al lookup sus credenciales de acceso.</p>
 <h3>Ejemplo de JSON</h3>
 <pre class="code" tabindex="0"><code class="language-json">{
   &quot;deploy_k8s_app_name&quot;: &quot;app-demo&quot;,

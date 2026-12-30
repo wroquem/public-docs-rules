@@ -1,10 +1,10 @@
-[Diseño v2 propuesto](../golden-path-v2/index.md)
-
-[Versiones anteriores: v1](../v1/golden-path-deploy-k8s/index.md)
-
 # Golden path de despliegue con Ansible
 
 Tres capas de código dentro de un plano de ejecución: cómo se arman las capas, cómo corren en el Execution Environment, cómo viaja cada variable desde el JSON y cómo `strategy_deploy_k8s` aplica manifiestos de Kubernetes con una sola estrategia.
+
+[Diseño v2 propuesto](../golden-path-v2/index.md)
+
+[Versiones anteriores: v1](../v1/golden-path-deploy-k8s/index.md)
 
 [Inicio](../../../index.html) · [OpenShift y API](../../openshift/buenas-practicas-despliegue-oc-api/index.md) · [Objetos YAML](../../kubernetes/buenas-practicas-objetos-yaml/index.md) · [Golden path Ansible](../../ansible/golden-path-deploy-k8s/index.md) · [Credenciales y secretos](../estrategia-credenciales-secretos/index.md) · Versión HTML: [index.html](index.html)
 
