@@ -340,6 +340,7 @@ strategy_gp_dispatcher_dispatch:
         deploy_record_ops_request_id: "{{ gp_request_id }}"
         deploy_record_ops_commit: "{{ __gp_source.commit }}"
         deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+        deploy_record_ops_credentials: "{{ gp_record_credentials }}"
         deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
       run_once: true
 
@@ -457,6 +458,7 @@ strategy_gp_dispatcher_dispatch:
             deploy_record_ops_request_id: "{{ gp_request_id }}"
             deploy_record_ops_status: "{{ __gp_dispatcher_status }}"
             deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+            deploy_record_ops_credentials: "{{ gp_record_credentials }}"
             deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
           run_once: true
       rescue:
