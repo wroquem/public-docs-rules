@@ -1,4 +1,13 @@
 ---
+- name: Entrada | Exigir ID del job de AAP para el registro
+  ansible.builtin.assert:
+    that:
+      - awx_job_id is defined
+      - (awx_job_id | string) is match('^[A-Za-z0-9_-]{1,40}$')
+    fail_msg: El registro requiere un ID de job de AAP válido.
+    quiet: true
+  run_once: true
+
 - name: Entrada | Inicializar estado
   ansible.builtin.set_fact:
     __gp_dispatcher_status: failed

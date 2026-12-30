@@ -43,9 +43,9 @@ PATTERNS = {
     "adapter": r"[a-z]{0,20}",
     "environment": r"[a-z]{1,20}",
     "commit": r"[0-9a-f]{0,64}",
-    "job_id": r"[A-Za-z0-9_-]{0,40}",
-    "job_user": r"[A-Za-z0-9_.@-]{0,100}",
-    "job_template": r"[A-Za-z0-9 _.-]{0,100}",
+    "job_id": r"[A-Za-z0-9_-]{1,40}",
+    "job_user": r"[A-Za-z0-9_.@+ -]{0,100}",
+    "job_template": r"[A-Za-z0-9 _.():+@-]{0,100}",
 }
 BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{2,62}")
 PREFIX = re.compile(r"(?!/)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]{0,200}")
@@ -103,6 +103,7 @@ def key_for(backend: dict[str, Any], event: dict[str, Any]) -> str:
     parts = [
         str(backend["prefix"]).strip("/"),
         event["request_id"],
+        event["job_id"],
         f"{SEQUENCE[event['event']]:04d}-{NAMES[event['event']]}.json",
     ]
     return "/".join(part for part in parts if part)
@@ -174,6 +175,15 @@ def comparable(document: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in document.items() if k != "recorded_at"}
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward a signed request to another endpoint."""
+
+    def redirect_request(
+        self, req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any
+    ) -> None:
+        return None
+
+
 def append(backend: dict[str, Any], event: dict[str, Any], now: datetime) -> str:
     url = validate(backend, event)
     key = key_for(backend, event)
@@ -188,14 +198,15 @@ def append(backend: dict[str, Any], event: dict[str, Any], now: datetime) -> str
         {"content-type": "application/json", "if-none-match": "*"},
         now,
     )
+    opener = urllib.request.build_opener(NoRedirect())
     try:
-        with urllib.request.urlopen(request, timeout=30):
+        with opener.open(request, timeout=30):
             return "created"
     except urllib.error.HTTPError as exc:
         if exc.code not in {409, 412}:
             raise
     read = signed_request("GET", url, backend, key, b"", {}, now)
-    with urllib.request.urlopen(read, timeout=30) as response:
+    with opener.open(read, timeout=30) as response:
         stored = json.loads(response.read())
     if comparable(stored) != comparable(document):
         raise Conflict(f"El evento {key} ya existe con otro contenido")
