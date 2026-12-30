@@ -1,7 +1,7 @@
 """Check that every Markdown guide and its HTML twin carry the same content.
 
 Compared per pair: headings, fenced code blocks, table rows, ordered prose and
-lists with section context, and diagram counts. Link destinations, inline
+lists with section context, link destinations and diagram counts. Inline
 formatting and diagram meaning are not compared. Archived v1 is excluded.
 """
 
@@ -11,6 +11,7 @@ import sys
 from html.parser import HTMLParser
 from itertools import zip_longest
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import markdown  # type: ignore[import-untyped]
 
@@ -127,6 +128,47 @@ def list_items(text: str) -> list[tuple[str, tuple[str, ...], str]]:
     return parser.values
 
 
+def normalize_link(target: str) -> str:
+    """Map Markdown and HTML twins, including the historical index pair."""
+    parsed = urlsplit(target)
+    if parsed.scheme or parsed.netloc:
+        return target
+    target = re.sub(r"(?<=/v1/)README(?=\.md(?:#|$))", "index", target)
+    return re.sub(r"\.(?:md|html)(?=#|$)", "", target)
+
+
+class Links(SectionParser):
+    """Extract linked destinations outside navigation and code examples."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.targets: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.start(tag)
+        target = dict(attrs).get("href") if tag == "a" else None
+        if target and not any(
+            item in self.stack for item in ("nav", "svg", "pre", "script", "style")
+        ):
+            self.targets.append(normalize_link(target))
+
+    def handle_endtag(self, tag: str) -> None:
+        self.end(tag)
+
+
+def html_links(text: str) -> list[str]:
+    parser = Links()
+    parser.feed(text)
+    return parser.targets
+
+
+def markdown_links(text: str) -> list[str]:
+    text = strip_navigation(FENCE.sub("", text))
+    # Preserve inline code as code, but hide its contents from HTML parsing.
+    text = re.sub(r"(`+)([^`\n]*)\1", lambda match: match[1] + "x" + match[1], text)
+    return html_links(markdown.markdown(text, extensions=["tables"]))
+
+
 def without_nonprose(text: str) -> str:
     """Remove code and table bodies before parsing; preserve table captions."""
     text = re.sub(r"(?is)<pre\b[^>]*>.*?</pre\s*>", "", text)
@@ -241,6 +283,8 @@ def compare(markdown: str, document: str) -> list[str]:
         if left[name] != right[name]
     ]
     rendered = markdown_module(markdown)
+    if markdown_links(markdown) != html_links(document):
+        errors.append("enlaces: destinos u orden de Markdown y HTML difieren")
     for name, source, target in (
         ("prosa", prose(rendered), prose(document)),
         ("lista", list_items(rendered), list_items(document)),
@@ -253,12 +297,17 @@ def compare(markdown: str, document: str) -> list[str]:
     return errors
 
 
-def markdown_module(text: str) -> str:
+def strip_navigation(text: str) -> str:
     # The corresponding HTML table of contents is navigation, not guide prose.
     text = re.sub(r"(?m)^\*\*Índice\*\*\n\n(?:\d+\. .*\n)+", "", text)
     text = re.sub(
         r"(?m)^\[(?:Inicio|Golden Path v2)\]\([^\n]*Versión HTML[^\n]*\n", "", text
     )
+    return text
+
+
+def markdown_module(text: str) -> str:
+    text = strip_navigation(text)
     # Code and table rows are compared separately. Removing them before
     # rendering also avoids treating shell redirections as raw HTML.
     text = FENCE.sub("", text)
