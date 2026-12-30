@@ -85,7 +85,7 @@ class Prose(SectionParser):
 
 def prose(text: str) -> list[tuple[str, str]]:
     parser = Prose()
-    parser.feed(text)
+    parser.feed(without_nonprose(text))
     return parser.paragraphs
 
 
@@ -123,8 +123,23 @@ class ListItems(SectionParser):
 
 def list_items(text: str) -> list[tuple[str, tuple[str, ...], str]]:
     parser = ListItems()
-    parser.feed(text)
+    parser.feed(without_nonprose(text))
     return parser.values
+
+
+def without_nonprose(text: str) -> str:
+    """Remove code and table bodies before parsing; preserve table captions."""
+    text = re.sub(r"(?is)<pre\b[^>]*>.*?</pre\s*>", "", text)
+    text = re.sub(
+        r"(?is)<(?:svg|script|style)\b[^>]*>.*?</(?:svg|script|style)\s*>", "", text
+    )
+    return re.sub(
+        r"(?is)<table\b[^>]*>.*?</table\s*>",
+        lambda match: "".join(
+            re.findall(r"(?is)<caption\b[^>]*>.*?</caption\s*>", match[0])
+        ),
+        text,
+    )
 
 
 def squash(text: str) -> str:

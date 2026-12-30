@@ -107,6 +107,12 @@ def test_prose_and_lists_preserve_order_and_section() -> None:
     )
 
 
+def test_code_and_tables_do_not_hide_following_prose() -> None:
+    text = "<h1>T</h1><pre><code>&lt;host&gt; &lt;/dev/null</code></pre><table><tr><td><code>&lt;token&gt;</code></td></tr></table><p>Texto posterior.</p><ul><li>Elemento posterior.</li></ul>"
+    assert parity.prose(text) == [("T", "Texto posterior.")]
+    assert parity.list_items(text) == [("T", ("ul",), "Elemento posterior.")]
+
+
 def test_missing_html_twin_is_reported(tmp_path: Path) -> None:
     (tmp_path / "guide").mkdir()
     (tmp_path / "guide/index.md").write_text("# Guide\n")
