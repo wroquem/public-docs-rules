@@ -60,6 +60,52 @@ def test_each_kind_of_drift_is_reported() -> None:
     ]
 
 
+def test_prose_is_compared_in_both_directions() -> None:
+    md = MD + "\nUn párrafo con **énfasis**.\n"
+    html = HTML + "\n<p>Un párrafo con <strong>énfasis</strong>.</p>\n"
+    assert not parity.compare(md, html)
+    assert any("prosa" in error for error in parity.compare(md, HTML))
+    assert any("prosa" in error for error in parity.compare(MD, html))
+    assert any(
+        "prosa" in error
+        for error in parity.compare(md + "\nUn párrafo con **énfasis**.\n", html)
+    )
+
+
+def test_list_items_are_compared() -> None:
+    md, html = (
+        MD + "\n- Primero\n- Segundo\n",
+        HTML + "\n<ul><li>Primero</li><li>Segundo</li></ul>",
+    )
+    assert not parity.compare(md, html)
+    assert any(
+        "lista" in error
+        for error in parity.compare(md, html.replace("Segundo", "Otro"))
+    )
+
+
+def test_prose_and_lists_preserve_order_and_section() -> None:
+    md = "# Título\n\n## Uno\n\nPrimero.\n\nSegundo.\n\n1. A\n2. B\n\n## Dos\n\nTercero.\n"
+    html = "<h1>Título</h1><h2>Uno</h2><p>Primero.</p><p>Segundo.</p><ol><li>A</li><li>B</li></ol><h2>Dos</h2><p>Tercero.</p>"
+    assert not parity.compare(md, html)
+    assert parity.compare(
+        md,
+        html.replace(
+            "<p>Primero.</p><p>Segundo.</p>", "<p>Segundo.</p><p>Primero.</p>"
+        ),
+    )
+    assert parity.compare(
+        md, html.replace("<li>A</li><li>B</li>", "<li>B</li><li>A</li>")
+    )
+    assert parity.compare(md, html.replace("<ol>", "<ul>").replace("</ol>", "</ul>"))
+    assert parity.compare(
+        md,
+        html.replace("<p>Segundo.</p>", "").replace(
+            "<h2>Dos</h2>", "<h2>Dos</h2><p>Segundo.</p>"
+        ),
+    )
+
+
 def test_missing_html_twin_is_reported(tmp_path: Path) -> None:
     (tmp_path / "guide").mkdir()
     (tmp_path / "guide/index.md").write_text("# Guide\n")

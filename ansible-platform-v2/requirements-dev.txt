@@ -13,5 +13,6 @@ cryptography==51.0.1
 jsonschema==4.26.0
 PyYAML==6.0.3
 types-PyYAML==6.0.12.20250915
+Markdown==3.10.2
 
 kubernetes>=29,<33
