@@ -12,3 +12,5 @@ El catálogo contiene los 27 roles implementados: cinco estrategias, ocho adapta
 - **AAP y entornos de ejecución:** se usan credenciales personalizadas, un job template y un entorno de plataforma.
 
 La v2 dispone únicamente del inventario `dev`.
+
+El navegador y el container group usan el mismo digest de ejemplo del entorno de ejecución. Sustituirlo por el digest verificado antes de usarlo.
