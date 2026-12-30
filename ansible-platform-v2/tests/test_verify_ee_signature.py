@@ -134,8 +134,10 @@ def test_exec_runs_only_after_verification(
             "--key",
             str(key(tmp_path)),
             "--exec",
-            "touch",
-            str(marker),
+            "sh",
+            "-c",
+            f"echo $0 > {marker}",
+            "{image}",
         ],
         check=False,
         capture_output=True,
@@ -149,3 +151,12 @@ def test_unreadable_cosign_output_fails() -> None:
         signed_digests("not json")
     assert signed_digests("[]") == set()
     assert navigator_image().endswith(PLACEHOLDER)
+
+
+def test_exec_requires_the_image_marker_and_receives_the_verified_reference(
+    tree: Path, tmp_path: Path, cosign: Path
+) -> None:
+    arguments = ["--root", str(tree), "--key", str(key(tmp_path))]
+    assert main([*arguments, "--exec", "true"]) == 1
+    assert not cosign.exists()
+    assert main([*arguments, "--exec", "/nonexistent/binary", "{image}"]) == 1

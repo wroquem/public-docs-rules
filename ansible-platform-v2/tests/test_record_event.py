@@ -114,6 +114,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, Store]]:
 
     httpd = HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setenv("GP_RECORD_ALLOW_LOOPBACK", "1")
     monkeypatch.setenv("GP_RECORD_ACCESS_KEY", ACCESS)
     monkeypatch.setenv("GP_RECORD_SECRET_KEY", SECRET)
     try:
@@ -166,7 +167,7 @@ def test_started_and_final_events_use_distinct_keys(server: tuple[str, Store]) -
     module.append(backend(endpoint), event("failed"), NOW)
     assert sorted(path.rsplit("/", 1)[1] for path in store.objects) == [
         "0001-started.json",
-        "0002-failed.json",
+        "0002-result.json",
     ]
 
 
@@ -269,3 +270,19 @@ def test_registry_credentials_are_a_separate_environment_only_type() -> None:
     assert all(field["secret"] for field in registry["inputs"]["fields"])
     others = [item for item in types if item is not registry]
     assert not any("GP_RECORD" in json.dumps(item) for item in others)
+
+
+def test_a_request_cannot_record_both_final_outcomes(server: tuple[str, Store]) -> None:
+    endpoint, store = server
+    module.append(backend(endpoint), event("succeeded"), NOW)
+    with pytest.raises(module.Conflict):
+        module.append(backend(endpoint), event("failed"), NOW)
+    assert len(store.objects) == 1
+
+
+def test_plain_http_requires_the_loopback_test_switch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GP_RECORD_ALLOW_LOOPBACK", raising=False)
+    with pytest.raises(ValueError, match="Endpoint"):
+        module.validate(backend("http://127.0.0.1:9000"), event())

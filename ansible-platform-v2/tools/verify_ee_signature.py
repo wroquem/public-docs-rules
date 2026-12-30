@@ -3,7 +3,9 @@
 The image reference comes from ``ansible-navigator.yml`` and must equal the one
 in ``aap/container-group.yml``. Verification uses ``cosign verify --key`` on the
 immutable reference and checks that the signed payload names the same digest.
-With ``--exec`` the given command runs only after a successful verification.
+With ``--exec`` the command runs only after a successful verification and must
+contain ``{image}``, replaced by the verified reference, so that it cannot use
+a different image than the one that was verified.
 """
 
 import argparse
@@ -20,6 +22,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = re.compile(r"^[A-Za-z0-9._:/-]+@(sha256:[0-9a-f]{64})$")
 PLACEHOLDER = "sha256:" + "0" * 64
+IMAGE_MARKER = "{image}"
 
 
 def navigator_image(root: Path = ROOT) -> str:
@@ -81,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-placeholder", action="store_true")
     parser.add_argument("--exec", dest="command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    if args.command is not None and not any(IMAGE_MARKER in p for p in args.command):
+        print(f"El comando debe incluir {IMAGE_MARKER}", file=sys.stderr)
+        return 1
     try:
         reference = validate(args.root, args.allow_placeholder)
         verify(reference, args.key)
@@ -89,7 +95,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"Firma verificada: {reference}")
     if args.command:
-        os.execvp(args.command[0], args.command)
+        command = [part.replace(IMAGE_MARKER, reference) for part in args.command]
+        try:
+            os.execvp(command[0], command)
+        except OSError as exc:
+            print(f"No se pudo ejecutar el comando: {exc}", file=sys.stderr)
+            return 1
     return 0
 
 

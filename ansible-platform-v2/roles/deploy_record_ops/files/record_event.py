@@ -2,6 +2,8 @@
 
 JSON on stdin with ``backend`` (endpoint, bucket, region, prefix) and
 ``event``. Credentials come from GP_RECORD_ACCESS_KEY and GP_RECORD_SECRET_KEY.
+The endpoint comes from the trusted platform inventory, never from the request.
+Plain http is accepted only for loopback when GP_RECORD_ALLOW_LOOPBACK=1 (tests).
 Objects are created once with ``If-None-Match: *`` and are never overwritten
 or deleted; an identical replay is accepted, a conflicting one fails.
 """
@@ -21,6 +23,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 SEQUENCE = {"started": 1, "succeeded": 2, "failed": 2}
+NAMES = {"started": "started", "succeeded": "result", "failed": "result"}
 FIELDS = (
     "request_id",
     "event",
@@ -48,6 +51,7 @@ BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{2,62}")
 PREFIX = re.compile(r"(?!/)(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]{0,200}")
 REGION = re.compile(r"[a-z0-9-]{2,30}")
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+LOOPBACK_VARIABLE = "GP_RECORD_ALLOW_LOOPBACK"
 
 
 class Conflict(Exception):
@@ -59,7 +63,9 @@ def validate(
 ) -> urllib.parse.SplitResult:
     url = urllib.parse.urlsplit(str(backend.get("endpoint", "")))
     secure = url.scheme == "https" or (
-        url.scheme == "http" and url.hostname in LOOPBACK
+        url.scheme == "http"
+        and url.hostname in LOOPBACK
+        and os.environ.get(LOOPBACK_VARIABLE) == "1"
     )
     if (
         not secure
@@ -97,7 +103,7 @@ def key_for(backend: dict[str, Any], event: dict[str, Any]) -> str:
     parts = [
         str(backend["prefix"]).strip("/"),
         event["request_id"],
-        f"{SEQUENCE[event['event']]:04d}-{event['event']}.json",
+        f"{SEQUENCE[event['event']]:04d}-{NAMES[event['event']]}.json",
     ]
     return "/".join(part for part in parts if part)
 
