@@ -362,5 +362,19 @@ def test_version_must_be_recorded_as_applied_after_execution(
     fake(bin_dir / "bteq", BTEQ)
     data, paths = teradata(tmp_path, ["V1__a.sql"])
     monkeypatch.setenv("GP_FAKE_NOUPDATE", "1")
-    with pytest.raises(RuntimeError, match="no quedó registrada"):
+    with pytest.raises(RuntimeError, match="historial no coincide"):
+        module.run_bteq("hist", data, paths)
+
+
+def test_history_rows_altered_by_a_script_are_detected(
+    tmp_path: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake(
+        bin_dir / "bteq",
+        BTEQ
+        + "if 'CREATE TABLE t' in stdin:\n    rows.pop('1', None)\n    json.dump(rows, open(state, 'w'))\n",
+    )
+    data, paths = teradata(tmp_path, ["V1__a.sql", "V2__b.sql"])
+    monkeypatch.setenv("GP_FAKE_APPLIED", f"V|1|{module.checksum(paths[0])}|applied")
+    with pytest.raises(RuntimeError, match="historial no coincide"):
         module.run_bteq("hist", data, paths)

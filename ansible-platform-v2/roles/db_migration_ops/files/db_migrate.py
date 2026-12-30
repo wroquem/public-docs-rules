@@ -214,12 +214,11 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
             ".IF ERRORCODE <> 0 THEN .QUIT 8\n.IF ACTIVITYCOUNT <> 1 THEN .QUIT 8\n",
             strict=True,
         )
-        if applied_versions(history, request).get(match[1]) != (
-            digests[path],
-            "applied",
-        ):
+        applied[match[1]] = (digests[path], "applied")
+        if applied_versions(history, request) != applied:
             raise RuntimeError(
-                f"La versión {match[1]} no quedó registrada como aplicada"
+                f"El historial no coincide tras la versión {match[1]}: "
+                "falta o cambió alguna fila"
             )
 
 
