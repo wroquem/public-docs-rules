@@ -113,6 +113,13 @@ def test_code_and_tables_do_not_hide_following_prose() -> None:
     assert parity.list_items(text) == [("T", ("ul",), "Elemento posterior.")]
 
 
+def test_table_with_shell_redirection_does_not_truncate_markdown() -> None:
+    md = "# T\n\n| Comando |\n| --- |\n| `openssl s_client </dev/null \\| grep ok` |\n\nTexto posterior.\n\n- Elemento posterior.\n"
+    rendered = parity.markdown_module(md)
+    assert ("T", "Texto posterior.") in parity.prose(rendered)
+    assert ("T", ("ul",), "Elemento posterior.") in parity.list_items(rendered)
+
+
 def test_missing_html_twin_is_reported(tmp_path: Path) -> None:
     (tmp_path / "guide").mkdir()
     (tmp_path / "guide/index.md").write_text("# Guide\n")

@@ -259,6 +259,10 @@ def markdown_module(text: str) -> str:
     text = re.sub(
         r"(?m)^\[(?:Inicio|Golden Path v2)\]\([^\n]*Versión HTML[^\n]*\n", "", text
     )
+    # Code and table rows are compared separately. Removing them before
+    # rendering also avoids treating shell redirections as raw HTML.
+    text = FENCE.sub("", text)
+    text = re.sub(r"(?m)^\|[^\n]*\n?", "", text)
     return markdown.markdown(text, extensions=["fenced_code", "tables"])
 
 
