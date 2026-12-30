@@ -77,6 +77,7 @@ def validate(tool: str, history: str, request: dict[str, Any]) -> list[Path]:
     return sorted(paths, key=lambda path: version_key(parse(path)[1]))
 
 
+LOCK = "__lock__"
 USER = re.compile(r"[A-Za-z0-9_.$#@-]{1,128}")
 PASSWORD = re.compile(r"[A-Za-z0-9_.@#$%^&*+=!~-]{1,256}")
 
@@ -164,7 +165,31 @@ def applied_versions(
     rows = [row for row in rows if row != [""]]
     if any(len(row) != 4 or row[0] != "V" for row in rows):
         raise ValueError("Historial ilegible: fila con formato inesperado")
-    return {row[1]: (row[2], row[3]) for row in rows}
+    return {row[1]: (row[2], row[3]) for row in rows if row[1] != LOCK}
+
+
+def lock_bteq(history: str, request: dict[str, Any]) -> None:
+    """Take a database-side lock: the unique version key admits one holder."""
+    try:
+        bteq(
+            request,
+            f"INSERT INTO {history} (version, description, checksum, state) VALUES "
+            f"('{LOCK}', 'lock', '{'0' * 64}', 'locked');\n"
+            ".IF ERRORCODE <> 0 THEN .QUIT 8\n",
+        )
+    except RuntimeError as exc:
+        raise RuntimeError(
+            "No se obtuvo el bloqueo del historial: ejecución concurrente o "
+            "bloqueo huérfano que requiere revisión manual"
+        ) from exc
+
+
+def unlock_bteq(history: str, request: dict[str, Any]) -> None:
+    bteq(
+        request,
+        f"DELETE FROM {history} WHERE version = '{LOCK}' AND state = 'locked';\n"
+        ".IF ERRORCODE <> 0 THEN .QUIT 8\n",
+    )
 
 
 def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None:
@@ -178,6 +203,14 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
         ".IF ERRORCODE = 0 THEN .GOTO ready\n.IF ERRORCODE = 3803 THEN .GOTO ready\n"
         ".QUIT 8\n.LABEL ready\n",
     )
+    lock_bteq(history, request)
+    try:
+        apply_bteq(history, request, scripts)
+    finally:
+        unlock_bteq(history, request)
+
+
+def apply_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None:
     contents = {path: path.read_bytes() for path in scripts}
     digests = {
         path: hashlib.sha256(data).hexdigest() for path, data in contents.items()

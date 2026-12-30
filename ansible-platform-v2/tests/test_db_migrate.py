@@ -140,6 +140,13 @@ if not os.path.exists(state):
     for row in os.environ.get('GP_FAKE_APPLIED', '').split():
         _, v, c, s = row.split('|')
         rows[v] = [c, s]
+lock = re.search(r"VALUES \\('__lock__'", stdin)
+if lock:
+    if '__lock__' in rows:
+        sys.exit(8)
+    rows['__lock__'] = ['0' * 64, 'locked']
+if "DELETE FROM" in stdin and "__lock__" in stdin:
+    rows.pop('__lock__', None)
 for version, checksum in re.findall(r"VALUES \\('([^']+)', '[^']+', '([0-9a-f]+)', 'pending'\\)", stdin):
     rows[version] = [checksum, 'pending']
 if not os.environ.get('GP_FAKE_NOUPDATE'):
@@ -173,7 +180,9 @@ def test_bteq_creates_history_and_records_checksum(
     texts = [call["stdin"] for call in calls(tmp_path)]
     assert "CREATE MULTISET TABLE hist" in texts[0]
     assert all(call["argv"] == [] for call in calls(tmp_path))
-    inserts = [text for text in texts if "INSERT INTO hist" in text]
+    inserts = [
+        text for text in texts if "INSERT INTO hist" in text and "'pending'" in text
+    ]
     assert len(inserts) == 2
     assert module.checksum(paths[0]) in inserts[0] and "'1'" in inserts[0]
     assert "'pending'" in inserts[0] and "SET state = 'applied'" in inserts[0]
@@ -187,7 +196,11 @@ def test_bteq_skips_applied_and_rejects_changed_checksum(
     data, paths = teradata(tmp_path, ["V1__a.sql", "V2__b.sql"])
     monkeypatch.setenv("GP_FAKE_APPLIED", f"V|1|{module.checksum(paths[0])}|applied\n")
     module.run_bteq("hist", data, paths)
-    inserts = [c["stdin"] for c in calls(tmp_path) if "INSERT INTO hist" in c["stdin"]]
+    inserts = [
+        c["stdin"]
+        for c in calls(tmp_path)
+        if "INSERT INTO hist" in c["stdin"] and "'pending'" in c["stdin"]
+    ]
     assert len(inserts) == 1 and "'2'" in inserts[0]
     (tmp_path / "calls.jsonl.state").unlink()
     monkeypatch.setenv("GP_FAKE_APPLIED", "V|1|" + "0" * 64 + "|applied\n")
@@ -257,7 +270,11 @@ def test_script_content_is_read_once(tmp_path: Path, bin_dir: Path) -> None:
     fake(bin_dir / "bteq", BTEQ)
     data, paths = teradata(tmp_path, ["V1__a.sql"])
     module.run_bteq("hist", data, paths)
-    [insert] = [c["stdin"] for c in calls(tmp_path) if "INSERT INTO hist" in c["stdin"]]
+    [insert] = [
+        c["stdin"]
+        for c in calls(tmp_path)
+        if "INSERT INTO hist" in c["stdin"] and "'pending'" in c["stdin"]
+    ]
     assert module.checksum(paths[0]) in insert
 
 
@@ -378,3 +395,31 @@ def test_history_rows_altered_by_a_script_are_detected(
     monkeypatch.setenv("GP_FAKE_APPLIED", f"V|1|{module.checksum(paths[0])}|applied")
     with pytest.raises(RuntimeError, match="historial no coincide"):
         module.run_bteq("hist", data, paths)
+
+
+def test_concurrent_run_is_rejected_by_the_database_lock(
+    tmp_path: Path, bin_dir: Path
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql"])
+    (tmp_path / "calls.jsonl.state").write_text(
+        json.dumps({"__lock__": ["0" * 64, "locked"]})
+    )
+    with pytest.raises(RuntimeError, match="bloqueo del historial"):
+        module.run_bteq("hist", data, paths)
+    assert not any("CREATE TABLE t" in call["stdin"] for call in calls(tmp_path))
+
+
+def test_lock_is_released_after_success_and_after_failure(
+    tmp_path: Path, bin_dir: Path
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql"])
+    module.run_bteq("hist", data, paths)
+    state = tmp_path / "calls.jsonl.state"
+    assert "__lock__" not in json.loads(state.read_text())
+    state.unlink()
+    fake(bin_dir / "bteq", BTEQ + "if 'CREATE TABLE t' in stdin:\n    sys.exit(8)\n")
+    with pytest.raises(RuntimeError, match="código 8"):
+        module.run_bteq("hist", data, paths)
+    assert "__lock__" not in json.loads(state.read_text())
