@@ -1,0 +1,12 @@
+---
+- name: Registro | Anexar evento al registro central
+  ansible.builtin.command:
+    argv: [python3, "{{ role_path }}/files/record_event.py"]
+    stdin: >-
+      {{ {'backend': deploy_record_ops_backend,
+          'event': deploy_record_ops_event | combine({'request_id': deploy_record_ops_request_id,
+          'event': deploy_record_ops_event_name, 'commit': deploy_record_ops_event_commit})} | to_json }}
+  delegate_to: localhost
+  register: __gp_record_append
+  changed_when: __gp_record_append.stdout == 'created'
+  no_log: true

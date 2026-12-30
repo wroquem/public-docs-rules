@@ -5,6 +5,14 @@
     __gp_dispatcher_locked: false
     __gp_source: {}
     __gp_dispatcher_credentials: "{{ gp_credentials }}"
+    __gp_dispatcher_event:
+      project: "{{ gp_project }}"
+      family: "{{ gp_family }}"
+      adapter: "{{ gp_adapter | default('', true) }}"
+      environment: "{{ gp_environment }}"
+      job_id: "{{ awx_job_id | default('') }}"
+      job_user: "{{ awx_user_name | default('') }}"
+      job_template: "{{ awx_job_template_name | default('') }}"
   no_log: true
 
 - name: Entrada | Ejecución auditada
@@ -88,6 +96,8 @@
       vars:
         deploy_record_ops_request_id: "{{ gp_request_id }}"
         deploy_record_ops_commit: "{{ __gp_source.commit }}"
+        deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+        deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
       run_once: true
 
     - name: Entrada | Ejecutar familia k8s
@@ -203,6 +213,8 @@
           vars:
             deploy_record_ops_request_id: "{{ gp_request_id }}"
             deploy_record_ops_status: "{{ __gp_dispatcher_status }}"
+            deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+            deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
           run_once: true
       rescue:
         - name: Entrada | Registrar fallo de publicación

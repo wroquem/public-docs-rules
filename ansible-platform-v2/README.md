@@ -4,13 +4,13 @@ El catálogo contiene los 27 roles implementados: cinco estrategias, ocho adapta
 
 ## Estado de las decisiones tomadas
 
-- **Firma OCI:** se exige `cosign` con clave pública administrada por plataforma y referencia inmutable por digest; la verificación previa de las imágenes de ejecución sigue pendiente. Véase `roles/artifact_ops/README.md`. Los ejemplos usan referencias inmutables; la clave pública de confianza se configura como restricción de plataforma.
-- **Locks:** el backend compartido `k8s_lease` coordina múltiples controladores y renueva el lease; `file_lease` queda para laboratorio y no renueva.
-- **Registro:** la entrega de eventos a un registro central append-only compatible con S3 está pendiente de implementación y pruebas.
+- **Firma OCI:** se exige `cosign` con clave pública administrada por la plataforma y referencia inmutable por digest, tanto para los artefactos (`artifact_ops`, antes de descargar) como para la imagen del entorno de ejecución (`tools/verify_ee_signature.py`, antes de ejecutar); probado con un `cosign` falso, falta validar contra el registro y la clave reales.
+- **Locks:** el backend compartido `k8s_lease` coordina múltiples controladores y renueva el lease; `file_lease` queda para laboratorio y no renueva. El inventario dev usa `k8s_lease` y `rbac/lock.yml` ejemplifica los permisos mínimos; no se verificó contra un clúster real.
+- **Registro:** `deploy_record_ops` anexa los eventos de inicio y fin del job de AAP a un bucket compatible con S3 sin sobrescribir ni borrar (`If-None-Match`), con llaves de una credencial de AAP propia; la retención e inmutabilidad se imponen en el bucket y la integración real está por validar.
 - **Migraciones:** Flyway Community para Oracle, PostgreSQL y MongoDB y BTEQ con tabla propia de versión y checksum para Teradata, mediante el migrador de referencia `roles/db_migration_ops/files/db_migrate.py`; probado con ejecutables falsos, falta validar cada motor real.
 - **Adaptadores:** solo Linux y base de datos usan `*_adapter_*`; Kubernetes y API llaman directamente a operaciones atómicas.
 - **AAP y entornos de ejecución:** se usan credenciales personalizadas, un job template y un entorno de plataforma.
 
 La v2 dispone únicamente del inventario `dev`.
 
-El navegador y el container group usan el mismo digest de ejemplo del entorno de ejecución. Sustituirlo por el digest verificado antes de usarlo.
+El navegador y el container group usan el mismo digest de ejemplo del entorno de ejecución. Sustituirlo por el digest verificado antes de usarlo; el verificador rechaza el digest de ejemplo.

@@ -5,3 +5,9 @@
       request_id: "{{ deploy_record_ops_request_id }}"
       commit: "{{ deploy_record_ops_commit }}"
       status: started
+
+- name: Anexar evento de inicio al registro central
+  ansible.builtin.include_tasks: append.yml
+  vars:
+    deploy_record_ops_event_name: started
+    deploy_record_ops_event_commit: "{{ deploy_record_ops_commit }}"

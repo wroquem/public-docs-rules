@@ -1,5 +1,4 @@
 ---
-# Decisión abierta: política de firmas OCI
 - name: Artefacto | Validar referencia inmutable y digest
   ansible.builtin.assert:
     that:
