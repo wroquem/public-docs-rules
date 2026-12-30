@@ -6,15 +6,22 @@ gp_platform:
     orders:
       repository: https://git.example.com/projects/orders.git
       git_secret_ref: orders/git
-  # Para coordinación compartida, sustituir por:
+  # Lock compartido con Kubernetes Lease. Sin clúster (laboratorio), usar:
   # lock_backend:
-  #   type: k8s_lease
-  #   namespace: golden-path-locks
-  #   ttl: 300
-  #   kubeconfig: /ruta/credencial/kubeconfig  # Omitir para identidad in-cluster.
+  #   type: file_lease
+  #   path: /tmp/golden-path-locks/dev
   lock_backend:
-    type: file_lease
-    path: /tmp/golden-path-locks/dev
+    type: k8s_lease
+    namespace: golden-path-locks
+    ttl: 300
+    # kubeconfig: /ruta/credencial/kubeconfig  # Omitir para identidad in-cluster.
+  # Registro central append-only; las llaves llegan por la credencial de AAP del registro.
+  record_backend:
+    type: s3
+    endpoint: https://objects.example.com
+    bucket: golden-path-records
+    region: us-east-1
+    prefix: dev
   allowed_secret_refs:
   - orders/git
   - orders/database
@@ -113,6 +120,8 @@ gp_platform:
           credential_ref: orders/database
           database_lock_key: dev/orders-oracle
           endpoint: orders-oracle-dev.example.com
+          port: 1521
+          database: ORDERS
           allowed_commands:
           - /usr/local/bin/db-migrate
           allowed_histories:
@@ -122,6 +131,8 @@ gp_platform:
           credential_ref: orders/database
           database_lock_key: dev/orders-primary
           endpoint: orders-primary-dev.example.com
+          port: 5432
+          database: orders
           allowed_commands:
           - /usr/local/bin/db-migrate
           allowed_histories:
@@ -140,6 +151,8 @@ gp_platform:
           credential_ref: orders/database
           database_lock_key: dev/orders-document
           endpoint: orders-document-dev.example.com
+          port: 27017
+          database: orders
           allowed_commands:
           - /usr/local/bin/db-migrate
           allowed_histories:

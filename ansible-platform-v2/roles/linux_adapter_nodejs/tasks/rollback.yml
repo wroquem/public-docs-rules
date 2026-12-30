@@ -1,5 +1,4 @@
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
 - name: Node.js | Restaurar snapshot
   ansible.builtin.include_role:
     name: linux_service_ops

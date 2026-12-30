@@ -4,7 +4,7 @@ El proyecto conserva exactamente dos archivos de configuración bajo `.deploy/`:
 
 `apiVersion` es la única versión del contrato. Actualmente el esquema y el cargador solo aceptan `goldenpath.example.com/v2alpha1`; no hay negociación ni conversión implementadas. Como política de mantenimiento, un cambio incompatible requiere una nueva `apiVersion`. Durante la transición, el esquema y el cargador deben admitir explícitamente tanto la versión anterior como la nueva; la anterior solo se retira en un cambio incompatible posterior. Esta política describe trabajo futuro, no soporte ya implementado.
 
-El índice debe coincidir con proyecto, familia y adaptador de la solicitud. OpenAPI, changelogs y scripts de migración son recursos referenciados, no archivos de configuración adicionales. Sus rutas permanecen dentro de `.deploy/` y se rechazan enlaces simbólicos. Los esquemas JSON son la fuente de verdad.
+El índice debe coincidir con proyecto, familia y adaptador de la solicitud. OpenAPI y scripts de migración son recursos referenciados, no archivos de configuración adicionales. Sus rutas permanecen dentro de `.deploy/` y se rechazan enlaces simbólicos. Los esquemas JSON son la fuente de verdad.
 
 ## Índice común: golden-path.yaml
 
@@ -45,8 +45,8 @@ El índice debe coincidir con proyecto, familia y adaptador de la solicitud. Ope
 | `database_type` | string | Obligatorio | Solo nonrelational | Clasifica el motor como relacional o no relacional |
 | `engine` | string | Obligatorio | Solo mongodb | Selecciona el motor de base de datos |
 | `migration` | object | Obligatorio | Objeto con los campos indicados | Agrupa los recursos y la herramienta de migración |
-| `migration.tool` | string | Obligatorio | Solo native | Selecciona la herramienta de migración |
-| `migration.scripts` | array | Obligatorio | mínimo de elementos 1; elementos únicos; elementos: Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$`; longitud mínima 1; longitud máxima 512 | Enumera los scripts dentro de .deploy/ |
+| `migration.tool` | string | Obligatorio | Solo flyway | Selecciona la herramienta de migración |
+| `migration.scripts` | array | Obligatorio | mínimo de elementos 1; elementos únicos; elementos: Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)([A-Za-z0-9][A-Za-z0-9._-]*/)*V[0-9]+(\.[0-9]+)*__[A-Za-z0-9_]+\.js$`; longitud mínima 1; longitud máxima 512 | Enumera los scripts versionados dentro de .deploy/ |
 | `target_ref` | string | Obligatorio | Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$`; longitud mínima 1; longitud máxima 512 | Selecciona un destino autorizado del inventario |
 | `rollback_policy` | string | Obligatorio | Solo manual | Define la política de reversión de migraciones |
 | `execution` | object | Obligatorio | Objeto con los campos indicados | Agrupa los parámetros de ejecución de migraciones |
@@ -62,9 +62,8 @@ El índice debe coincidir con proyecto, familia y adaptador de la solicitud. Ope
 | `database_type` | string | Obligatorio | Solo relational | Clasifica el motor como relacional o no relacional |
 | `engine` | string | Obligatorio | Solo oracle | Selecciona el motor de base de datos |
 | `migration` | object | Obligatorio | Objeto con los campos indicados | Agrupa los recursos y la herramienta de migración |
-| `migration.tool` | string | Obligatorio | Solo liquibase | Selecciona la herramienta de migración |
-| `migration.changelog` | string | Obligatorio | Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$`; longitud mínima 1; longitud máxima 512 | Identifica el changelog dentro de .deploy/ |
-| `migration.contexts` | array | Opcional | elementos únicos; elementos: longitud mínima 1; longitud máxima 512 | Selecciona los contextos del changelog |
+| `migration.tool` | string | Obligatorio | Solo flyway | Selecciona la herramienta de migración |
+| `migration.scripts` | array | Obligatorio | mínimo de elementos 1; elementos únicos; elementos: Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)([A-Za-z0-9][A-Za-z0-9._-]*/)*V[0-9]+(\.[0-9]+)*__[A-Za-z0-9_]+\.sql$`; longitud mínima 1; longitud máxima 512 | Enumera los scripts versionados dentro de .deploy/ |
 | `target_ref` | string | Obligatorio | Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$`; longitud mínima 1; longitud máxima 512 | Selecciona un destino autorizado del inventario |
 | `rollback_policy` | string | Obligatorio | Solo manual | Define la política de reversión de migraciones |
 | `execution` | object | Obligatorio | Objeto con los campos indicados | Agrupa los parámetros de ejecución de migraciones |
@@ -80,9 +79,8 @@ El índice debe coincidir con proyecto, familia y adaptador de la solicitud. Ope
 | `database_type` | string | Obligatorio | Solo relational | Clasifica el motor como relacional o no relacional |
 | `engine` | string | Obligatorio | Solo postgresql | Selecciona el motor de base de datos |
 | `migration` | object | Obligatorio | Objeto con los campos indicados | Agrupa los recursos y la herramienta de migración |
-| `migration.tool` | string | Obligatorio | Solo liquibase | Selecciona la herramienta de migración |
-| `migration.changelog` | string | Obligatorio | Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$`; longitud mínima 1; longitud máxima 512 | Identifica el changelog dentro de .deploy/ |
-| `migration.contexts` | array | Opcional | elementos únicos; elementos: longitud mínima 1; longitud máxima 512 | Selecciona los contextos del changelog |
+| `migration.tool` | string | Obligatorio | Solo flyway | Selecciona la herramienta de migración |
+| `migration.scripts` | array | Obligatorio | mínimo de elementos 1; elementos únicos; elementos: Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)([A-Za-z0-9][A-Za-z0-9._-]*/)*V[0-9]+(\.[0-9]+)*__[A-Za-z0-9_]+\.sql$`; longitud mínima 1; longitud máxima 512 | Enumera los scripts versionados dentro de .deploy/ |
 | `target_ref` | string | Obligatorio | Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$`; longitud mínima 1; longitud máxima 512 | Selecciona un destino autorizado del inventario |
 | `rollback_policy` | string | Obligatorio | Solo manual | Define la política de reversión de migraciones |
 | `execution` | object | Obligatorio | Objeto con los campos indicados | Agrupa los parámetros de ejecución de migraciones |
@@ -99,7 +97,7 @@ El índice debe coincidir con proyecto, familia y adaptador de la solicitud. Ope
 | `engine` | string | Obligatorio | Solo teradata | Selecciona el motor de base de datos |
 | `migration` | object | Obligatorio | Objeto con los campos indicados | Agrupa los recursos y la herramienta de migración |
 | `migration.tool` | string | Obligatorio | Solo bteq | Selecciona la herramienta de migración |
-| `migration.scripts` | array | Obligatorio | mínimo de elementos 1; elementos únicos; elementos: Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$`; longitud mínima 1; longitud máxima 512 | Enumera los scripts dentro de .deploy/ |
+| `migration.scripts` | array | Obligatorio | mínimo de elementos 1; elementos únicos; elementos: Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)([A-Za-z0-9][A-Za-z0-9._-]*/)*V[0-9]+(\.[0-9]+)*__[A-Za-z0-9_]+\.sql$`; longitud mínima 1; longitud máxima 512 | Enumera los scripts versionados dentro de .deploy/ |
 | `target_ref` | string | Obligatorio | Expresión: `^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$`; longitud mínima 1; longitud máxima 512 | Selecciona un destino autorizado del inventario |
 | `rollback_policy` | string | Obligatorio | Solo manual | Define la política de reversión de migraciones |
 | `execution` | object | Obligatorio | Objeto con los campos indicados | Agrupa los parámetros de ejecución de migraciones |

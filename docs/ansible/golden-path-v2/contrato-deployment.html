@@ -9,7 +9,7 @@
 <h1>Contrato de despliegue del proyecto</h1>
 <p>El proyecto conserva exactamente dos archivos de configuración bajo <code>.deploy/</code>: el índice fijo <code>.deploy/golden-path.yaml</code> y el archivo nativo de su familia. El job template recibe proyecto, ref, familia, adaptador cuando corresponde, entorno e ID de solicitud; las credenciales se resuelven externamente. Los valores de implementación proceden del archivo nativo y el inventario conserva el catálogo de destinos autorizados.</p>
 <p><code>apiVersion</code> es la única versión del contrato. Actualmente el esquema y el cargador solo aceptan <code>goldenpath.example.com/v2alpha1</code>; no hay negociación ni conversión implementadas. Como política de mantenimiento, un cambio incompatible requiere una nueva <code>apiVersion</code>. Durante la transición, el esquema y el cargador deben admitir explícitamente tanto la versión anterior como la nueva; la anterior solo se retira en un cambio incompatible posterior. Esta política describe trabajo futuro, no soporte ya implementado.</p>
-<p>El índice debe coincidir con proyecto, familia y adaptador de la solicitud. OpenAPI, changelogs y scripts de migración son recursos referenciados, no archivos de configuración adicionales. Sus rutas permanecen dentro de <code>.deploy/</code> y se rechazan enlaces simbólicos. Los esquemas JSON son la fuente de verdad.</p>
+<p>El índice debe coincidir con proyecto, familia y adaptador de la solicitud. OpenAPI y scripts de migración son recursos referenciados, no archivos de configuración adicionales. Sus rutas permanecen dentro de <code>.deploy/</code> y se rechazan enlaces simbólicos. Los esquemas JSON son la fuente de verdad.</p>
 <h2>Índice común: golden-path.yaml</h2>
 <div class="tw"><table>
 <thead>
@@ -55,8 +55,8 @@
 <tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo nonrelational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
 <tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo mongodb</td><td>Selecciona el motor de base de datos</td></tr>
 <tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
-<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo native</td><td>Selecciona la herramienta de migración</td></tr>
-<tr><td><code>migration.scripts</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos únicos; elementos: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Enumera los scripts dentro de .deploy/</td></tr>
+<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo flyway</td><td>Selecciona la herramienta de migración</td></tr>
+<tr><td><code>migration.scripts</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos únicos; elementos: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)([A-Za-z0-9][A-Za-z0-9._-]*/)*V[0-9]+(\.[0-9]+)*__[A-Za-z0-9_]+\.js$</code>; longitud mínima 1; longitud máxima 512</td><td>Enumera los scripts versionados dentro de .deploy/</td></tr>
 <tr><td><code>target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Selecciona un destino autorizado del inventario</td></tr>
 <tr><td><code>rollback_policy</code></td><td>string</td><td>Obligatorio</td><td>Solo manual</td><td>Define la política de reversión de migraciones</td></tr>
 <tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
@@ -74,9 +74,8 @@
 <tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo relational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
 <tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo oracle</td><td>Selecciona el motor de base de datos</td></tr>
 <tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
-<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo liquibase</td><td>Selecciona la herramienta de migración</td></tr>
-<tr><td><code>migration.changelog</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el changelog dentro de .deploy/</td></tr>
-<tr><td><code>migration.contexts</code></td><td>array</td><td>Opcional</td><td>elementos únicos; elementos: longitud mínima 1; longitud máxima 512</td><td>Selecciona los contextos del changelog</td></tr>
+<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo flyway</td><td>Selecciona la herramienta de migración</td></tr>
+<tr><td><code>migration.scripts</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos únicos; elementos: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)([A-Za-z0-9][A-Za-z0-9._-]*/)*V[0-9]+(\.[0-9]+)*__[A-Za-z0-9_]+\.sql$</code>; longitud mínima 1; longitud máxima 512</td><td>Enumera los scripts versionados dentro de .deploy/</td></tr>
 <tr><td><code>target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Selecciona un destino autorizado del inventario</td></tr>
 <tr><td><code>rollback_policy</code></td><td>string</td><td>Obligatorio</td><td>Solo manual</td><td>Define la política de reversión de migraciones</td></tr>
 <tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
@@ -94,9 +93,8 @@
 <tr><td><code>database_type</code></td><td>string</td><td>Obligatorio</td><td>Solo relational</td><td>Clasifica el motor como relacional o no relacional</td></tr>
 <tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo postgresql</td><td>Selecciona el motor de base de datos</td></tr>
 <tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
-<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo liquibase</td><td>Selecciona la herramienta de migración</td></tr>
-<tr><td><code>migration.changelog</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Identifica el changelog dentro de .deploy/</td></tr>
-<tr><td><code>migration.contexts</code></td><td>array</td><td>Opcional</td><td>elementos únicos; elementos: longitud mínima 1; longitud máxima 512</td><td>Selecciona los contextos del changelog</td></tr>
+<tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo flyway</td><td>Selecciona la herramienta de migración</td></tr>
+<tr><td><code>migration.scripts</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos únicos; elementos: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)([A-Za-z0-9][A-Za-z0-9._-]*/)*V[0-9]+(\.[0-9]+)*__[A-Za-z0-9_]+\.sql$</code>; longitud mínima 1; longitud máxima 512</td><td>Enumera los scripts versionados dentro de .deploy/</td></tr>
 <tr><td><code>target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Selecciona un destino autorizado del inventario</td></tr>
 <tr><td><code>rollback_policy</code></td><td>string</td><td>Obligatorio</td><td>Solo manual</td><td>Define la política de reversión de migraciones</td></tr>
 <tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>
@@ -115,7 +113,7 @@
 <tr><td><code>engine</code></td><td>string</td><td>Obligatorio</td><td>Solo teradata</td><td>Selecciona el motor de base de datos</td></tr>
 <tr><td><code>migration</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los recursos y la herramienta de migración</td></tr>
 <tr><td><code>migration.tool</code></td><td>string</td><td>Obligatorio</td><td>Solo bteq</td><td>Selecciona la herramienta de migración</td></tr>
-<tr><td><code>migration.scripts</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos únicos; elementos: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Enumera los scripts dentro de .deploy/</td></tr>
+<tr><td><code>migration.scripts</code></td><td>array</td><td>Obligatorio</td><td>mínimo de elementos 1; elementos únicos; elementos: Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)([A-Za-z0-9][A-Za-z0-9._-]*/)*V[0-9]+(\.[0-9]+)*__[A-Za-z0-9_]+\.sql$</code>; longitud mínima 1; longitud máxima 512</td><td>Enumera los scripts versionados dentro de .deploy/</td></tr>
 <tr><td><code>target_ref</code></td><td>string</td><td>Obligatorio</td><td>Expresión: <code>^(?!/)(?!.*\.\.)(?!.*\{\{)[A-Za-z0-9][A-Za-z0-9._/-]*$</code>; longitud mínima 1; longitud máxima 512</td><td>Selecciona un destino autorizado del inventario</td></tr>
 <tr><td><code>rollback_policy</code></td><td>string</td><td>Obligatorio</td><td>Solo manual</td><td>Define la política de reversión de migraciones</td></tr>
 <tr><td><code>execution</code></td><td>object</td><td>Obligatorio</td><td>Objeto con los campos indicados</td><td>Agrupa los parámetros de ejecución de migraciones</td></tr>

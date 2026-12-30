@@ -920,9 +920,9 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <td>Credenciales resueltas fuera del rol.</td>
 </tr>
 <tr><td><code>deploy_k8s_credentials.&lt;nombre&gt;.type</code></td><td>Sí</td><td>group_vars del inventario</td><td><code>bearer</code></td><td>Tipo bearer, basic o mtls. El nombre cumple <code>^[a-z][a-z0-9_]*$</code>.</td></tr>
-<tr><td><code>deploy_k8s_credentials.&lt;nombre&gt;.token</code></td><td>Según tipo</td><td>group_vars del inventario</td><td>Valor secreto</td><td>Obligatorio para bearer.</td></tr>
-<tr><td><code>deploy_k8s_credentials.&lt;nombre&gt;.username</code>, <code>deploy_k8s_credentials.&lt;nombre&gt;.password</code></td><td>Según tipo</td><td>lookup en group_vars</td><td>Valores protegidos</td><td>Obligatorios para basic.</td></tr>
-<tr><td><code>deploy_k8s_credentials.&lt;nombre&gt;.client_cert</code>, <code>deploy_k8s_credentials.&lt;nombre&gt;.client_key</code></td><td>Según tipo</td><td>lookup en group_vars</td><td>Rutas</td><td>Obligatorios para mtls.</td></tr>
+<tr><td><code>deploy_k8s_credentials.&lt;nombre&gt;.token</code></td><td>Según tipo</td><td>lookup en group_vars</td><td>Valor secreto</td><td>Obligatorio para bearer.</td></tr>
+<tr><td><code>deploy_k8s_credentials.&lt;nombre&gt;.username</code>, <code>deploy_k8s_credentials.&lt;nombre&gt;.password</code></td><td>Según tipo</td><td>Lookup o credencial AAP</td><td>Valores protegidos</td><td>Obligatorios para basic.</td></tr>
+<tr><td><code>deploy_k8s_credentials.&lt;nombre&gt;.client_cert</code>, <code>deploy_k8s_credentials.&lt;nombre&gt;.client_key</code></td><td>Según tipo</td><td>Lookup o credencial AAP</td><td>Rutas</td><td>Obligatorios para mtls.</td></tr>
 <tr><td><code>deploy_k8s_artifact_credential_ref</code></td><td>No</td><td>Archivo de aplicación o variables guardadas por administradores</td><td><code>repositorio</code></td><td>Referencia a una credencial basic o bearer; sin referencia la descarga es anónima.</td></tr>
 <tr>
 <td><code>deploy_k8s_lock</code></td>
@@ -948,7 +948,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <tr>
 <td><code>deploy_k8s_lock.namespace</code></td>
 <td>Solo con <code>lease</code></td>
-<td>Archivo de estrategia o extra_vars</td>
+<td><code>vars/deploy-k8s/dev.yml</code> o variables de aplicación guardadas por administradores en el Job Template</td>
 <td><code>demo</code></td>
 <td>Namespace del Lease; si se omite rige <code>deploy_k8s_namespace</code>. Lo usan preflight.lock y lock_ops.</td>
 </tr>
@@ -998,7 +998,7 @@ ansible-navigator run playbooks/secrets-lifecycle.yml \
 <tr>
 <td><code>deploy_k8s_record.namespace</code></td>
 <td>Solo con <code>configmap</code></td>
-<td>Archivo de estrategia o extra_vars</td>
+<td><code>vars/deploy-k8s/dev.yml</code> o variables de aplicación guardadas por administradores en el Job Template</td>
 <td><code>demo</code></td>
 <td>Namespace del ConfigMap; si se omite rige <code>deploy_k8s_namespace</code>. Lo usan preflight.record y deploy_record.</td>
 </tr>

@@ -165,7 +165,7 @@ healthcheck:
 
 `api_gateway_ops` publica definición y políticas después de comprobar el backend; no lo despliega. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.
 
-En los ejemplos de migración, `tool` es ilustrativo y depende de la decisión abierta sobre herramientas.
+Las bases relacionales y MongoDB, salvo Teradata, usan Flyway Community; Teradata usa BTEQ con tabla propia de versión y checksum. Los scripts se llaman `V<versión>__<descripción>.<sql|js>`.
 
 ## Base de datos Oracle
 
@@ -173,10 +173,9 @@ En los ejemplos de migración, `tool` es ilustrativo y depende de la decisión a
 database_type: relational
 engine: oracle
 migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - dev
+  tool: flyway
+  scripts:
+  - migrations/V1__create_orders.sql
 target_ref: orders-oracle
 rollback_policy: manual
 execution:
@@ -192,10 +191,9 @@ Ejecuta cambios versionados sobre un motor existente licenciado. Los valores sen
 database_type: relational
 engine: postgresql
 migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - dev
+  tool: flyway
+  scripts:
+  - migrations/V1__create_orders.sql
 target_ref: orders-primary
 rollback_policy: manual
 execution:
@@ -203,7 +201,7 @@ execution:
   history: orders_migration_history
 ```
 
-Ejecuta una sola vez por base con la herramienta que se decida. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.
+Ejecuta una sola vez por base con Flyway Community. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.
 
 ## Base de datos Teradata
 
@@ -213,7 +211,7 @@ engine: teradata
 migration:
   tool: bteq
   scripts:
-  - migrations/001-create-orders.sql
+  - migrations/V1__create_orders.sql
 target_ref: orders-warehouse
 rollback_policy: manual
 execution:
@@ -221,7 +219,7 @@ execution:
   history: orders_migration_history
 ```
 
-El almacén analítico licenciado requiere validar herramienta y driver. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.
+El almacén analítico licenciado usa BTEQ con tabla propia de versión y checksum; requiere validar cliente y driver. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.
 
 ## Base de datos MongoDB
 
@@ -229,9 +227,9 @@ El almacén analítico licenciado requiere validar herramienta y driver. Los val
 database_type: nonrelational
 engine: mongodb
 migration:
-  tool: native
+  tool: flyway
   scripts:
-  - migrations/001-create-index.js
+  - migrations/V1__create_orders.js
 target_ref: orders-document
 rollback_policy: manual
 execution:
@@ -239,5 +237,5 @@ execution:
   history: orders_migration_history
 ```
 
-Los cambios de colecciones e índices requieren herramienta e historial acordados. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.
+Flyway Community ejecuta los cambios de colecciones e índices y conserva su historial. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.
 

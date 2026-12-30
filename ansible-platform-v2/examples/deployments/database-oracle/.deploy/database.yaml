@@ -2,10 +2,9 @@
 database_type: relational
 engine: oracle
 migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - dev
+  tool: flyway
+  scripts:
+  - migrations/V1__create_orders.sql
 target_ref: orders-oracle
 rollback_policy: manual
 execution:

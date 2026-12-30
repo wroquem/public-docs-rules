@@ -1,5 +1,4 @@
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
 - name: Python | Validar artefacto y destino
   ansible.builtin.assert:
     that:

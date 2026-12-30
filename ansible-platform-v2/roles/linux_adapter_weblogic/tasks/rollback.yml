@@ -1,5 +1,4 @@
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
 - name: WebLogic | Restaurar snapshot
   ansible.builtin.include_role:
     name: weblogic_ops

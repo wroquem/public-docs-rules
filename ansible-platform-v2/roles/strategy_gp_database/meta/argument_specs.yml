@@ -38,16 +38,9 @@ argument_specs:
             type: dict
             required: true
             options:
-              changelog:
-                type: str
-                required: false
-              contexts:
-                type: list
-                required: false
-                elements: str
               scripts:
                 type: list
-                required: false
+                required: true
                 elements: str
               tool:
                 type: str

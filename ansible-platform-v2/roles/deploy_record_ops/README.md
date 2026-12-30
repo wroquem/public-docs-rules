@@ -1,5 +1,9 @@
 # deploy_record_ops
 
-Capa 1. `start` guarda un estado inicial y `finish` publica únicamente ID,
-commit y estado mediante `set_stats`; tolera que el inicio no haya terminado.
-No implementa almacenamiento persistente.
+Capa 1. `start` guarda el estado inicial y `finish` publica ID, commit y estado mediante `set_stats`; ambos anexan además un evento al registro central y toleran que el inicio no haya terminado.
+
+El registro central es un bucket compatible con S3 (`gp_platform.record_backend`: `endpoint` https, `bucket`, `region`, `prefix`). `files/record_event.py` firma con SigV4 y solicita crear un objeto por evento con `If-None-Match: *`: `<prefix>/<request_id>/<job_id>/0001-started.json` y `0002-result.json`. El ID de job es obligatorio; cada reintento de AAP tiene objetos propios y cada job un solo resultado final. Un envío idéntico se acepta (`duplicate`) y uno con otro contenido falla si el backend respeta la condición. El evento contiene solicitud, proyecto, familia, adaptador, ambiente, commit, ID, usuario y plantilla del job de AAP, y la hora.
+
+La ejecución directa fuera de AAP requiere proporcionar explícitamente un ID de job válido. Cada intento tiene su propio resultado; el consumidor debe correlacionar los intentos con el resultado del controlador, no asumir un resultado único por solicitud. Una credencial compartida con permiso de escritura permite crear eventos falsos o adelantados: es necesario aislar el emisor antes de tratar el registro como fuente de auditoría confiable.
+
+Las llaves llegan por el tipo de credencial `Golden Path registro de eventos` (`GP_RECORD_ACCESS_KEY` y `GP_RECORD_SECRET_KEY`), separado de las credenciales de despliegue. La inmutabilidad real depende del bucket (`rbac/registry-bucket-policy.json` es un ejemplo que deniega borrados y escrituras sin `If-None-Match`): conceder solo `PutObject` y `GetObject` sobre el prefijo, denegar `DeleteObject` y activar bloqueo de objetos o versionado con retención; la política también deniega cambiar el ciclo de vida, el versionado y la propia política, pero un administrador del bucket debe además revisar que no existan reglas de expiración y activar el bloqueo de objetos con retención; el cliente por sí solo no puede impedir que otro actor con permisos borre. Las pruebas usan un servidor local; la integración con el almacenamiento real debe validarse en el entorno.

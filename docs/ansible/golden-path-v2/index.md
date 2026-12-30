@@ -242,12 +242,29 @@ strategy_gp_dispatcher_dispatch:
 `roles/strategy_gp_dispatcher/tasks/main.yml`
 ```yaml
 ---
+- name: Entrada | Exigir ID del job de AAP para el registro
+  ansible.builtin.assert:
+    that:
+      - awx_job_id is defined
+      - (awx_job_id | string) is match('^[A-Za-z0-9_-]{1,40}$')
+    fail_msg: El registro requiere un ID de job de AAP válido.
+    quiet: true
+  run_once: true
+
 - name: Entrada | Inicializar estado
   ansible.builtin.set_fact:
     __gp_dispatcher_status: failed
     __gp_dispatcher_locked: false
     __gp_source: {}
     __gp_dispatcher_credentials: "{{ gp_credentials }}"
+    __gp_dispatcher_event:
+      project: "{{ gp_project }}"
+      family: "{{ gp_family }}"
+      adapter: "{{ gp_adapter | default('', true) }}"
+      environment: "{{ gp_environment }}"
+      job_id: "{{ awx_job_id | default('') }}"
+      job_user: "{{ awx_user_name | default('') }}"
+      job_template: "{{ awx_job_template_name | default('') }}"
   no_log: true
 
 - name: Entrada | Ejecución auditada
@@ -257,13 +274,10 @@ strategy_gp_dispatcher_dispatch:
         name: deploy_config_ops
         tasks_from: request
       vars:
-        deploy_config_ops_request:
-          gp_family: "{{ gp_family }}"
-          gp_project: "{{ gp_project }}"
-          gp_adapter: "{{ gp_adapter | default(omit, true) }}"
-          gp_ref: "{{ gp_ref }}"
-          gp_environment: "{{ gp_environment }}"
-          gp_request_id: "{{ gp_request_id }}"
+        deploy_config_ops_request: >-
+          {{ {'gp_family': gp_family, 'gp_project': gp_project, 'gp_ref': gp_ref,
+              'gp_environment': gp_environment, 'gp_request_id': gp_request_id}
+             | combine({'gp_adapter': gp_adapter} if gp_adapter | default('', true) else {}) }}
         deploy_config_ops_platform: "{{ gp_platform }}"
 
     - name: Entrada | Descargar solo .deploy/ con sparse checkout de SHA o tag y token de lectura
@@ -317,7 +331,7 @@ strategy_gp_dispatcher_dispatch:
 
     - name: Entrada | Marcar lock adquirido
       ansible.builtin.set_fact:
-        __gp_dispatcher_locked: true
+        __gp_dispatcher_locked: "{{ __gp_lock_status == 'changed' }}"
 
     - name: Entrada | Comprobar que la ruta existe
       ansible.builtin.include_role:
@@ -325,6 +339,7 @@ strategy_gp_dispatcher_dispatch:
         tasks_from: check_role
       vars:
         deploy_config_ops_role: "{{ strategy_gp_dispatcher_dispatch[gp_family] }}"
+      when: __gp_lock_status != 'duplicate_succeeded'
 
     - name: Entrada | Registrar inicio
       ansible.builtin.include_role:
@@ -333,6 +348,8 @@ strategy_gp_dispatcher_dispatch:
       vars:
         deploy_record_ops_request_id: "{{ gp_request_id }}"
         deploy_record_ops_commit: "{{ __gp_source.commit }}"
+        deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+        deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
       run_once: true
 
     - name: Entrada | Ejecutar familia k8s
@@ -340,7 +357,7 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_k8s
         rolespec_validate: true
       run_once: true
-      when: gp_family == 'k8s' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_k8s'
+      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'k8s' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_k8s'
       vars:
         strategy_gp_k8s_context:
           request_id: "{{ gp_request_id }}"
@@ -360,6 +377,7 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_linux
         rolespec_validate: true
       when:
+        - __gp_lock_status != 'duplicate_succeeded'
         - gp_family == 'linux'
         - strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_linux'
         - inventory_hostname in __gp_targets.hosts
@@ -382,7 +400,7 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_database
         rolespec_validate: true
       run_once: true
-      when: gp_family == 'database' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_database'
+      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'database' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_database'
       vars:
         strategy_gp_database_context:
           request_id: "{{ gp_request_id }}"
@@ -404,7 +422,7 @@ strategy_gp_dispatcher_dispatch:
         name: strategy_gp_api
         rolespec_validate: true
       run_once: true
-      when: gp_family == 'api' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_api'
+      when: __gp_lock_status != 'duplicate_succeeded' and gp_family == 'api' and strategy_gp_dispatcher_dispatch[gp_family] == 'strategy_gp_api'
       vars:
         strategy_gp_api_context:
           request_id: "{{ gp_request_id }}"
@@ -426,7 +444,10 @@ strategy_gp_dispatcher_dispatch:
     - name: Entrada | Conservar el error
       ansible.builtin.set_fact:
         __gp_dispatcher_status: failed
-        __gp_dispatcher_error: "{{ ansible_failed_task.name | default('desconocida') }}"
+        __gp_dispatcher_error: >-
+          {{ 'duplicate_running: solicitud concurrente en ejecución'
+             if 'duplicate_running' in (ansible_failed_result.stderr | default(''))
+             else ansible_failed_task.name | default('desconocida') }}
 
     - name: Entrada | Propagar el error
       ansible.builtin.fail:
@@ -444,6 +465,8 @@ strategy_gp_dispatcher_dispatch:
           vars:
             deploy_record_ops_request_id: "{{ gp_request_id }}"
             deploy_record_ops_status: "{{ __gp_dispatcher_status }}"
+            deploy_record_ops_backend: "{{ gp_platform.record_backend }}"
+            deploy_record_ops_event: "{{ __gp_dispatcher_event }}"
           run_once: true
       rescue:
         - name: Entrada | Registrar fallo de publicación
@@ -459,6 +482,7 @@ strategy_gp_dispatcher_dispatch:
             lock_ops_key: "{{ __gp_dispatcher_lock_key }}"
             lock_ops_owner: "{{ gp_request_id }}"
             lock_ops_backend: "{{ gp_platform.lock_backend }}"
+            lock_ops_status: "{{ __gp_dispatcher_status }}"
           run_once: true
           when: __gp_dispatcher_locked | default(false)
       rescue:
@@ -851,10 +875,9 @@ healthcheck:
 database_type: relational
 engine: postgresql
 migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - dev
+  tool: flyway
+  scripts:
+  - migrations/V1__create_orders.sql
 target_ref: orders-primary
 rollback_policy: manual
 execution:
@@ -862,7 +885,7 @@ execution:
   history: orders_migration_history
 ```
 
-`migration.tool` es ilustrativo y depende de la decisión abierta sobre herramientas.
+Los scripts de migración son versionados (`V<versión>__<descripción>.sql`) y se ejecutan con Flyway Community; Teradata usa BTEQ.
 
 La familia API solo publica en el gateway; el backend se despliega con K8s o Linux. La IDP encadena primero el despliegue del backend, después su prueba de salud y finalmente la publicación de la API. La familia Linux realiza preflight, guarda una versión anterior y, ante fallo, solicita rollback al mismo adaptador; limpia temporales en `always`. Por ejemplo, el adaptador WebLogic valida EAR/WAR y destino, recibe una credencial ya resuelta, verifica firma y digest, llama a `weblogic_ops` y propaga el fallo; la familia decide la recuperación.
 
@@ -882,17 +905,16 @@ strategy_gp_database_dispatch:
 
 Se valida que grupo, motor e índice coincidan y que el adaptador exista antes de invocarlo. La migración corre una vez por base, no por host. No se revierte automáticamente un cambio destructivo: se prefiere expandir y luego contraer, detener ante fallo y registrar el estado para una corrección o rollback aprobado.
 
-La herramienta queda abierta; evaluar licencias, compatibilidad, control de historial, mantenimiento y pruebas de los cambios reales:
+La herramienta está decidida y su ejecutable de referencia es `db_migrate.py` (rol `db_migration_ops`):
 
-| Opción | Alcance y condición |
-| --- | --- |
-| Liquibase Community 5.x | FSL-1.1-ALv2, no open source según OSI; cada versión pasa a Apache 2.0 dos años después de publicarse. Las extensiones actuales `liquibase-mongodb` y `liquibase-teradata` usan FSL. Aceptar FSL es una opción. |
-| Liquibase 4.33.0 | Publicado el 9 de julio de 2025 bajo Apache 2.0. Fijarlo exige asumir su mantenimiento y verificar la licencia de extensiones compatibles. |
-| Flyway Community | Apache 2.0; su lista incluye Oracle, PostgreSQL y MongoDB, no Teradata. Comprobar capacidades y edición para cada operación. |
-| Teradata nativo | BTEQ ejecuta DDL/SQL y TPT realiza cargas; no mantienen historial de migraciones. Una tabla propia debe registrar versión y checksum. |
-| MongoDB | Extensión `liquibase-mongodb`, Flyway, herramienta nativa o migraciones propias. MongoDB Server usa SSPL. |
+| Motor | Herramienta | Alcance y condición |
+| --- | --- | --- |
+| Oracle, PostgreSQL | Flyway Community | Apache 2.0. Ejecuta scripts SQL versionados `V<versión>__<descripción>.sql`, valida checksums y no usa `clean` ni migraciones fuera de orden. |
+| MongoDB | Flyway Community | Apache 2.0. Ejecuta scripts JavaScript versionados `V<versión>__<descripción>.js`. MongoDB Server usa SSPL; es una licencia del motor, no de la herramienta. |
+| Teradata | BTEQ nativo | BTEQ ejecuta el SQL y no mantiene historial: el migrador crea una tabla propia con versión, checksum SHA-256, estado y fecha, rechaza checksums modificados y registra la versión como pendiente antes de ejecutar y la marca aplicada solo si su script terminó sin error; una versión pendiente interrumpida exige revisión manual. |
+| Liquibase 5 | Rechazado | Su licencia FSL-1.1-ALv2 no es una licencia aprobada por OSI. |
 
-La lista de Community 5.0 sí incluye Teradata Database; el soporte efectivo con Community 5.x y la compatibilidad de la extensión deben validarse con una prueba. Los drivers y clientes administrativos requieren revisión de licencia antes de incluirlos en el EE. No se elige una herramienta en este diseño.
+Los drivers y clientes administrativos (`flyway`, `bteq`) requieren revisión de licencia antes de incluirlos en el EE; la integración con cada motor real debe validarse en el entorno.
 
 ## Credenciales resueltas fuera del Golden Path
 
@@ -946,15 +968,15 @@ La validación debe limitar longitud y tipo de entradas, resolver rutas reales y
 
 El job template usa el inventario dev fijo. La guardia rechaza cualquier otro ambiente antes de conectar. Los entornos staging y prod se agregarán después; el esquema conserva para prod la regla futura de SHA de 40 caracteres hexadecimales.
 
-La v2 usa un job template y un entorno de ejecución de plataforma para las cuatro familias.
+La v2 usa un job template y un entorno de ejecución de plataforma para las cuatro familias. La imagen se fija por digest en el navegador y en el container group, y su firma se verifica con cosign (`tools/verify_ee_signature.py`) antes de aplicar la configuración o iniciar el navegador.
 
 ## Concurrencia y locks
 
-El JT permite concurrencia. El backend compartido `k8s_lease` coordina ejecuciones y renueva el lease; `file_lease` es solo para laboratorio y no renueva. Database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado espera hasta 300 segundos y reintenta cada 5 segundos. El registro central persistente aún no está implementado. Consulta [concurrencia](concurrencia.md) para límites, capacidad y slicing.
+El JT permite concurrencia. El backend compartido `k8s_lease` coordina ejecuciones y renueva el lease; `file_lease` es solo para laboratorio y no renueva. Database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado espera hasta 300 segundos y reintenta cada 5 segundos. Consulta [concurrencia](concurrencia.md) para límites, capacidad y slicing.
 
 ## Auditoría y registro de despliegue
 
-Registrar inicio y fin con ID de solicitud, actor autenticado por la IDP, proyecto, familia, adaptador, ambiente, commit resuelto, digest de artefacto y EE, ID del job AAP, tiempos, resultado y rollback. Publicar resultados mediante `set_stats` para consulta de la IDP y enviarlos a almacenamiento append-only, sin secretos. El registro y la limpieza deben contemplar fallos y cancelaciones.
+El objetivo es registrar también el actor autenticado por la IDP, los digests del artefacto y del EE, tiempos y rollback; esos campos y la captura de cancelaciones todavía no están implementados. Actualmente `deploy_record_ops` envía inicio y fin con solicitud, proyecto, familia, adaptador, ambiente, commit, ID, usuario y plantilla del job AAP y hora. Solicita crear objetos `<prefijo>/<ID de solicitud>/<ID del job>/0001-started.json` y `0002-result.json` con `If-None-Match`; la inmutabilidad depende del almacenamiento. `set_stats` publica el resultado a la IDP.
 
 Los datos se seleccionan mediante una lista permitida, sin serializar variables completas, referencias sensibles ni mensajes de módulos que puedan contener credenciales. Registrar fases fallidas y resultado de recuperación sin copiar el error bruto. El actor debe proceder de identidad autenticada y no de texto elegido por quien solicita. La reconciliación identifica jobs interrumpidos y conserva su trazabilidad.
 
@@ -971,10 +993,10 @@ Los datos se seleccionan mediante una lista permitida, sin serializar variables 
 ## Decisiones tomadas
 
 - **Credenciales:** los tipos personalizados del job template entregan credenciales con mínimo privilegio. Un playbook externo de secretos se reserva para un ciclo de vida independiente.
-- **Migraciones:** se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Pendiente: adaptar los contratos, ejemplos y ejecutables actuales, y verificar las integraciones de cada motor.
-- **Locks:** `k8s_lease` es el backend compartido; `file_lease` en desarrollo es solo laboratorio sin clúster.
-- **Registro:** se decidió un registro central append-only e inmutable en almacenamiento compatible con S3, alimentado por eventos del job. Pendiente: implementar y verificar la captura, entrega e inmutabilidad; `set_stats` no proporciona almacenamiento persistente.
-- **Firmas:** se decidió verificar con cosign los artefactos y la imagen del entorno de ejecución por digest antes de ejecutar. La verificación de artefactos existe; falta implementar y verificar la de la imagen del entorno.
+- **Migraciones:** se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Implementado: esquemas, ejemplos, adaptadores y el migrador de referencia `db_migrate.py`, con pruebas que usan ejecutables falsos; falta validar la integración con cada motor real.
+- **Locks:** `k8s_lease` es el backend compartido y el del inventario dev, con el namespace `golden-path-locks`, TTL de 300 segundos y los permisos mínimos de `rbac/lock.yml`; `file_lease` queda solo para laboratorio sin clúster. Implementado y probado con una API en memoria; falta validar contra un clúster real.
+- **Registro:** registro central append-only en almacenamiento compatible con S3, alimentado por los eventos de inicio y fin del job de AAP. Implementado: `record_event.py` crea un objeto por evento con `If-None-Match` y firma SigV4, con pruebas contra un servidor local; la inmutabilidad (denegar borrado, bloqueo de objetos) y la integración con el almacenamiento real se validan en el entorno. `set_stats` solo publica el resultado a la IDP.
+- **Firmas:** `artifact_ops` verifica los artefactos antes de descargarlos. `tools/verify_ee_signature.py` permite verificar por digest la imagen de ejemplo, pero su uso es manual: AAP y el navegador pueden ejecutarse sin él. Faltan la verificación del EE configurado en AAP, una política de admisión obligatoria y pruebas contra el registro y la clave reales.
 - **Adaptadores:** solo las familias Linux y base de datos usan nombres `familia_adapter_tecnologia`, en minúsculas, con segmentos alfanuméricos separados por guiones bajos. El checker valida nombres y tablas de despacho.
 
 ## Plan Docs-as-Code
