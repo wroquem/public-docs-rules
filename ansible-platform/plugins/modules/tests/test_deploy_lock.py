@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 import threading
 from copy import deepcopy
@@ -472,7 +473,7 @@ def test_kubernetes_adapter_maps_http_statuses() -> None:
     client.raises["get"] = 404
     assert api.get() is None
     client.raises["get"] = 403
-    with pytest.raises(ApiException):
+    with pytest.raises(lock.LockError, match="403.*permisos"):
         api.get()
     client.raises["create"] = 409
     with pytest.raises(lock.Conflict):
@@ -484,7 +485,7 @@ def test_kubernetes_adapter_maps_http_statuses() -> None:
     with pytest.raises(lock.Conflict):
         api.delete("3")
     client.raises["create"] = 500
-    with pytest.raises(ApiException):
+    with pytest.raises(lock.LockError, match="500.*API"):
         api.create({"metadata": {}})
 
 
@@ -747,3 +748,36 @@ def test_module_documentation_is_valid_yaml() -> None:
     }
     yaml.safe_load(lock.EXAMPLES)
     yaml.safe_load(lock.RETURN)
+
+
+@pytest.mark.parametrize("verb", ["get", "create", "replace", "delete"])
+@pytest.mark.parametrize("status", [403, 500])
+def test_api_errors_report_status_and_cause(verb: str, status: int) -> None:
+    client = FakeDynamicClient()
+    client.raises[verb] = status
+    api = lock.KubernetesLeaseApi(client, "n", "demo")
+    calls = {
+        "get": lambda: api.get(),
+        "create": lambda: api.create({}),
+        "replace": lambda: api.replace({}),
+        "delete": lambda: api.delete("1"),
+    }
+    with pytest.raises(
+        lock.LockError, match=f"{status}.*{'permisos' if status == 403 else 'API'}"
+    ):
+        calls[verb]()
+
+
+def test_file_link_retransmission_accepts_same_inode(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    backend = file_backend(tmp_path)
+    original = os.link
+
+    def retransmitted(source: str, target: str) -> None:
+        original(source, target)
+        raise FileExistsError()
+
+    monkeypatch.setattr(os, "link", retransmitted)
+    record = lock.new_record("job-1", 60, T0, None)
+    assert backend.create(record).version == "1"

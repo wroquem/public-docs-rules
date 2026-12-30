@@ -437,6 +437,19 @@ class KubernetesLeaseApi:
         value = getattr(exc, "status", None)
         return value if isinstance(value, int) else None
 
+    def api_error(self, exc: Exception, action: str) -> LockError:
+        status = self.status(exc)
+        cause = (
+            "revise los permisos"
+            if status == 403
+            else "revise el estado de la API"
+            if status and status >= 500
+            else "revise la conexión y la respuesta de la API"
+        )
+        return LockError(
+            f"No se pudo {action} el Lease {self.name}: código {status or 'desconocido'}; {cause}."
+        )
+
     def get(self) -> dict[str, Any] | None:
         try:
             result = self.client.get(
@@ -445,7 +458,7 @@ class KubernetesLeaseApi:
         except Exception as exc:
             if self.status(exc) == 404:
                 return None
-            raise
+            raise self.api_error(exc, "consultar") from exc
         return dict(result.to_dict())
 
     def create(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -454,7 +467,7 @@ class KubernetesLeaseApi:
         except Exception as exc:
             if self.status(exc) == 409:
                 raise Conflict(str(exc)) from exc
-            raise
+            raise self.api_error(exc, "crear") from exc
         return dict(result.to_dict())
 
     def replace(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -468,7 +481,7 @@ class KubernetesLeaseApi:
         except Exception as exc:
             if self.status(exc) in (404, 409):
                 raise Conflict(str(exc)) from exc
-            raise
+            raise self.api_error(exc, "actualizar") from exc
         return dict(result.to_dict())
 
     def delete(self, resource_version: str) -> None:
@@ -484,7 +497,7 @@ class KubernetesLeaseApi:
         except Exception as exc:
             if self.status(exc) in (404, 409):
                 raise Conflict(str(exc)) from exc
-            raise
+            raise self.api_error(exc, "eliminar") from exc
 
     def allowed(self, resource: str, verb: str) -> bool:
         review = self.client.resource(
@@ -579,7 +592,8 @@ class FileBackend:
             try:
                 os.link(temp, target)
             except FileExistsError as exc:
-                raise Conflict(f"La generación {generation} ya existe.") from exc
+                if not os.path.samefile(temp, target):
+                    raise Conflict(f"La generación {generation} ya existe.") from exc
             except OSError as exc:
                 raise LockError(
                     f"El volumen no admite enlaces duros en {self.directory}: {exc.strerror}."

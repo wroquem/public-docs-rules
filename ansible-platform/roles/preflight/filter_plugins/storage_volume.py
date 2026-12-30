@@ -96,12 +96,19 @@ def volume_check(
             "fstype": "",
         }
     clean = posixpath.normpath(path)
+    mount_point, fstype = mount_of(clean, mountinfo)
     for base in ephemeral_paths:
-        if is_under(clean, posixpath.normpath(base)):
+        base = posixpath.normpath(base)
+        mounted_below_runner = (
+            base in ("/runner", "/home/runner")
+            and sum(posixpath.normpath(item) == base for item in ephemeral_paths) == 1
+            and mount_point != base
+            and is_under(mount_point, base)
+        )
+        if is_under(clean, base) and not mounted_below_runner:
             problems.append(
                 f"{clean} es una ruta efímera (está dentro de {base}): desaparece con el contenedor."
             )
-    mount_point, fstype = mount_of(clean, mountinfo)
     if mount_point == "/":
         problems.append(
             f"{clean} no está en un punto de montaje: pertenece a la raíz del contenedor y desaparece con él."
