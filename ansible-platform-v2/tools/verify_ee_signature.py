@@ -76,6 +76,15 @@ def verify(reference: str, key: Path) -> None:
         raise RuntimeError("La firma no corresponde al digest solicitado")
 
 
+def clean_environment() -> dict[str, str]:
+    """Drop navigator settings from the environment so the verified image rules."""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("ANSIBLE_NAVIGATOR")
+    }
+
+
 def check_extra(extra: list[str]) -> None:
     """Accept only allow-listed navigator options so the image cannot change."""
     expect_value = False
@@ -112,12 +121,14 @@ def main(argv: list[str] | None = None) -> int:
             args.run,
             "--eei",
             reference,
+            "--execution-environment",
+            "true",
             "--pull-policy",
             "missing",
             *extra,
         ]
         try:
-            os.execvp(command[0], command)
+            os.execvpe(command[0], command, clean_environment())
         except OSError as exc:
             print(f"No se pudo ejecutar el comando: {exc}", file=sys.stderr)
             return 1

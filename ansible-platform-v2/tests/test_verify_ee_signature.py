@@ -1,6 +1,7 @@
 """Exercise EE signature verification with a fake cosign executable."""
 
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -146,6 +147,8 @@ def test_run_executes_navigator_with_the_verified_image_only(
         "playbooks/golden-path.yml",
         "--eei",
         IMAGE,
+        "--execution-environment",
+        "true",
         "--pull-policy",
         "missing",
         "--mode",
@@ -186,3 +189,33 @@ def test_navigator_options_that_could_change_the_image_are_rejected(
     arguments = ["--root", str(tree), "--key", str(key(tmp_path)), "--run", "p.yml"]
     assert main([*arguments, *extra]) == 1
     assert not log.exists() and not cosign.exists()
+
+
+def test_navigator_settings_in_the_environment_are_dropped(
+    tree: Path, tmp_path: Path, cosign: Path
+) -> None:
+    script = tmp_path / "bin/ansible-navigator"
+    out = tmp_path / "env.json"
+    script.write_text(
+        "#!/usr/bin/env python3\nimport os, json\n"
+        f"open({str(out)!r}, 'w').write(json.dumps(sorted(k for k in os.environ if k.startswith('ANSIBLE_NAVIGATOR'))))\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools/verify_ee_signature.py"),
+            "--root",
+            str(tree),
+            "--key",
+            str(key(tmp_path)),
+            "--run",
+            "p.yml",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "ANSIBLE_NAVIGATOR_EXECUTION_ENVIRONMENT": "false"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(out.read_text()) == []

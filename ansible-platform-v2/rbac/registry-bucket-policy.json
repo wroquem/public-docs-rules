@@ -22,6 +22,18 @@
           "s3:if-none-match": "true"
         }
       }
+    },
+    {
+      "Sid": "DenyLifecycleChanges",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": [
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketVersioning",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy"
+      ],
+      "Resource": "arn:aws:s3:::golden-path-records"
     }
   ]
 }
