@@ -92,7 +92,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>Las variables operativas obligatorias se declaran con <code>required: true</code> en <code>meta/argument_specs.yml</code>, nunca en <code>defaults/</code>. Los puntos de entrada alternativos con <code>tasks_from</code> tienen su propia especificación. Solo Linux y base de datos tienen adaptadores. Kubernetes y API llaman directamente a roles atómicos. <code>vars/</code> solo admite tablas de despacho cerradas o constantes internas declaradas explícitamente en la lista permitida del checker; los valores operativos, de entorno o de cliente vienen desde afuera y son obligatorios en el argument spec.</p>
+<p>Las variables operativas obligatorias se declaran con <code>required: true</code> en <code>meta/argument_specs.yml</code>, nunca en <code>defaults/</code>. Los puntos de entrada alternativos con <code>tasks_from</code> tienen su propia especificación. Solo Linux y base de datos tienen adaptadores. Sus nombres siguen <code>familia_adapter_tecnologia</code>, en minúsculas y con segmentos alfanuméricos separados por guiones bajos; el checker valida la convención. Kubernetes y API llaman directamente a roles atómicos. <code>vars/</code> solo admite tablas de despacho cerradas o constantes internas declaradas explícitamente en la lista permitida del checker; los valores operativos, de entorno o de cliente vienen desde afuera y son obligatorios en el argument spec.</p>
 <p>El playbook propuesto conserva el patrón de guardia de inventario:</p>
 <pre><code class="language-yaml">---
 - name: Golden Path
@@ -613,7 +613,7 @@ strategy_gp_linux_dispatch:
 <h3 id="linux_adapter_weblogic">linux_adapter_weblogic</h3>
 <p><code>roles/linux_adapter_weblogic/tasks/main.yml</code></p>
 <pre><code class="language-yaml">---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Convención: familia_adapter_tecnologia, validada por el checker
 - name: WebLogic | Validar artefacto y destino
   ansible.builtin.assert:
     that:
@@ -660,7 +660,7 @@ strategy_gp_linux_dispatch:
 <p>El adaptador devuelve el fallo a la familia, que es la única que ejecuta el rollback mediante <code>linux_adapter_weblogic/tasks/rollback.yml</code>. Para WebSphere o WebLogic, la familia conserva una copia de la ruta autorizada y entrega su ubicación al comando de rollback.
 <code>roles/linux_adapter_weblogic/meta/argument_specs.yml</code></p>
 <pre><code class="language-yaml">---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Convención: familia_adapter_tecnologia, validada por el checker
 argument_specs:
   main:
     short_description: Despliega un EAR o WAR en WebLogic
@@ -681,7 +681,7 @@ argument_specs:
 <p>El punto de entrada de recuperación usa la misma credencial ya entregada y restaura el snapshot; su contrato <code>rollback</code> aparece arriba.</p>
 <pre><code class="language-yaml"># linux_adapter_weblogic/tasks/rollback.yml
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Convención: familia_adapter_tecnologia, validada por el checker
 - name: WebLogic | Restaurar snapshot
   ansible.builtin.include_role:
     name: weblogic_ops
@@ -951,7 +951,7 @@ execution:
 <p>El job template usa el inventario dev fijo. La guardia rechaza cualquier otro ambiente antes de conectar. Los entornos staging y prod se agregarán después; el esquema conserva para prod la regla futura de SHA de 40 caracteres hexadecimales.</p>
 <p>La v2 usa un job template y un entorno de ejecución de plataforma para las cuatro familias.</p>
 <h2 id="concurrencia-y-locks">Concurrencia y locks</h2>
-<p>El JT permite concurrencia. El lock actual usa archivos locales; database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado falla, el lease no se renueva y el registro de solicitudes es local. La coordinación entre nodos requiere un backend compartido aún no implementado. Consulta <a href="concurrencia.html">concurrencia</a> para límites, capacidad y slicing.</p>
+<p>El JT permite concurrencia. El backend compartido <code>k8s_lease</code> coordina ejecuciones y renueva el lease; <code>file_lease</code> es solo para laboratorio y no renueva. Database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado espera hasta 300 segundos y reintenta cada 5 segundos. El registro central persistente aún no está implementado. Consulta <a href="concurrencia.html">concurrencia</a> para límites, capacidad y slicing.</p>
 <h2 id="auditoria-y-registro-de-despliegue">Auditoría y registro de despliegue</h2>
 <p>Registrar inicio y fin con ID de solicitud, actor autenticado por la IDP, proyecto, familia, adaptador, ambiente, commit resuelto, digest de artefacto y EE, ID del job AAP, tiempos, resultado y rollback. Publicar resultados mediante <code>set_stats</code> para consulta de la IDP y enviarlos a almacenamiento append-only, sin secretos. El registro y la limpieza deben contemplar fallos y cancelaciones.</p>
 <p>Los datos se seleccionan mediante una lista permitida, sin serializar variables completas, referencias sensibles ni mensajes de módulos que puedan contener credenciales. Registrar fases fallidas y resultado de recuperación sin copiar el error bruto. El actor debe proceder de identidad autenticada y no de texto elegido por quien solicita. La reconciliación identifica jobs interrumpidos y conserva su trazabilidad.</p>

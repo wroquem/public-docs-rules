@@ -126,3 +126,23 @@ def test_interface_requires_dispatcher(tmp_path: Path) -> None:
     assert any(
         "expected strategy_gp_dispatcher" in error for error in validate(tmp_path)
     )
+
+
+def test_adapter_names_require_family_and_technology(tmp_path: Path) -> None:
+    roles = tmp_path / "roles"
+    roles.mkdir()
+    (tmp_path / "playbooks").mkdir()
+    for name in (
+        "linux_adapter_",
+        "database_adapter_Foo",
+        "linux_adapter_x__y",
+        "linux_adapter_python",
+    ):
+        (roles / name).mkdir()
+    errors = validate(tmp_path)
+    for name in ("linux_adapter_", "database_adapter_Foo", "linux_adapter_x__y"):
+        assert any(name in error and "invalid adapter" in error for error in errors)
+    assert not any(
+        "linux_adapter_python" in error and "invalid adapter" in error
+        for error in errors
+    )

@@ -45,7 +45,7 @@ El EE es el entorno de ejecución, no una capa. La entrada descarga y valida el 
 | 2 | `strategy_gp_dispatcher`, `strategy_gp_<familia>`, adaptadores | Despacho y orquestación; la familia aplica preflight, `block`, `rescue` y `always`, incluido rollback cuando sea posible. |
 | 1 | `*_ops` | Operaciones concretas y reutilizables. Un rol atómico en uso conserva todas sus tareas aunque una estrategia use solo algunas. |
 
-Las variables operativas obligatorias se declaran con `required: true` en `meta/argument_specs.yml`, nunca en `defaults/`. Los puntos de entrada alternativos con `tasks_from` tienen su propia especificación. Solo Linux y base de datos tienen adaptadores. Kubernetes y API llaman directamente a roles atómicos. `vars/` solo admite tablas de despacho cerradas o constantes internas declaradas explícitamente en la lista permitida del checker; los valores operativos, de entorno o de cliente vienen desde afuera y son obligatorios en el argument spec.
+Las variables operativas obligatorias se declaran con `required: true` en `meta/argument_specs.yml`, nunca en `defaults/`. Los puntos de entrada alternativos con `tasks_from` tienen su propia especificación. Solo Linux y base de datos tienen adaptadores. Sus nombres siguen `familia_adapter_tecnologia`, en minúsculas y con segmentos alfanuméricos separados por guiones bajos; el checker valida la convención. Kubernetes y API llaman directamente a roles atómicos. `vars/` solo admite tablas de despacho cerradas o constantes internas declaradas explícitamente en la lista permitida del checker; los valores operativos, de entorno o de cliente vienen desde afuera y son obligatorios en el argument spec.
 
 El playbook propuesto conserva el patrón de guardia de inventario:
 
@@ -621,7 +621,7 @@ La familia valida adaptador y destino antes de operar, verifica prerrequisitos, 
 `roles/linux_adapter_weblogic/tasks/main.yml`
 ```yaml
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Convención: familia_adapter_tecnologia, validada por el checker
 - name: WebLogic | Validar artefacto y destino
   ansible.builtin.assert:
     that:
@@ -670,7 +670,7 @@ El adaptador devuelve el fallo a la familia, que es la única que ejecuta el rol
 `roles/linux_adapter_weblogic/meta/argument_specs.yml`
 ```yaml
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Convención: familia_adapter_tecnologia, validada por el checker
 argument_specs:
   main:
     short_description: Despliega un EAR o WAR en WebLogic
@@ -698,7 +698,7 @@ El punto de entrada de recuperación usa la misma credencial ya entregada y rest
 ```yaml
 # linux_adapter_weblogic/tasks/rollback.yml
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
+# Convención: familia_adapter_tecnologia, validada por el checker
 - name: WebLogic | Restaurar snapshot
   ansible.builtin.include_role:
     name: weblogic_ops
@@ -950,7 +950,7 @@ La v2 usa un job template y un entorno de ejecución de plataforma para las cuat
 
 ## Concurrencia y locks
 
-El JT permite concurrencia. El lock actual usa archivos locales; database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado falla, el lease no se renueva y el registro de solicitudes es local. La coordinación entre nodos requiere un backend compartido aún no implementado. Consulta [concurrencia](concurrencia.md) para límites, capacidad y slicing.
+El JT permite concurrencia. El backend compartido `k8s_lease` coordina ejecuciones y renueva el lease; `file_lease` es solo para laboratorio y no renueva. Database usa una clave de destino configurada y las otras familias usan entorno/proyecto/familia. Un lock ocupado espera hasta 300 segundos y reintenta cada 5 segundos. El registro central persistente aún no está implementado. Consulta [concurrencia](concurrencia.md) para límites, capacidad y slicing.
 
 ## Auditoría y registro de despliegue
 
