@@ -4,6 +4,7 @@ import json
 import re
 import sys
 import tarfile
+import textwrap
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,8 @@ def find_forbidden(value: Any) -> set[str]:
         found = {
             key
             for key in value
-            if isinstance(key, str) and (key in FORBIDDEN or key.startswith("ansible_"))
+            if isinstance(key, str)
+            and (key in FORBIDDEN or key.startswith(("ansible_", "k8s_inventory_")))
         }
         for child in value.values():
             found.update(find_forbidden(child))
@@ -42,34 +44,80 @@ def parse_content(content: str, name: str) -> set[str]:
 
 
 def check_markdown(path: Path) -> set[str]:
-    """Inspect fenced YAML and JSON examples, excluding labeled inventory examples."""
-    content = path.read_text(encoding="utf-8")
-    blocks = re.finditer(
-        r"(?m)^```(?:yaml|yml|json)\s*\n(.*?)^```\s*$", content, re.DOTALL
-    )
+    """Inspect fenced examples and validate the scope of annotated blocks."""
+    lines = path.read_text(encoding="utf-8").splitlines()
     found: set[str] = set()
-    for block in blocks:
-        preceding = content[: block.start()].rstrip().splitlines()
-        if preceding and preceding[-1] in {
-            "<!-- checker: inventory -->",
-            "<!-- checker: configuration -->",
-        }:
+    marker = None
+    index = 0
+    while index < len(lines):
+        line = lines[index].strip()
+        if line in {"<!-- checker: inventory -->", "<!-- checker: configuration -->"}:
+            if marker:
+                found.add("marcador sin bloque")
+            marker = line.split(": ")[1].split()[0]
+            index += 1
             continue
-        for line in block.group(1).splitlines():
-            match = re.match(r'^\s*["\']?([a-zA-Z_][a-zA-Z_0-9]*)["\']?\s*:', line)
-            if match:
-                key = match.group(1)
-                if key in FORBIDDEN or (key.startswith("ansible_")):
-                    found.add(key)
-        # JSON commonly places several keys on one line.
+        fence = re.match(r"^(`{3,}|~{3,})([^`]*)$", line)
+        if not fence:
+            if line and marker:
+                found.add("marcador sin bloque")
+                marker = None
+            index += 1
+            continue
+        delimiter = fence.group(1)
+        block: list[str] = []
+        index += 1
+        while index < len(lines) and not re.fullmatch(
+            re.escape(delimiter[0]) + "{" + str(len(delimiter)) + r",}\s*",
+            lines[index].strip(),
+        ):
+            block.append(lines[index])
+            index += 1
+        if index == len(lines):
+            found.add("bloque sin cierre")
+        content = textwrap.dedent("\n".join(block))
+        keys: set[str] = set()
+        for match in re.finditer(
+            r"(?m)^\s*[- ]*[\"']?([a-zA-Z_][a-zA-Z_0-9]*)[\"']?\s*:", content
+        ):
+            keys.update(find_forbidden({match.group(1): None}))
         try:
-            found.update(find_forbidden(json.loads(block.group(1))))
-        except json.JSONDecodeError:
+            keys.update(parse_content(content, "example.yml"))
+        except yaml.YAMLError:
+            pass
+        if marker == "configuration":
+            keys.difference_update({"ansible_core", "ansible_runner"})
+        if marker:
             try:
-                found.update(parse_content(block.group(1), "example.yml"))
+                data = yaml.safe_load(content)
             except yaml.YAMLError:
-                # Some documentation blocks are intentionally incomplete fragments.
-                pass
+                data = None
+            if marker == "inventory":
+                valid = (
+                    isinstance(data, dict)
+                    and bool(keys)
+                    and all(
+                        str(key) == "all"
+                        or key in FORBIDDEN
+                        or str(key).startswith(("ansible_", "k8s_inventory_"))
+                        for key in data
+                    )
+                )
+            else:
+                valid = (
+                    isinstance(data, dict)
+                    and {"version", "images", "dependencies"} <= set(data)
+                    and not keys
+                )
+            if not valid:
+                found.add("marcador " + marker + " inválido")
+                found.update(keys)
+        else:
+            found.update(keys)
+        marker = None
+        index += 1
+    if marker:
+        found.add("marcador sin bloque")
     return found
 
 
@@ -127,6 +175,34 @@ def check_template(root: Path) -> list[str]:
             "{{ lookup('ansible.builtin.file', playbook_dir ~ "
             "'/../vars/deploy-k8s/' ~ controller_vars_file) | from_yaml }}"
         )
+        options = {
+            f"ask_{name}_on_launch"
+            for name in (
+                "variables",
+                "inventory",
+                "limit",
+                "credential",
+                "tags",
+                "skip_tags",
+                "scm_branch",
+                "job_type",
+                "execution_environment",
+                "labels",
+                "forks",
+                "verbosity",
+                "diff_mode",
+                "timeout",
+                "instance_groups",
+                "job_slice_count",
+            )
+        }
+        if any(template.get(option) is not False for option in options):
+            raise ValueError("opciones de lanzamiento no desactivadas")
+        if any(
+            key.startswith("ask_") and key.endswith("_on_launch") and value is not False
+            for key, value in template.items()
+        ):
+            raise ValueError("opción de lanzamiento no permitida")
         if template.get("extra_vars") != expected:
             raise ValueError("origen de extra_vars no admitido")
         directory = root / "vars/deploy-k8s"
@@ -171,12 +247,16 @@ def check(root: Path) -> list[str]:
         "**/vars/**/*.json",
         "examples/**/*.json",
         "examples/**/*.tar.gz",
+        "README.md",
+        "tools/README.md",
+        "roles/*/README.md",
         "examples/**/*.md",
     ):
         paths.update(root.glob(pattern))
-    guide = root.parent / "docs/ansible/golden-path-deploy-k8s/index.md"
-    if guide.is_file():
-        paths.add(guide)
+    for name in ("golden-path-deploy-k8s", "estrategia-credenciales-secretos"):
+        guide = root.parent / "docs/ansible" / name / "index.md"
+        if guide.is_file():
+            paths.add(guide)
     errors = check_template(root)
     for path in sorted(paths):
         if path.is_relative_to(root / "inventories"):

@@ -10,6 +10,16 @@ def test_controller_launch_policy() -> None:
     play = yaml.safe_load(path.read_text(encoding="utf-8"))
     template = play[0]["tasks"][1]["awx.awx.job_template"]
     assert template["ask_variables_on_launch"] is False
+    for option in (
+        "inventory",
+        "limit",
+        "credential",
+        "tags",
+        "skip_tags",
+        "scm_branch",
+        "job_type",
+    ):
+        assert template[f"ask_{option}_on_launch"] is False
     assert template["survey_enabled"] is True
     assert {item["variable"] for item in template["survey_spec"]["spec"]} == {
         "deploy_k8s_app_name"

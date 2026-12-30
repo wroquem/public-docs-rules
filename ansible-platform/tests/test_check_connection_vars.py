@@ -135,3 +135,86 @@ def test_template_rejects_symlink_outside_project(tmp_path: Path) -> None:
     (variables / "dev.yml").unlink()
     (variables / "dev.yml").symlink_to(target)
     assert checker.check(root)
+
+
+def test_variants_and_invalid_markers(tmp_path: Path) -> None:
+    path = tmp_path / "README.md"
+    path.write_text(
+        "- ejemplo:\n\n  ~~~text\n  ansible_host: demo\n  ~~~\n\n"
+        "<!-- checker: inventory -->\n\n```yaml\napp: demo\n```\n"
+        "<!-- checker: configuration -->\n\n```yaml\nansible_host: demo\n```\n"
+    )
+    errors = checker.check(tmp_path)
+    assert "ansible_host" in errors[0]
+    assert "marcador inventory inválido" in errors[0]
+    assert "marcador configuration inválido" in errors[0]
+
+
+def test_inventory_identity_and_application_timeout() -> None:
+    assert checker.find_forbidden({"k8s_inventory_environment": "dev"})
+    assert not checker.find_forbidden({"deploy_k8s_connectivity_timeout": 10})
+
+
+def test_generated_packages_are_checked(tmp_path: Path) -> None:
+    import importlib.util
+    import io
+    import tarfile
+
+    source = checker.ROOT / "examples/deploy-k8s-render/construir_paquetes.py"
+    spec = importlib.util.spec_from_file_location("constructor", source)
+    assert spec and spec.loader
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    packages = tmp_path / "examples"
+    packages.mkdir()
+    values = list((source.parent / "values").glob("*.yaml"))
+    if not values:
+        values = list(source.parent.rglob("values-dev.yaml"))
+    assert values
+    for number, value in enumerate(values):
+        (packages / f"{number}.tar.gz").write_bytes(generator.empaquetar(value))
+    assert checker.check(tmp_path) == []
+    data = b"k8s_inventory_environment: dev\n"
+    with tarfile.open(packages / "bad.tar.gz", "w:gz") as archive:
+        member = tarfile.TarInfo("values.yaml")
+        member.size = len(data)
+        archive.addfile(member, io.BytesIO(data))
+    assert any(
+        "k8s_inventory_environment" in error for error in checker.check(tmp_path)
+    )
+
+
+def test_guide_variable_examples_match_html() -> None:
+    import html
+    import re
+
+    guide = checker.ROOT.parent / "docs/ansible/golden-path-deploy-k8s"
+    markdown = guide.joinpath("index.md").read_text(encoding="utf-8")
+    rendered = html.unescape(
+        re.sub(r"<[^>]+>", "", guide.joinpath("index.html").read_text(encoding="utf-8"))
+    )
+    examples = re.findall(r"(?ms)^```(?:yaml|yml|json)\s*\n(.*?)^```", markdown)
+    assert examples
+    for example in examples:
+        assert example.strip() in rendered
+
+
+def test_template_rejects_launch_override(tmp_path: Path) -> None:
+    root, _ = template_project(tmp_path)
+    path = root / "aap/job-template.yml"
+    original = path.read_text(encoding="utf-8")
+    path.write_text(
+        original.replace(
+            "ask_inventory_on_launch: false", "ask_inventory_on_launch: true"
+        ),
+        encoding="utf-8",
+    )
+    assert any("opciones de lanzamiento" in error for error in checker.check(root))
+    path.write_text(
+        original.replace(
+            "survey_enabled: true",
+            "ask_future_on_launch: true\n        survey_enabled: true",
+        ),
+        encoding="utf-8",
+    )
+    assert any("opción de lanzamiento" in error for error in checker.check(root))

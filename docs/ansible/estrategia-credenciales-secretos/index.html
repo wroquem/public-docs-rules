@@ -249,6 +249,7 @@ deploy_k8s_record:
 </code></pre>
 <h4>3. Variante multi-gestor en la misma corrida (<code>ansible-platform/vars/deploy-k8s/example-multivault.yml</code>)</h4>
 <p>En group_vars del inventario, cuando el token del clúster vive en el proveedor central y las credenciales del repositorio de artefactos viven en un gestor compatible con KV v2, indica <code>backend</code> por campo:</p>
+<!-- checker: inventory -->
 <pre tabindex="0"><code class="language-yaml">deploy_k8s_credentials:
   cluster:
     type: bearer

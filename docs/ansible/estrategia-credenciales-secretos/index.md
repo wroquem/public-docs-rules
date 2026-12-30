@@ -196,6 +196,8 @@ deploy_k8s_record:
 
 En group_vars del inventario, cuando el token del clúster vive en el proveedor central y las credenciales del repositorio de artefactos viven en un gestor compatible con KV v2, indica `backend` por campo:
 
+<!-- checker: inventory -->
+
 ```yaml
 deploy_k8s_credentials:
   cluster:

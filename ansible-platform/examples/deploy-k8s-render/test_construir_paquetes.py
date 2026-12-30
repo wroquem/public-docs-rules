@@ -175,3 +175,57 @@ class PruebasResolver(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_renders_documentados_y_esquema(tmp_path: Path) -> None:
+    """Los tres ejemplos documentados reproducen el chart y validan su esquema."""
+    import re
+    import subprocess
+
+    import yaml
+
+    raiz = Path(__file__).resolve().parents[3]
+    guia = (raiz / "docs/ansible/golden-path-deploy-k8s/index.md").read_text(
+        encoding="utf-8"
+    )
+    patron = re.compile(
+        r"#### 1([ABC])\..*?Contenido completo de `values-dev.yaml`:\s*"
+        r"```yaml\n(.*?)\n```.*?YAML renderizado por `helm template`:\s*"
+        r"```yaml\n(.*?)\n```",
+        re.DOTALL,
+    )
+    casos = patron.findall(guia)
+    assert [caso[0] for caso in casos] == ["A", "B", "C"]
+    chart = raiz / "ansible-platform/charts/k8s-app"
+    for nombre, valores, esperado in casos:
+        archivo = tmp_path / f"{nombre}.yaml"
+        archivo.write_text(valores + "\n", encoding="utf-8")
+        subprocess.run(["helm", "lint", str(chart), "-f", str(archivo)], check=True)
+        render = subprocess.run(
+            [
+                "helm",
+                "template",
+                "app-demo",
+                str(chart),
+                "-f",
+                str(archivo),
+                "--namespace",
+                "demo",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert list(yaml.safe_load_all(render.stdout)) == list(
+            yaml.safe_load_all(esperado)
+        )
+    invalido = tmp_path / "invalido.yaml"
+    invalido.write_text("replicaCount: -1\n", encoding="utf-8")
+    resultado = subprocess.run(
+        ["helm", "lint", str(chart), "-f", str(invalido)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert resultado.returncode != 0
+    assert "schema" in (resultado.stdout + resultado.stderr).lower()
