@@ -68,5 +68,9 @@ def test_concurrency_configuration() -> None:
     assert spec["securityContext"]["runAsNonRoot"] is True
     assert spec["serviceAccountName"]
     container = spec["containers"][0]
-    assert "@sha256:" in container["image"]
+    navigator = yaml.safe_load((ROOT / "ansible-navigator.yml").read_text())
+    image = navigator["ansible-navigator"]["execution-environment"]["image"]
+    assert image == container["image"]
+    digest = image.rsplit("@sha256:", 1)[1]
+    assert len(digest) == 64 and set(digest) <= set("0123456789abcdef")
     assert set(container["resources"]) == {"requests", "limits"}

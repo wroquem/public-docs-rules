@@ -6,7 +6,8 @@ ansible-navigator:
       path: ./ansible.cfg
   execution-environment:
     enabled: true
-    image: registry.example.com/ee/golden-path-platform:1.0.0
+    # Digest de ejemplo: sustituir por el digest verificado.
+    image: registry.example.com/platform/ee@sha256:0000000000000000000000000000000000000000000000000000000000000000
     pull:
       policy: missing
     environment-variables:
