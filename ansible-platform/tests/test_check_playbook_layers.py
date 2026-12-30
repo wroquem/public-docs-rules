@@ -57,3 +57,36 @@ def test_rejects_extra_logic(tmp_path: Path, content: str) -> None:
     path = tmp_path / "play.yml"
     path.write_text(content)
     assert checker.check_playbook(path)
+
+
+@pytest.mark.parametrize(
+    ("block", "valid"),
+    [
+        ("- hosts: all\n  serial: 1\n  roles: [strategy_ejemplo]", True),
+        ("all:\n  hosts:\n    servidor: {}", True),
+        (
+            "- hosts: all\n  roles: [strategy_a]\n- hosts: all\n  roles: [strategy_b]",
+            False,
+        ),
+        (
+            "- hosts: all\n  tasks: [{include_role: {name: strategy_a}}]\n  roles: [strategy_a]",
+            False,
+        ),
+        (
+            "- hosts: all\n  tasks: [{import_role: {name: strategy_a}}]\n  roles: [strategy_a]",
+            False,
+        ),
+        ("- import_playbook: otro.yml", False),
+        ("- hosts: all\n  vars: {}\n  roles: [strategy_a]", False),
+        ("- hosts: all\n  roles: [otro]", False),
+        ("- hosts: all\n  roles: [strategy_a, strategy_b]", False),
+        *[
+            (f"- hosts: all\n  {key}: []\n  roles: [strategy_a]", False)
+            for key in ("pre_tasks", "post_tasks", "handlers")
+        ],
+    ],
+)
+def test_document_blocks(tmp_path: Path, block: str, valid: bool) -> None:
+    path = tmp_path / "guia.md"
+    path.write_text(f"```yaml\n{block}\n```\n", encoding="utf-8")
+    assert (checker.check_document(path) == []) is valid
