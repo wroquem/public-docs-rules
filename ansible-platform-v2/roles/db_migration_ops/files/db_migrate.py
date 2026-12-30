@@ -199,6 +199,8 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
     for path in pending:
         match = parse(path)
         body = contents[path].decode("utf-8").rstrip() + "\n"
+        if any(line.lstrip().startswith(".") for line in body.splitlines()):
+            raise ValueError(f"El script {path.name} contiene comandos BTEQ")
         if re.search(re.escape(history), body, re.IGNORECASE):
             raise ValueError(f"El script {path.name} referencia la tabla de historial")
         bteq(
@@ -212,6 +214,13 @@ def run_bteq(history: str, request: dict[str, Any], scripts: list[Path]) -> None
             ".IF ERRORCODE <> 0 THEN .QUIT 8\n.IF ACTIVITYCOUNT <> 1 THEN .QUIT 8\n",
             strict=True,
         )
+        if applied_versions(history, request).get(match[1]) != (
+            digests[path],
+            "applied",
+        ):
+            raise RuntimeError(
+                f"La versión {match[1]} no quedó registrada como aplicada"
+            )
 
 
 def main(argv: list[str]) -> int:
