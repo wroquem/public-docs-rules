@@ -968,9 +968,14 @@ Los datos se seleccionan mediante una lista permitida, sin serializar variables 
 | Cancelación o lock vencido | Lease y reconciliación de registros; comprobar propiedad antes de liberar. |
 | Dependencias y licencias | Revisar versiones, drivers y derechos de WebSphere, WebLogic, Oracle y Teradata antes de distribuirlos. |
 
-## Decisiones abiertas
+## Decisiones tomadas
 
-Queda por validar la entrega de credenciales, las herramientas de migración, el backend de locks, el registro y la política de firmas.
+- **Credenciales:** los tipos personalizados del job template entregan credenciales con mínimo privilegio. Un playbook externo de secretos se reserva para un ciclo de vida independiente.
+- **Migraciones:** se eligió Flyway Community para Oracle, PostgreSQL y MongoDB; Teradata usa BTEQ con tabla propia de versión y checksum. Liquibase 5 se rechaza porque FSL no es una licencia open source aprobada por OSI. Pendiente: adaptar los contratos, ejemplos y ejecutables actuales, y verificar las integraciones de cada motor.
+- **Locks:** `k8s_lease` es el backend compartido; `file_lease` en desarrollo es solo laboratorio sin clúster.
+- **Registro:** se decidió un registro central append-only e inmutable en almacenamiento compatible con S3, alimentado por eventos del job. Pendiente: implementar y verificar la captura, entrega e inmutabilidad; `set_stats` no proporciona almacenamiento persistente.
+- **Firmas:** se decidió verificar con cosign los artefactos y la imagen del entorno de ejecución por digest antes de ejecutar. La verificación de artefactos existe; falta implementar y verificar la de la imagen del entorno.
+- **Adaptadores:** solo las familias Linux y base de datos usan nombres `familia_adapter_tecnologia`, en minúsculas, con segmentos alfanuméricos separados por guiones bajos. El checker valida nombres y tablas de despacho.
 
 ## Plan Docs-as-Code
 
