@@ -1,5 +1,0 @@
----
-databaseChangeLog:
-- include:
-    file: changelog/001-create-orders.yaml
-    relativeToChangelogFile: false

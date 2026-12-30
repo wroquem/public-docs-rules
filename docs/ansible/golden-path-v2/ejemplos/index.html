@@ -121,40 +121,19 @@ spec:
 database_type: relational
 engine: postgresql
 migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - dev
+  tool: flyway
+  scripts:
+  - migrations/V1__create_orders.sql
 target_ref: orders-primary
 rollback_policy: manual
 execution:
   command: /usr/local/bin/db-migrate
   history: orders_migration_history
 </code></pre>
-<pre><code class="language-yaml"># .deploy/changelog/db.changelog-master.yaml
-databaseChangeLog:
-  - include:
-      file: changelog/001-create-orders.yaml
-      relativeToChangelogFile: false
+<pre><code class="language-sql">-- .deploy/migrations/V1__create_orders.sql
+CREATE TABLE orders (id BIGINT NOT NULL PRIMARY KEY);
 </code></pre>
-<pre><code class="language-yaml"># .deploy/changelog/001-create-orders.yaml
-databaseChangeLog:
-  - changeSet:
-      id: 001-create-orders
-      author: team
-      context: dev
-      changes:
-        - createTable:
-            tableName: orders
-            columns:
-              - column:
-                  name: id
-                  type: BIGINT
-                  constraints: {primaryKey: true, nullable: false}
-      rollback:
-        - dropTable: {tableName: orders}
-</code></pre>
-<p>El ejemplo muestra la forma de un changelog, no decide la herramienta de migración. La ruta de búsqueda es <code>.deploy/</code> y se verifican todas las inclusiones.</p>
+<p>Flyway Community aplica los scripts <code>V&lt;versión&gt;__&lt;descripción&gt;.sql</code> en orden numérico y valida su checksum antes de migrar. La ruta de búsqueda es <code>.deploy/</code>.</p>
 <h2 id="teradata">Teradata</h2>
 <pre><code class="language-yaml"># .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
@@ -171,17 +150,17 @@ engine: teradata
 migration:
   tool: bteq
   scripts:
-  - migrations/001-create-orders.sql
+  - migrations/V1__create_orders.sql
 target_ref: orders-warehouse
 rollback_policy: manual
 execution:
   command: /usr/local/bin/db-migrate
   history: orders_migration_history
 </code></pre>
-<pre><code class="language-sql">-- .deploy/migrations/001-create-orders.sql
+<pre><code class="language-sql">-- .deploy/migrations/V1__create_orders.sql
 CREATE TABLE orders (id BIGINT NOT NULL PRIMARY KEY);
 </code></pre>
-<p><code>migration.tool: bteq</code> es ilustrativo y depende de la decisión abierta sobre herramientas. BTEQ no aporta historial de migraciones: el diseño necesita una tabla propia de versión y checksum.</p>
+<p>BTEQ no mantiene historial: el migrador crea la tabla <code>execution.history</code> con versión, descripción, checksum SHA-256, estado y fecha, rechaza un checksum modificado y registra la versión como pendiente antes de ejecutar y la marca aplicada solo si su script terminó sin error.</p>
 <h2 id="mongodb">MongoDB</h2>
 <pre><code class="language-yaml"># .deploy/golden-path.yaml
 apiVersion: goldenpath.example.com/v2alpha1
@@ -196,19 +175,19 @@ spec:
 database_type: nonrelational
 engine: mongodb
 migration:
-  tool: native
+  tool: flyway
   scripts:
-  - migrations/001-create-index.js
+  - migrations/V1__create_orders.js
 target_ref: orders-document
 rollback_policy: manual
 execution:
   command: /usr/local/bin/db-migrate
   history: orders_migration_history
 </code></pre>
-<pre><code class="language-javascript">// .deploy/migrations/001-create-index.js
-db.orders.createIndex({ orderId: 1 }, { unique: true });
+<pre><code class="language-javascript">// .deploy/migrations/V1__create_orders.js
+db.createCollection("orders");
 </code></pre>
-<p><code>migration.tool: native</code> es ilustrativo y depende de la decisión abierta sobre herramientas. La ejecución nativa y el historial propio son opciones sujetas a diseño y prueba.</p>
+<p>Flyway Community ejecuta los scripts JavaScript versionados y conserva su historial en la colección <code>execution.history</code>.</p>
 <h2 id="api">API</h2>
 <p>La definición OpenAPI es un recurso referenciado dentro de <code>.deploy/</code>.</p>
 <pre><code class="language-yaml"># .deploy/golden-path.yaml

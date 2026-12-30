@@ -1,5 +1,4 @@
 ---
-# Decisión abierta: convención de nombre *_adapter_* y checker actualizado
 argument_specs:
   main:
     short_description: Despliega un EAR o WAR en WebLogic

@@ -103,37 +103,10 @@ if family == "database":
     if config["engine"] != adapter:
         raise ValueError("Motor incompatible")
     migration = config["migration"]
-    if migration["tool"] == "liquibase":
-        seen: set[str] = set()
-
-        def check_changelog(relative: str) -> None:
-            if relative in seen:
-                raise ValueError("Inclusión cíclica de changelog")
-            seen.add(relative)
-            changelog = yaml.safe_load(read(relative))
-            if not isinstance(changelog, dict) or not isinstance(
-                changelog.get("databaseChangeLog"), list
-            ):
-                raise TypeError("Changelog inválido")
-            for entry in changelog["databaseChangeLog"]:
-                if isinstance(entry, dict) and "includeAll" in entry:
-                    raise ValueError("includeAll no permitido")
-                if isinstance(entry, dict) and "include" in entry:
-                    include = entry["include"]
-                    child = include["file"]
-                    if include.get("relativeToChangelogFile", False):
-                        child = str(Path(relative).parent / child)
-                    check_changelog(child)
-
-        check_changelog(migration["changelog"])
-        resources["migration"] = dict(
-            migration, changelog=str(safe(migration["changelog"]))
-        )
-    else:
-        resources["migration"] = dict(
-            migration,
-            scripts=[str(safe(resource)) for resource in migration["scripts"]],
-        )
+    resources["migration"] = dict(
+        migration,
+        scripts=[str(safe(resource)) for resource in migration["scripts"]],
+    )
 choices = p["platform"]["targets"][family]
 if adapter is not None:
     choices = choices[adapter]

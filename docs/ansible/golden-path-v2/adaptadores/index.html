@@ -148,15 +148,14 @@ healthcheck:
   timeout: 30
 </code></pre>
 <p><code>api_gateway_ops</code> publica definición y políticas después de comprobar el backend; no lo despliega. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
-<p>En los ejemplos de migración, <code>tool</code> es ilustrativo y depende de la decisión abierta sobre herramientas.</p>
+<p>Las bases relacionales y MongoDB, salvo Teradata, usan Flyway Community; Teradata usa BTEQ con tabla propia de versión y checksum. Los scripts se llaman <code>V&lt;versión&gt;__&lt;descripción&gt;.&lt;sql|js&gt;</code>.</p>
 <h2 id="base-de-datos-oracle">Base de datos Oracle</h2>
 <pre><code class="language-yaml">database_type: relational
 engine: oracle
 migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - dev
+  tool: flyway
+  scripts:
+  - migrations/V1__create_orders.sql
 target_ref: orders-oracle
 rollback_policy: manual
 execution:
@@ -168,45 +167,44 @@ execution:
 <pre><code class="language-yaml">database_type: relational
 engine: postgresql
 migration:
-  tool: liquibase
-  changelog: changelog/db.changelog-master.yaml
-  contexts:
-  - dev
+  tool: flyway
+  scripts:
+  - migrations/V1__create_orders.sql
 target_ref: orders-primary
 rollback_policy: manual
 execution:
   command: /usr/local/bin/db-migrate
   history: orders_migration_history
 </code></pre>
-<p>Ejecuta una sola vez por base con la herramienta que se decida. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<p>Ejecuta una sola vez por base con Flyway Community. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="base-de-datos-teradata">Base de datos Teradata</h2>
 <pre><code class="language-yaml">database_type: relational
 engine: teradata
 migration:
   tool: bteq
   scripts:
-  - migrations/001-create-orders.sql
+  - migrations/V1__create_orders.sql
 target_ref: orders-warehouse
 rollback_policy: manual
 execution:
   command: /usr/local/bin/db-migrate
   history: orders_migration_history
 </code></pre>
-<p>El almacén analítico licenciado requiere validar herramienta y driver. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<p>El almacén analítico licenciado usa BTEQ con tabla propia de versión y checksum; requiere validar cliente y driver. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 <h2 id="base-de-datos-mongodb">Base de datos MongoDB</h2>
 <pre><code class="language-yaml">database_type: nonrelational
 engine: mongodb
 migration:
-  tool: native
+  tool: flyway
   scripts:
-  - migrations/001-create-index.js
+  - migrations/V1__create_orders.js
 target_ref: orders-document
 rollback_policy: manual
 execution:
   command: /usr/local/bin/db-migrate
   history: orders_migration_history
 </code></pre>
-<p>Los cambios de colecciones e índices requieren herramienta e historial acordados. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
+<p>Flyway Community ejecuta los cambios de colecciones e índices y conserva su historial. Los valores sensibles se entregan resueltos desde fuera y no se incluyen en estos archivos.</p>
 </main><dialog class="zoom-dialog" aria-label="Visor de diagramas"><div class="zoom-toolbar"><strong class="zoom-name"></strong><button type="button" data-action="in" aria-label="Acercar">+</button><button type="button" data-action="out" aria-label="Alejar">−</button><button type="button" data-action="reset">100%</button><button type="button" data-action="fit">Ajustar</button><button type="button" data-action="close">Cerrar</button></div><div class="zoom-stage"></div></dialog>
 <script>
 (() => {

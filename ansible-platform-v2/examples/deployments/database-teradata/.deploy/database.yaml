@@ -4,7 +4,7 @@ engine: teradata
 migration:
   tool: bteq
   scripts:
-  - migrations/001-create-orders.sql
+  - migrations/V1__create_orders.sql
 target_ref: orders-warehouse
 rollback_policy: manual
 execution:

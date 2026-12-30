@@ -2,9 +2,9 @@
 database_type: nonrelational
 engine: mongodb
 migration:
-  tool: native
+  tool: flyway
   scripts:
-  - migrations/001-create-index.js
+  - migrations/V1__create_orders.js
 target_ref: orders-document
 rollback_policy: manual
 execution:
