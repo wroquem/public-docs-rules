@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Golden Path v2 para principiantes</title><style>body{max-width:72rem;margin:auto;padding:1rem;font:16px/1.6 system-ui,sans-serif;color:#1f2430}a{color:#244f99}code{background:#f2f4f7}h2{border-bottom:2px solid #244f99}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #c9ced8;padding:7px;text-align:left;vertical-align:top}th{background:#eef1f6}pre{background:#1f2430;color:#fff;padding:14px;overflow:auto}pre code{background:none;color:inherit}blockquote{background:#fff7e0;border-left:4px solid #805800;margin:12px 0;padding:6px 14px}</style></head><body><main>
+<h1>Golden Path v2 para principiantes</h1>
+<p><a href="index.html">Golden Path v2</a> · <a href="../../../index.html">Inicio</a> · <a href="guia-principiantes.md">Versión Markdown</a></p>
+<p>Esta guía explica la v2 con palabras sencillas. Cada idea trae una analogía y un ejemplo tomado del repositorio. Todo lo que se describe existe en <code>ansible-platform-v2/</code>. Lo que aún no está hecho se marca como <strong>pendiente</strong>. Los datos de los ejemplos son ficticios.</p>
+<h2>1. Qué es, en una frase</h2>
+<p>El Golden Path v2 es una sola puerta de entrada en Ansible Automation Platform (AAP) que recibe una solicitud de despliegue, comprueba que sea válida y segura, y la ejecuta de la misma forma para cuatro familias: <code>k8s</code>, <code>linux</code>, <code>api</code> y <code>database</code>.</p>
+<p><strong>Analogía:</strong> es la ventanilla única de un banco. Llegas con un formulario, siempre la misma ventanilla, y detrás de ella cada trámite sigue su propio procedimiento.</p>
+<h2>2. Las piezas</h2>
+<table>
+<thead>
+<tr>
+<th>Pieza</th>
+<th>Qué hace</th>
+<th>Analogía</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IDP (plataforma de desarrolladores)</td>
+<td>Pide el despliegue. Solo habla con la API de AAP.</td>
+<td>El cliente que llena el formulario.</td>
+</tr>
+<tr>
+<td>Job template (JT)</td>
+<td>Plantilla de AAP <code>golden-path-platform</code>. Define qué playbook corre y qué preguntas (survey) se hacen.</td>
+<td>El formulario impreso, con casillas fijas.</td>
+</tr>
+<tr>
+<td>Survey</td>
+<td>Las seis preguntas del formulario: <code>gp_family</code>, <code>gp_adapter</code>, <code>gp_project</code>, <code>gp_ref</code>, <code>gp_environment</code>, <code>gp_request_id</code>.</td>
+<td>Las casillas del formulario.</td>
+</tr>
+<tr>
+<td>Execution Environment (EE)</td>
+<td>Imagen de contenedor con Ansible, colecciones y Helm. Es donde corre el playbook.</td>
+<td>Una cocina equipada, siempre igual.</td>
+</tr>
+<tr>
+<td>Container group</td>
+<td>Grupo de AAP que lanza un pod nuevo con la imagen del EE por cada job. Se llama <code>golden-path-containers</code>. Hay un grupo de respaldo con VMs: <code>golden-path-vms</code>.</td>
+<td>Una cocina nueva y limpia para cada pedido.</td>
+</tr>
+<tr>
+<td>Playbook <code>golden-path.yml</code></td>
+<td>Un play con un solo rol: el dispatcher.</td>
+<td>La ventanilla.</td>
+</tr>
+<tr>
+<td>Dispatcher (<code>strategy_gp_dispatcher</code>)</td>
+<td>Valida, descarga la configuración, toma el lock, elige la familia y cierra. En el repo se llama dispatcher; no existe un componente llamado "lanzador".</td>
+<td>El cajero que revisa el formulario y pasa el trámite al área correcta.</td>
+</tr>
+<tr>
+<td>Estrategia de familia (<code>strategy_gp_k8s</code>, <code>strategy_gp_linux</code>, <code>strategy_gp_api</code>, <code>strategy_gp_database</code>)</td>
+<td>Dirige el despliegue de su familia y decide la recuperación.</td>
+<td>El jefe de cada área.</td>
+</tr>
+<tr>
+<td>Roles <code>*_ops</code></td>
+<td>Operaciones pequeñas y reutilizables: <code>lock_ops</code>, <code>credentials_ops</code>, <code>k8s_ops</code>...</td>
+<td>Las herramientas del taller.</td>
+</tr>
+<tr>
+<td>Lock (<code>lock_ops</code>)</td>
+<td>Evita que dos despliegues pisen lo mismo a la vez.</td>
+<td>El letrero de "ocupado" en un baño.</td>
+</tr>
+<tr>
+<td>Registro (<code>deploy_record_ops</code>)</td>
+<td>Anota el inicio y el resultado de la ejecución.</td>
+<td>El cuaderno de visitas.</td>
+</tr>
+<tr>
+<td>Firma (<code>cosign</code>)</td>
+<td>Comprueba que un artefacto es auténtico antes de usarlo.</td>
+<td>El sello de lacre de una carta.</td>
+</tr>
+</tbody>
+</table>
+<p>Las capas son tres. La capa 3 es el playbook. La capa 2 son el dispatcher, las estrategias y los adaptadores. La capa 1 son los roles <code>*_ops</code>. Solo Linux y base de datos tienen adaptadores (por ejemplo <code>linux_adapter_weblogic</code>). Kubernetes y API llaman directo a los roles <code>*_ops</code>.</p>
+<p>El playbook completo es este:</p>
+<pre><code class="language-yaml"># ansible-platform-v2/playbooks/golden-path.yml
+- name: Golden Path
+  hosts: localhost,all
+  gather_facts: false
+  roles:
+    - strategy_gp_dispatcher
+</code></pre>
+<h2>3. El viaje de una ejecución</h2>
+<p>Ejemplo: desplegar la app <code>orders</code> en Kubernetes, en <code>dev</code>.</p>
+<pre><code>flowchart TD
+  A[IDP lanza el JT por la API de AAP] --&gt; B[AAP crea un pod con el EE]
+  B --&gt; C[Guardia de inventario]
+  C --&gt; D[Validar la solicitud]
+  D --&gt; E[Descargar .deploy/ de Git]
+  E --&gt; F[Leer y validar la configuración]
+  F --&gt; G[Tomar el lock]
+  G --&gt; H[Registrar inicio]
+  H --&gt; I[Estrategia de la familia: helm]
+  I --&gt; J[Registrar resultado, soltar lock, limpiar]
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Paso</th>
+<th>Qué pasa</th>
+<th>Qué archivo se lee</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>La IDP lanza el JT con las seis respuestas del survey.</td>
+<td><code>aap/job-template-platform.yml</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>AAP elige un grupo y levanta un pod con la imagen del EE.</td>
+<td><code>aap/container-group.yml</code>, <code>execution-environments/platform/execution-environment.yml</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Corre el playbook. Antes de la primera tarea, la guardia comprueba que el ambiente es <code>dev</code> y que el inventario coincide.</td>
+<td><code>playbooks/golden-path.yml</code>, <code>roles/strategy_gp_dispatcher/meta/main.yml</code>, <code>roles/inventory_guard_ops/tasks/main.yml</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Se valida la solicitud contra un esquema y se busca el repositorio del proyecto.</td>
+<td><code>schemas/request.schema.json</code>, <code>inventories/dev/group_vars/all.yml</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Se descarga solo la carpeta <code>.deploy/</code> con sparse checkout, en un commit exacto.</td>
+<td><code>roles/deploy_source_ops/tasks/fetch.yml</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Se leen <code>golden-path.yaml</code> y <code>values.yaml</code> y se validan con esquemas.</td>
+<td><code>.deploy/golden-path.yaml</code>, <code>.deploy/values.yaml</code>, <code>schemas/golden-path.schema.json</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Se toma el lock con la clave <code>dev/orders/k8s</code>.</td>
+<td><code>roles/lock_ops/tasks/acquire.yml</code></td>
+</tr>
+<tr>
+<td>8</td>
+<td>Se comprueba que existe el rol de la familia y se registra el inicio.</td>
+<td><code>roles/strategy_gp_dispatcher/vars/main.yml</code>, <code>roles/deploy_record_ops/tasks/start.yml</code></td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>strategy_gp_k8s</code> valida la credencial y despliega el chart con Helm.</td>
+<td><code>roles/strategy_gp_k8s/tasks/main.yml</code>, <code>roles/k8s_ops/tasks/deploy.yml</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td>Se publica el resultado, se suelta el lock y se borran los temporales.</td>
+<td><code>roles/deploy_record_ops/tasks/finish.yml</code>, <code>roles/lock_ops/tasks/release.yml</code>, <code>roles/deploy_source_ops/tasks/cleanup.yml</code></td>
+</tr>
+</tbody>
+</table>
+<h3>Qué se pregunta (paso 1)</h3>
+<p>El survey solo admite estos campos. No hay variables libres.</p>
+<pre><code class="language-yaml"># aap/job-template-platform.yml (resumen)
+survey_spec:
+  spec:
+  - variable: gp_family        # k8s, linux, api o database
+  - variable: gp_adapter       # solo Linux y database
+  - variable: gp_project       # por ejemplo: orders
+  - variable: gp_ref           # SHA de 40 caracteres o refs/tags/&lt;tag&gt;
+  - variable: gp_environment   # hoy solo: dev
+  - variable: gp_request_id    # UUID de 36 caracteres
+</code></pre>
+<p><strong>Analogía:</strong> un formulario con casillas cerradas. No puedes escribir una nota al margen.</p>
+<h3>Qué hay en el proyecto (pasos 5 y 6)</h3>
+<p>El proyecto guarda su configuración en la carpeta <code>.deploy/</code> de su repositorio.</p>
+<pre><code class="language-yaml"># .deploy/golden-path.yaml
+apiVersion: goldenpath.example.com/v2alpha1
+kind: GoldenPathDeployment
+metadata:
+  name: orders
+spec:
+  family: k8s
+</code></pre>
+<pre><code class="language-yaml"># .deploy/values.yaml
+replicaCount: 3
+image:
+  repository: registry.example.com/apps/orders
+  digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+service:
+  port: 8080
+</code></pre>
+<p>El <code>golden-path.yaml</code> es el índice: dice a qué proyecto y familia pertenece. El <code>values.yaml</code> es la configuración nativa de la familia (aquí, los valores del chart Helm). El proyecto debe coincidir con <code>gp_project</code>, y la familia con <code>gp_family</code>. Si no coinciden, la ejecución falla.</p>
+<p><strong>Analogía:</strong> el índice es la carátula de una carpeta y <code>values.yaml</code> es el contenido.</p>
+<p>Reglas de seguridad al leer (<code>roles/deploy_config_ops/files/load.py</code> y <code>roles/deploy_source_ops/tasks/fetch.yml</code>):</p>
+<ul>
+<li>La referencia debe ser un SHA completo o un tag. Las ramas no se aceptan, porque cambian.</li>
+<li>No se permiten plantillas (<code>{{ }}</code>) dentro de <code>.deploy/</code>.</li>
+<li>No se permiten enlaces simbólicos.</li>
+<li>No se permiten variables de conexión como <code>ansible_*</code> o <code>become</code>.</li>
+</ul>
+<h2>4. Cómo se inyecta una variable y una credencial</h2>
+<p>Una variable puede venir de tres lugares. Cada lugar tiene un dueño distinto.</p>
+<table>
+<thead>
+<tr>
+<th>Origen</th>
+<th>Quién lo controla</th>
+<th>Ejemplo</th>
+<th>Archivo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Survey</td>
+<td>Quien pide el despliegue</td>
+<td><code>gp_project: orders</code></td>
+<td><code>aap/job-template-platform.yml</code></td>
+</tr>
+<tr>
+<td>Plataforma</td>
+<td>El equipo de plataforma</td>
+<td><code>gp_platform</code>: repositorios, destinos, backend de lock</td>
+<td><code>inventories/dev/group_vars/all.yml</code></td>
+</tr>
+<tr>
+<td>Proyecto</td>
+<td>El equipo de la app</td>
+<td><code>replicaCount: 3</code></td>
+<td><code>.deploy/values.yaml</code></td>
+</tr>
+</tbody>
+</table>
+<p>La idea clave: quien pide el despliegue no puede elegir destinos ni credenciales. Solo puede elegir entre lo que la plataforma ya autorizó.</p>
+<h3>Una variable, paso a paso</h3>
+<p>El usuario escribe <code>gp_project: orders</code>. El dispatcher lo pasa a <code>request.py</code>, que lo busca en la plataforma:</p>
+<pre><code class="language-yaml"># inventories/dev/group_vars/all.yml
+gp_platform:
+  projects:
+    orders:
+      repository: https://git.example.com/projects/orders.git
+  targets:
+    k8s:
+      orders-k8s:
+        namespace: orders-dev
+        credential_ref: orders/k8s
+</code></pre>
+<p>Si <code>orders</code> no existe en <code>gp_platform.projects</code>, la solicitud falla. <strong>Analogía:</strong> pedir un plato que no está en la carta.</p>
+<h3>Una credencial, paso a paso</h3>
+<p>Los valores secretos no están en Git ni en el survey. AAP los guarda en un tipo de credencial personalizado y los entrega al job de dos formas: como variables de entorno <code>ANSIBLE_SECRET_*</code> y como la variable <code>gp_credentials</code>.</p>
+<pre><code class="language-yaml"># aap/credential-types.yml (resumen)
+injectors:
+  env:
+    ANSIBLE_SECRET_GIT_TOKEN: '{{ git_token }}'
+    ANSIBLE_SECRET_K8S: '{{ k8s_credential }}'
+  extra_vars:
+    gp_credentials:
+      git_token: '{{ git_token }}'
+      orders/k8s: '{{ k8s_credential }}'
+</code></pre>
+<p>El flujo para <code>k8s</code> es este:</p>
+<ol>
+<li>La plataforma dice que el destino <code>orders-k8s</code> usa la referencia <code>orders/k8s</code> (<code>credential_ref</code>).</li>
+<li><code>credentials_ops</code> comprueba que la referencia está autorizada y que <code>gp_credentials</code> trae su valor.</li>
+<li><code>strategy_gp_k8s</code> usa ese valor como <code>kubeconfig</code> de Helm.</li>
+<li>Las tareas con secretos llevan <code>no_log: true</code>, para que no salgan en el log.</li>
+</ol>
+<p>El token de Git sigue otro camino: <code>deploy_source_ops</code> lo entrega a Git mediante un script temporal (<code>GIT_ASKPASS</code>), con permisos <code>0700</code>. Ese token debe ser de solo lectura.</p>
+<p><strong>Analogía:</strong> el formulario trae el nombre de la llave ("orders/k8s"), pero la llave la guarda el portero (AAP) y solo la entrega a quien está autorizado.</p>
+<p>Los archivos <code>.deploy/</code> solo contienen referencias, nunca valores. Por ejemplo, un archivo de valores puede decir <code>DATABASE_URL: orders/database</code>, que es el nombre de una credencial.</p>
+<h2>5. Qué pasa si algo falla</h2>
+<h3>Rescue: el plan B</h3>
+<p>El dispatcher envuelve todo en un <code>block</code> con <code>rescue</code> y <code>always</code>.</p>
+<ul>
+<li><code>block</code>: los pasos normales.</li>
+<li><code>rescue</code>: si un paso falla, guarda el nombre de la tarea que falló y termina con error: <code>Falló el Golden Path en: &lt;tarea&gt;</code>.</li>
+<li><code>always</code>: pase lo que pase, publica el resultado, suelta el lock y limpia los temporales.</li>
+</ul>
+<p>En <code>always</code>, cada cierre está en su propio bloque. Si uno falla, los otros se ejecutan igual. Al final, si alguno falló, el job termina con error.</p>
+<p><strong>Analogía:</strong> al salir de casa, aunque se te caiga el café, igual apagas la luz y cierras la puerta.</p>
+<p>La familia también tiene su propio <code>rescue</code>. En k8s, si Helm falla, intenta restaurar la revisión anterior:</p>
+<pre><code class="language-yaml"># roles/strategy_gp_k8s/tasks/main.yml (resumen)
+rescue:
+  - name: Helm | Restaurar revisión
+    ansible.builtin.include_role:
+      name: k8s_ops
+      tasks_from: rollback
+    when: __gp_snapshot is defined and (__gp_snapshot.exists | default(false))
+</code></pre>
+<blockquote>
+<p><strong>Pendiente:</strong> el rollback de k8s espera la variable <code>__gp_snapshot.revision</code>, pero hoy ninguna tarea de k8s guarda la revisión previa de Helm. Sin ese dato, la condición no se cumple y no se restaura nada. Linux sí guarda una copia previa con <code>artifact_ops</code> (<code>snapshot</code>) antes de desplegar.</p>
+</blockquote>
+<h3>Lock: el letrero de ocupado</h3>
+<p>El lock evita que dos ejecuciones toquen lo mismo a la vez. La clave es <code>ambiente/proyecto/familia</code>, por ejemplo <code>dev/orders/k8s</code>. Para <code>database</code> la clave es <code>database_lock_key</code> del destino, como <code>dev/orders-primary</code>, porque dos proyectos pueden compartir una base.</p>
+<ul>
+<li>Si el lock está ocupado, espera hasta 300 segundos y reintenta cada 5 (<code>roles/lock_ops/vars/main.yml</code>).</li>
+<li>Si ya hay otra solicitud con el mismo ID en curso, falla con <code>duplicate_running</code>.</li>
+<li>Si el mismo ID ya terminó bien, devuelve <code>duplicate_succeeded</code> y se omite el despliegue. Repetir un clic no repite el despliegue.</li>
+<li>Si el proceso muere sin soltar el lock, el lease vence solo (TTL).</li>
+</ul>
+<p>Hay dos backends de lock. En el inventario <code>dev</code> está activo <code>file_lease</code>, solo para laboratorio: no renueva y rechaza cualquier ID repetido, incluso tras un fallo. El backend <code>k8s_lease</code> es el compartido: usa un Lease de Kubernetes, lo renueva cada tercio del TTL y permite reintentar una solicitud fallida. Hay un ejemplo comentado en <code>all.yml</code> para cambiar a <code>k8s_lease</code>. Detalles en <a href="concurrencia.html">concurrencia</a>.</p>
+<h3>Registro: el cuaderno de visitas</h3>
+<p><code>deploy_record_ops</code> hace dos cosas:</p>
+<ul>
+<li><code>start</code> guarda en memoria el ID, el commit y el estado <code>started</code>.</li>
+<li><code>finish</code> publica con <code>set_stats</code> solo tres datos: <code>request_id</code>, <code>commit</code> y <code>status</code> (<code>succeeded</code> o <code>failed</code>).</li>
+</ul>
+<pre><code class="language-yaml"># roles/deploy_record_ops/tasks/finish.yml
+- name: Publicar resultado del despliegue
+  ansible.builtin.set_stats:
+    data:
+      golden_path:
+        request_id: &quot;{{ deploy_record_ops_request_id }}&quot;
+        commit: &quot;{{ (__gp_record | default({})).commit | default('') }}&quot;
+        status: &quot;{{ deploy_record_ops_status }}&quot;
+</code></pre>
+<blockquote>
+<p><strong>Pendiente:</strong> el registro central de eventos, inmutable y compatible con S3, está decidido pero no implementado. Hoy <code>set_stats</code> no guarda nada de forma persistente: el resultado vive en el job de AAP.</p>
+</blockquote>
+<h3>Firma: el sello de lacre</h3>
+<p>Hay dos firmas distintas. No hay que confundirlas.</p>
+<table>
+<thead>
+<tr>
+<th>Qué se firma</th>
+<th>Estado</th>
+<th>Dónde</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Artefacto de una app (Linux)</td>
+<td>Implementado: <code>cosign verify --key</code> antes de descargar con <code>oras pull</code>. La referencia debe ser <code>oci://...@sha256:&lt;64 hex&gt;</code>.</td>
+<td><code>roles/artifact_ops/tasks/fetch.yml</code></td>
+</tr>
+<tr>
+<td>Imagen del EE</td>
+<td><strong>Pendiente:</strong> está decidido verificarla con <code>cosign</code> por digest antes de ejecutar, pero la verificación no está implementada.</td>
+<td><code>docs/ansible/golden-path-v2/index.md</code></td>
+</tr>
+</tbody>
+</table>
+<p>Lo que sí existe para el EE: se construye desde <code>execution-environments/platform/execution-environment.yml</code> (imagen base, colecciones <code>ansible.posix</code>, <code>community.general</code> y <code>kubernetes.core</code>, y Helm 3). El container group y <code>ansible-navigator.yml</code> la referencian por digest <code>sha256</code>, que no cambia. Los digests del repositorio son de ejemplo (<code>sha256:000...</code>): hay que sustituirlos por el digest verificado antes de usarlos.</p>
+<h2>6. Diferencias entre v1 y v2</h2>
+<table>
+<thead>
+<tr>
+<th>Tema</th>
+<th>v1 (<code>ansible-platform/</code>)</th>
+<th>v2 (<code>ansible-platform-v2/</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Alcance</td>
+<td>Despliegue en Kubernetes.</td>
+<td>Cuatro familias: k8s, linux, api, database.</td>
+</tr>
+<tr>
+<td>Entrada</td>
+<td>Playbook <code>deploy-k8s.yml</code>.</td>
+<td>Un solo playbook y un dispatcher.</td>
+</tr>
+<tr>
+<td>Job template</td>
+<td>Uno por ambiente, con survey de un solo campo (<code>deploy_k8s_app_name</code>).</td>
+<td>Un solo JT con seis campos cerrados.</td>
+</tr>
+<tr>
+<td>Configuración del proyecto</td>
+<td>Archivos en <code>vars/deploy-k8s/</code> del propio repositorio de plataforma.</td>
+<td><code>.deploy/</code> en el repositorio del proyecto, en un commit exacto.</td>
+</tr>
+<tr>
+<td>Lock</td>
+<td><code>lease</code> o <code>shared_volume</code>. Si está ocupado, falla sin esperar.</td>
+<td><code>k8s_lease</code> o <code>file_lease</code>. Espera hasta 300 s.</td>
+</tr>
+<tr>
+<td>Registro</td>
+<td><code>deploy_record</code> con ConfigMap o volumen.</td>
+<td><code>deploy_record_ops</code> con <code>set_stats</code>. El registro central está pendiente.</td>
+</tr>
+<tr>
+<td>Credenciales</td>
+<td>Incluye los roles <code>secrets_ops</code> y <code>strategy_secrets_lifecycle</code>.</td>
+<td>Tipos de credencial personalizados de AAP: <code>ANSIBLE_SECRET_*</code> y <code>gp_credentials</code>.</td>
+</tr>
+<tr>
+<td>Ambientes</td>
+<td><code>dev</code> y los que se agreguen.</td>
+<td>Solo <code>dev</code>. <code>staging</code> y <code>prod</code> están pendientes.</td>
+</tr>
+</tbody>
+</table>
+<p>La v1 sigue disponible en el tag <code>golden-path-v1.0.0</code>. Ver el <a href="../v1/index.html">archivo de versiones</a>.</p>
+<h2>7. Glosario</h2>
+<table>
+<thead>
+<tr>
+<th>Término</th>
+<th>Significado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AAP</td>
+<td>Ansible Automation Platform: el servidor que lanza y controla los jobs.</td>
+</tr>
+<tr>
+<td>Adaptador</td>
+<td>Rol que traduce la configuración de una tecnología (por ejemplo WebLogic) en operaciones.</td>
+</tr>
+<tr>
+<td>Container group</td>
+<td>Grupo de AAP que lanza cada job en un pod nuevo.</td>
+</tr>
+<tr>
+<td>Dispatcher</td>
+<td>El rol <code>strategy_gp_dispatcher</code>: la ventanilla que coordina todo.</td>
+</tr>
+<tr>
+<td>EE</td>
+<td>Execution Environment: imagen de contenedor donde corre Ansible.</td>
+</tr>
+<tr>
+<td>Familia</td>
+<td>Tipo de destino: <code>k8s</code>, <code>linux</code>, <code>api</code> o <code>database</code>.</td>
+</tr>
+<tr>
+<td>IDP</td>
+<td>Plataforma de desarrolladores que pide el despliegue.</td>
+</tr>
+<tr>
+<td>Job</td>
+<td>Una ejecución concreta de un job template.</td>
+</tr>
+<tr>
+<td>Job template</td>
+<td>Plantilla de AAP que define playbook, EE, inventario y survey.</td>
+</tr>
+<tr>
+<td>Lease</td>
+<td>Reserva con dueño y vencimiento, usada como lock.</td>
+</tr>
+<tr>
+<td>Lock</td>
+<td>Candado que evita dos despliegues a la vez sobre lo mismo.</td>
+</tr>
+<tr>
+<td>Rescue</td>
+<td>Bloque de Ansible que se ejecuta si el bloque principal falla.</td>
+</tr>
+<tr>
+<td>Rollback</td>
+<td>Volver a la versión anterior.</td>
+</tr>
+<tr>
+<td>SHA</td>
+<td>Identificador de 40 caracteres de un commit de Git.</td>
+</tr>
+<tr>
+<td>Survey</td>
+<td>Preguntas fijas que AAP muestra al lanzar un job.</td>
+</tr>
+<tr>
+<td>TTL</td>
+<td>Tiempo de vida: pasado ese tiempo, un lease vence.</td>
+</tr>
+</tbody>
+</table>
+<h2>8. Preguntas frecuentes</h2>
+<p><strong>¿Puedo desplegar una rama?</strong> No. <code>gp_ref</code> debe ser un SHA de 40 caracteres o <code>refs/tags/&lt;tag&gt;</code>. Una rama cambia con el tiempo y el despliegue dejaría de ser repetible.</p>
+<p><strong>¿Puedo desplegar en <code>staging</code> o <code>prod</code>?</strong> Todavía no. La v2 solo tiene el inventario <code>dev</code>. El esquema ya prepara la regla para <code>prod</code>: solo SHA completo.</p>
+<p><strong>¿Qué pasa si lanzo dos veces la misma solicitud?</strong> Depende del backend. Con <code>k8s_lease</code>, si la primera sigue en curso falla con <code>duplicate_running</code>, y si ya terminó bien se omite con <code>duplicate_succeeded</code>. Con <code>file_lease</code>, cualquier repetición del mismo ID se rechaza.</p>
+<p><strong>¿Dónde veo el resultado?</strong> En el job de AAP, con <code>request_id</code>, <code>commit</code> y <code>status</code>. Un historial central persistente está pendiente.</p>
+<p><strong>¿Los secretos aparecen en el log?</strong> Las tareas que los usan llevan <code>no_log: true</code> y los archivos <code>.deploy/</code> solo guardan referencias.</p>
+<p><strong>¿Cómo agrego un proyecto nuevo?</strong> El equipo de plataforma lo agrega en <code>gp_platform.projects</code> y sus destinos en <code>gp_platform.targets</code>. El equipo de la app crea su carpeta <code>.deploy/</code>. Ver los <a href="ejemplos/index.html">ejemplos completos</a>.</p>
+<p><strong>¿Dónde está el detalle técnico?</strong> En el <a href="index.html">diseño v2</a>, el <a href="contrato-deployment.html">contrato de despliegue</a>, el <a href="adaptadores/index.html">catálogo de adaptadores</a> y la página de <a href="concurrencia.html">concurrencia</a>.</p>
+</main></body></html>

@@ -8,6 +8,7 @@ Referencia para desplegar en OpenShift con `oc` mediante la API, aplicar objetos
 | [Objetos YAML](docs/kubernetes/buenas-practicas-objetos-yaml/index.html) ([versión Markdown](docs/kubernetes/buenas-practicas-objetos-yaml/index.md)) | Aplicación declarativa y catálogo de 29 recursos. |
 | [Golden path con Ansible](docs/ansible/golden-path-deploy-k8s/index.html) ([versión Markdown](docs/ansible/golden-path-deploy-k8s/index.md)) | Capas, inventario, estrategia, validación de manifiestos, conectividad, recuperación y renderizado opcional con Helm. |
 | [Golden Path v2](docs/ansible/golden-path-v2/index.html) ([versión Markdown](docs/ansible/golden-path-v2/index.md)) | Entrada común para las familias de despliegue. |
+| [Golden Path v2 para principiantes](docs/ansible/golden-path-v2/guia-principiantes.html) ([versión Markdown](docs/ansible/golden-path-v2/guia-principiantes.md)) | Explicación sencilla del flujo, las credenciales, los locks y el registro. |
 | [Estrategia de credenciales y secretos](docs/ansible/estrategia-credenciales-secretos/index.html) ([versión Markdown](docs/ansible/estrategia-credenciales-secretos/index.md)) | Arquitectura de tres planos, integración con un proveedor central de credenciales y ciclo de vida de secretos. |
 
 La portada es `index.html`, los documentos están en `docs/` y la plantilla de inventario acompaña al golden path. Abre `index.html` con doble clic para consultar el conjunto sin servidor ni internet. Los enlaces externos requieren conexión.

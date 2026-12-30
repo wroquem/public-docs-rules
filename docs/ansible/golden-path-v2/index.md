@@ -2,7 +2,7 @@
 
 > **Estado: implementación v2**: consulta el [archivo de versiones](../v1/README.md), la [guía v1](../v1/golden-path-deploy-k8s/index.md), la [guía vigente de despliegue](../golden-path-deploy-k8s/index.md) y la [estrategia vigente de credenciales y secretos](../estrategia-credenciales-secretos/index.md).
 
-[Inicio](../../../index.html) · [Contrato de despliegue](contrato-deployment.md) · [Ejemplos completos](ejemplos/index.md) · [Catálogo de adaptadores](adaptadores/index.md) · [Concurrencia](concurrencia.md) · [Versión HTML](index.html)
+[Inicio](../../../index.html) · [Contrato de despliegue](contrato-deployment.md) · [Ejemplos completos](ejemplos/index.md) · [Catálogo de adaptadores](adaptadores/index.md) · [Concurrencia](concurrencia.md) · [Guía para principiantes](guia-principiantes.md) · [Versión HTML](index.html)
 
 ## Contexto y problema
 
