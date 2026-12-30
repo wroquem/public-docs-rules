@@ -226,6 +226,8 @@ def test_bteq_rejects_incomplete_and_missing_applied_versions(
         {"username": "svc\n.OS rm -rf /", "password": "x"},
         {"username": "svc", "password": "pa\nss"},
         {"username": "svc", "password": "a,b"},
+        {"username": "svc", "password": "a;b"},
+        {"username": "svc", "password": 'a"b'},
         {"username": "svc", "password": "a b"},
     ],
 )
@@ -242,3 +244,41 @@ def test_script_content_is_read_once(tmp_path: Path, bin_dir: Path) -> None:
     module.run_bteq("hist", data, paths)
     [insert] = [c["stdin"] for c in calls(tmp_path) if "INSERT INTO hist" in c["stdin"]]
     assert module.checksum(paths[0]) in insert
+
+
+def test_flyway_failure_redacts_the_password(tmp_path: Path, bin_dir: Path) -> None:
+    fake(
+        bin_dir / "flyway",
+        "print('login failed for ' + os.environ['FLYWAY_PASSWORD'], file=sys.stderr)\nsys.exit(1)\n",
+    )
+    files = scripts(tmp_path, ["V1__a.sql"])
+    data = request("postgresql", files)
+    with pytest.raises(RuntimeError, match="código 1") as error:
+        module.run_flyway("hist", data, module.validate("flyway", "hist", data))
+    assert "s3cret" not in str(error.value) and "***" in str(error.value)
+
+
+def test_non_canonical_versions_are_rejected(tmp_path: Path) -> None:
+    files = scripts(tmp_path, ["V01__a.sql"])
+    with pytest.raises(ValueError, match="canónica"):
+        module.validate("flyway", "hist", request("oracle", files))
+
+
+def test_malformed_history_rows_fail_closed(
+    tmp_path: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql"])
+    monkeypatch.setenv("GP_FAKE_APPLIED", "V|1|truncated\n")
+    with pytest.raises(ValueError, match="ilegible"):
+        module.run_bteq("hist", data, paths)
+
+
+def test_bteq_session_mode_is_explicit(tmp_path: Path, bin_dir: Path) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql"])
+    module.run_bteq("hist", data, paths)
+    assert all(
+        call["stdin"].startswith(".SET SESSION TRANSACTION BTET\n.LOGON")
+        for call in calls(tmp_path)
+    )
