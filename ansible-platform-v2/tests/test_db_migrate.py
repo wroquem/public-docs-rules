@@ -163,6 +163,7 @@ def test_bteq_creates_history_and_records_checksum(
     inserts = [text for text in texts if "INSERT INTO hist" in text]
     assert len(inserts) == 2
     assert module.checksum(paths[0]) in inserts[0] and "'1'" in inserts[0]
+    assert "'pending'" in inserts[0] and "SET state = 'applied'" in inserts[0]
     assert ".LOGON td.example.com/svc,s3cret" in texts[0]
 
 
@@ -171,11 +172,11 @@ def test_bteq_skips_applied_and_rejects_changed_checksum(
 ) -> None:
     fake(bin_dir / "bteq", BTEQ)
     data, paths = teradata(tmp_path, ["V1__a.sql", "V2__b.sql"])
-    monkeypatch.setenv("GP_FAKE_APPLIED", f"V|1|{module.checksum(paths[0])}\n")
+    monkeypatch.setenv("GP_FAKE_APPLIED", f"V|1|{module.checksum(paths[0])}|applied\n")
     module.run_bteq("hist", data, paths)
     inserts = [c["stdin"] for c in calls(tmp_path) if "INSERT INTO hist" in c["stdin"]]
     assert len(inserts) == 1 and "'2'" in inserts[0]
-    monkeypatch.setenv("GP_FAKE_APPLIED", "V|1|" + "0" * 64 + "\n")
+    monkeypatch.setenv("GP_FAKE_APPLIED", "V|1|" + "0" * 64 + "|applied\n")
     with pytest.raises(ValueError, match="Checksum modificado"):
         module.run_bteq("hist", data, paths)
 
@@ -185,7 +186,7 @@ def test_bteq_rejects_pending_before_applied(
 ) -> None:
     fake(bin_dir / "bteq", BTEQ)
     data, paths = teradata(tmp_path, ["V1__a.sql", "V3__c.sql"])
-    monkeypatch.setenv("GP_FAKE_APPLIED", f"V|3|{module.checksum(paths[1])}\n")
+    monkeypatch.setenv("GP_FAKE_APPLIED", f"V|3|{module.checksum(paths[1])}|applied\n")
     with pytest.raises(ValueError, match="anterior"):
         module.run_bteq("hist", data, paths)
 
@@ -193,10 +194,91 @@ def test_bteq_rejects_pending_before_applied(
 def test_bteq_failure_stops_before_recording(tmp_path: Path, bin_dir: Path) -> None:
     fake(bin_dir / "bteq", BTEQ + "if 'CREATE TABLE t' in stdin:\n    sys.exit(8)\n")
     data, paths = teradata(tmp_path, ["V1__a.sql"])
-    with pytest.raises(Exception, match="bteq"):
+    with pytest.raises(RuntimeError, match="código 8") as error:
         module.run_bteq("hist", data, paths)
+    assert "s3cret" not in str(error.value)
     [call] = [c for c in calls(tmp_path) if "CREATE TABLE t" in c["stdin"]]
     text = call["stdin"]
-    assert text.index(".IF ERRORCODE <> 0 THEN .QUIT 8") < text.index(
-        "INSERT INTO hist"
+    assert ".SET MAXERROR 1" in text
+    script = text.index("CREATE TABLE t")
+    assert text.index("'pending'") < script < text.index("SET state = 'applied'")
+    assert text.index(".IF ERRORCODE <> 0 THEN .QUIT 8", script) < text.index(
+        "SET state = 'applied'"
+    )
+
+
+def test_bteq_rejects_incomplete_and_missing_applied_versions(
+    tmp_path: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql", "V2__b.sql"])
+    monkeypatch.setenv("GP_FAKE_APPLIED", f"V|1|{module.checksum(paths[0])}|pending\n")
+    with pytest.raises(ValueError, match="incompleta"):
+        module.run_bteq("hist", data, paths)
+    monkeypatch.setenv("GP_FAKE_APPLIED", "V|0.9|" + "0" * 64 + "|applied\n")
+    with pytest.raises(ValueError, match="ausente"):
+        module.run_bteq("hist", data, paths)
+
+
+@pytest.mark.parametrize(
+    "credential",
+    [
+        {"username": "svc\n.OS rm -rf /", "password": "x"},
+        {"username": "svc", "password": "pa\nss"},
+        {"username": "svc", "password": "a,b"},
+        {"username": "svc", "password": "a;b"},
+        {"username": "svc", "password": 'a"b'},
+        {"username": "svc", "password": "a b"},
+    ],
+)
+def test_credentials_with_control_characters_are_rejected(
+    credential: dict[str, str],
+) -> None:
+    with pytest.raises(ValueError, match="Credencial"):
+        module.credentials({"credential": json.dumps(credential)})
+
+
+def test_script_content_is_read_once(tmp_path: Path, bin_dir: Path) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql"])
+    module.run_bteq("hist", data, paths)
+    [insert] = [c["stdin"] for c in calls(tmp_path) if "INSERT INTO hist" in c["stdin"]]
+    assert module.checksum(paths[0]) in insert
+
+
+def test_flyway_failure_redacts_the_password(tmp_path: Path, bin_dir: Path) -> None:
+    fake(
+        bin_dir / "flyway",
+        "print('login failed for ' + os.environ['FLYWAY_PASSWORD'], file=sys.stderr)\nsys.exit(1)\n",
+    )
+    files = scripts(tmp_path, ["V1__a.sql"])
+    data = request("postgresql", files)
+    with pytest.raises(RuntimeError, match="código 1") as error:
+        module.run_flyway("hist", data, module.validate("flyway", "hist", data))
+    assert "s3cret" not in str(error.value) and "***" in str(error.value)
+
+
+def test_non_canonical_versions_are_rejected(tmp_path: Path) -> None:
+    files = scripts(tmp_path, ["V01__a.sql"])
+    with pytest.raises(ValueError, match="canónica"):
+        module.validate("flyway", "hist", request("oracle", files))
+
+
+def test_malformed_history_rows_fail_closed(
+    tmp_path: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql"])
+    monkeypatch.setenv("GP_FAKE_APPLIED", "V|1|truncated\n")
+    with pytest.raises(ValueError, match="ilegible"):
+        module.run_bteq("hist", data, paths)
+
+
+def test_bteq_session_mode_is_explicit(tmp_path: Path, bin_dir: Path) -> None:
+    fake(bin_dir / "bteq", BTEQ)
+    data, paths = teradata(tmp_path, ["V1__a.sql"])
+    module.run_bteq("hist", data, paths)
+    assert all(
+        call["stdin"].startswith(".SET SESSION TRANSACTION BTET\n.LOGON")
+        for call in calls(tmp_path)
     )

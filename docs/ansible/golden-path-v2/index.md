@@ -905,7 +905,7 @@ La herramienta está decidida y su ejecutable de referencia es `db_migrate.py` (
 | --- | --- | --- |
 | Oracle, PostgreSQL | Flyway Community | Apache 2.0. Ejecuta scripts SQL versionados `V<versión>__<descripción>.sql`, valida checksums y no usa `clean` ni migraciones fuera de orden. |
 | MongoDB | Flyway Community | Apache 2.0. Ejecuta scripts JavaScript versionados `V<versión>__<descripción>.js`. MongoDB Server usa SSPL; es una licencia del motor, no de la herramienta. |
-| Teradata | BTEQ nativo | BTEQ ejecuta el SQL y no mantiene historial: el migrador crea una tabla propia con versión, checksum SHA-256 y fecha, rechaza checksums modificados y registra una versión solo si su script terminó sin error. |
+| Teradata | BTEQ nativo | BTEQ ejecuta el SQL y no mantiene historial: el migrador crea una tabla propia con versión, checksum SHA-256, estado y fecha, rechaza checksums modificados y registra la versión como pendiente antes de ejecutar y la marca aplicada solo si su script terminó sin error; una versión pendiente interrumpida exige revisión manual. |
 | Liquibase 5 | Rechazado | Su licencia FSL-1.1-ALv2 no es una licencia aprobada por OSI. |
 
 Los drivers y clientes administrativos (`flyway`, `bteq`) requieren revisión de licencia antes de incluirlos en el EE; la integración con cada motor real debe validarse en el entorno.
