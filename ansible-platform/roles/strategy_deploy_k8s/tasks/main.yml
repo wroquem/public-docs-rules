@@ -441,10 +441,15 @@
             - name: Deploy_k8s | Renovar el lock antes de cerrar el registro
               ansible.builtin.include_tasks: renew_lock.yml
           rescue:
-            - name: Deploy_k8s | Propagar el error de renovación si no se perdió el lock
+            - name: Deploy_k8s | Propagar el error de renovación
               ansible.builtin.fail:
                 msg: "{{ ansible_failed_result.msg | default('No se pudo renovar el lock.') }}"
-              when: not (hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool)
+        - name: Deploy_k8s | Fallar si se perdió el lock al cerrar
+          ansible.builtin.fail:
+            msg: Se perdió el lock del despliegue antes de cerrar el registro.
+          when:
+            - hostvars[__deploy_k8s_lock_first].lock_ops_lost | default(false) | bool
+            - __deploy_k8s_result == 'ok'
         - name: Deploy_k8s | Cerrar el registro del despliegue
           when:
             - hostvars[__deploy_k8s_lock_first].lock_ops_acquired | default(false) | bool

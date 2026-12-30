@@ -1530,7 +1530,7 @@ def test_close_checks_lock_before_record(tmp_path: Path, case: str) -> None:
         "__deploy_k8s_lock_holder": (
             "job-2-bbbbbbbb" if case == "lost_on_renew" else lock["lock_ops_holder"]
         ),
-        "__deploy_k8s_result": "fallido",
+        "__deploy_k8s_result": "ok" if case == "lost_on_renew" else "fallido",
         "deploy_k8s_lock": {
             "name": lock["lock_ops_name"],
             "lease_duration_seconds": 60,
@@ -1544,7 +1544,9 @@ def test_close_checks_lock_before_record(tmp_path: Path, case: str) -> None:
     result = run_tasks(tmp_path, tasks)
     assert result.returncode == 0, result.stdout
     assert ("RECORD_WRITTEN" in result.stdout) == (case == "owned"), result.stdout
-    assert ("FALLO:" in result.stdout) == (case == "error"), result.stdout
+    assert ("FALLO:" in result.stdout) == (case in ("error", "lost_on_renew")), (
+        result.stdout
+    )
 
 
 @needs_kubernetes
@@ -1755,3 +1757,22 @@ def test_wrong_environment_precedes_secret_lookup(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "distinto del despliegue" in result.stdout + result.stderr
     assert "ANSIBLE_SECRET_BACKEND" not in result.stdout + result.stderr
+
+
+def test_runner_mounts_allow_persistent_descendants_only() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "storage_volume", ROOT / "roles/preflight/filter_plugins/storage_volume.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    mounts = "1 0 0:1 / / rw - overlay overlay rw\n2 1 0:2 / /runner/data rw - nfs server rw\n3 1 0:3 / /home/runner/data rw - nfs server rw"
+    ephemeral = ["/runner", "/home/runner", "/tmp"]
+    for base in ("/runner", "/home/runner"):
+        assert module.volume_problems(base, mounts, ephemeral)
+        assert module.volume_problems(base + "/other", mounts, ephemeral)
+        assert not module.volume_problems(base + "/data/locks", mounts, ephemeral)
+    assert module.volume_problems(
+        "/runner/data/locks", mounts, ephemeral + ["/runner/data"]
+    )
+    assert module.volume_problems("/runner/data/locks", mounts, ephemeral + ["/runner"])
