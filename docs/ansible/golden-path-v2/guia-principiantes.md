@@ -315,7 +315,7 @@ El comando base:
 
 ```bash
 cd ansible-platform-v2
-ansible-playbook -i inventario -e @vars.yml playbooks/golden-path.yml
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i inventario -e @vars.yml
 ```
 
 ### Qué necesitas
@@ -349,13 +349,13 @@ export GIT_CONFIG_GLOBAL=/tmp/gitconfig
 
 ### Paso 3. Validar sin ejecutar
 
-Esto sí funciona hoy:
+Con una imagen firmada y su clave pública, ejecuta:
 
 ```bash
-ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-check
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml --syntax-check
 # playbook: playbooks/golden-path.yml
 
-ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --list-tasks
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml --list-tasks
 ```
 
 `--list-tasks` muestra las tareas del dispatcher, incluidas las cuatro `Entrada | Ejecutar familia ...` (k8s, linux, database y api). Los roles que se incluyen con `include_role` no se listan; se resuelven al ejecutar.
@@ -371,7 +371,7 @@ python3 tools/check_connection_vars.py   # Connection variables: OK
 ### Paso 4. Modo check
 
 ```bash
-ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml --check
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml -e @vars.yml --check
 ```
 
 > **Pendiente (problema 2):** hoy `--check` no sirve para este playbook. Las validaciones de solicitud y configuración usan `ansible.builtin.command`, y en modo check `command` no se ejecuta. La tarea siguiente intenta leer una salida vacía:
@@ -388,10 +388,10 @@ ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.ym
 ### Paso 5. La ejecución real
 
 ```bash
-ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml -e @vars.yml
 ```
 
-Sin clúster, la ejecución pasa la validación de la solicitud, la descarga de `.deploy/`, la validación de la configuración y el lock, y falla recién en Helm (sección 7). Con un clúster y un kubeconfig válidos, esa tarea es la que despliega.
+En la prueba anterior sin EE, la ejecución pasó la validación de la solicitud, la descarga de `.deploy/`, la validación de la configuración y el lock, y falla recién en Helm (sección 7). Con un clúster y un kubeconfig válidos, esa tarea es la que despliega.
 
 ### Qué mirar en la salida
 
@@ -565,13 +565,13 @@ Como en la sección 4. `gp_credentials["orders/k8s"]` es la **ruta a un kubeconf
 ```bash
 cd ansible-platform-v2
 python3 tools/validate_v2_contracts.py
-ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-check
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml --syntax-check
 ```
 
 ### Paso 6. Ejecuta
 
 ```bash
-ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml -e @vars.yml
 ```
 
 Para comprobar el resultado, en Kubernetes: `kubectl get deploy,svc -n orders-dev`. En OpenShift: `oc get deploy,svc -n orders-dev`. (Comandos estándar; no se ejecutaron aquí por falta de clúster.)

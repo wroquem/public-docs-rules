@@ -30,20 +30,10 @@ Familia `database`, adaptador `postgresql`. El dispatcher no recibe la ruta de e
 
 Todos los comandos se ejecutan desde `ansible-platform-v2/`.
 
-### ansible-navigator (Execution Environment)
+### Ejecución local verificada
 
 ```bash
-ansible-navigator run playbooks/golden-path.yml \
-  --inventory inventories/dev/hosts.yml \
-  --extra-vars '{"gp_project": "orders", "gp_ref": "<sha-de-40-hex-o-refs/tags/etiqueta>", "gp_environment": "dev", "gp_request_id": "<uuid-v4-unico-por-solicitud>", "gp_family": "database", "gp_adapter": "postgresql"}' \
-  --extra-vars @gp-credentials.yml \
-  --extra-vars awx_job_id=local-1
-```
-
-### ansible-playbook dentro del EE
-
-```bash
-ansible-navigator exec -- ansible-playbook playbooks/golden-path.yml \
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml \
   --inventory inventories/dev/hosts.yml \
   --extra-vars '{"gp_project": "orders", "gp_ref": "<sha-de-40-hex-o-refs/tags/etiqueta>", "gp_environment": "dev", "gp_request_id": "<uuid-v4-unico-por-solicitud>", "gp_family": "database", "gp_adapter": "postgresql"}' \
   --extra-vars @gp-credentials.yml \
@@ -65,10 +55,10 @@ Lanza el job template `golden-path-platform` y responde el survey con estos valo
 
 ## Validación
 
-Esta solicitud se validó únicamente con `--syntax-check` (ansible-core 2.18, sin EE), con `gp_project=orders`, `gp_ref=refs/tags/v1`, `gp_environment=dev` y un UUID de ejemplo:
+Para comprobar solo la sintaxis de esta solicitud, usa el comando siguiente. El verificador valida primero la firma del EE y después pasa `--syntax-check`. El ejemplo usa `gp_project=orders`, `gp_ref=refs/tags/v1`, `gp_environment=dev` y un UUID de ejemplo:
 
 ```bash
-ansible-playbook playbooks/golden-path.yml \
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml \
   --inventory inventories/dev/hosts.yml \
   --extra-vars '{"gp_project": "orders", "gp_ref": "refs/tags/v1", "gp_environment": "dev", "gp_request_id": "11111111-1111-4111-8111-111111111111", "gp_family": "database", "gp_adapter": "postgresql"}' \
   --syntax-check

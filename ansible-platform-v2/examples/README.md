@@ -43,14 +43,14 @@ Por eso estos ejemplos no se pueden apuntar directamente a `examples/deployments
 | API en el gateway | `api` | no se envía | [`deployments/api`](deployments/api/README.md) |
 | Aplicación en Kubernetes u OpenShift | `k8s` | no se envía | [`deployments/k8s`](deployments/k8s/README.md) |
 
-Cada README de variante trae el comando exacto, el equivalente dentro del EE, los valores del survey de AAP, la validación con `--syntax-check` y los requisitos.
+Cada README de variante trae el comando exacto, los valores del survey de AAP, la validación con `--syntax-check` y los requisitos.
 
-## Comando común con ansible-navigator
+## Comando común de ejecución local verificada
 
 Desde `ansible-platform-v2/`, con el EE definido en `ansible-navigator.yml` (sustituye su digest de ejemplo por el verificado):
 
 ```bash
-ansible-navigator run playbooks/golden-path.yml \
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml \
   --inventory inventories/dev/hosts.yml \
   --extra-vars '<solicitud-json>' \
   --extra-vars @gp-credentials.yml \
@@ -63,17 +63,7 @@ Donde `<solicitud-json>` es el objeto de la tabla de la variante, por ejemplo:
 {"gp_project": "orders", "gp_ref": "<sha-de-40-hex-o-refs/tags/etiqueta>", "gp_environment": "dev", "gp_request_id": "<uuid-v4-unico-por-solicitud>", "gp_family": "linux", "gp_adapter": "nodejs"}
 ```
 
-El equivalente `ansible-playbook` dentro del EE usa los mismos argumentos:
-
-```bash
-ansible-navigator exec -- ansible-playbook playbooks/golden-path.yml \
-  --inventory inventories/dev/hosts.yml \
-  --extra-vars '<solicitud-json>' \
-  --extra-vars @gp-credentials.yml \
-  --extra-vars awx_job_id=local-1
-```
-
-`awx_job_id` lo exige el dispatcher para el registro: AAP lo inyecta; en una ejecución local se pasa a mano. `ansible-navigator exec` requiere el EE habilitado y un motor de contenedores; no se ejercitó en este repositorio. El mismo `ansible-playbook` sí se validó fuera del EE con `--syntax-check`.
+`awx_job_id` lo exige el dispatcher para el registro: AAP lo inyecta; en una ejecución local se pasa a mano. Se requiere una clave pública confiable, acceso al registro y un motor de contenedores.
 
 ### Credenciales locales
 

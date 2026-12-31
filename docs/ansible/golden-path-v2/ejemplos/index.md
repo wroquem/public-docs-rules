@@ -6,7 +6,7 @@
 
 Cada ejemplo es independiente. El índice identifica proyecto, familia y adaptador cuando corresponde bajo `.deploy/`. Las referencias a secretos y destinos deben estar autorizadas por la plataforma. Los archivos incluidos transitivamente también se validan dentro de `.deploy/`.
 
-Para ejecutar cada ejemplo con `ansible-navigator`, `ansible-playbook` o AAP, consulta los [ejemplos de ejecución](../../../../ansible-platform-v2/examples/README.md).
+Para ejecutar cada ejemplo con el verificador o AAP, consulta los [ejemplos de ejecución](../../../../ansible-platform-v2/examples/README.md).
 
 ## Node.js en Linux
 

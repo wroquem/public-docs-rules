@@ -344,7 +344,7 @@ On instance['gp_ref']: 'main'
 <h2>6. Correrlo en local, paso a paso</h2>
 <p>El comando base:</p>
 <pre><code class="language-bash">cd ansible-platform-v2
-ansible-playbook -i inventario -e @vars.yml playbooks/golden-path.yml
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i inventario -e @vars.yml
 </code></pre>
 <h3>Qué necesitas</h3>
 <ul>
@@ -366,11 +366,11 @@ ansible-playbook -i inventario -e @vars.yml playbooks/golden-path.yml
 <pre><code class="language-bash">export GIT_CONFIG_GLOBAL=/tmp/gitconfig
 </code></pre>
 <h3>Paso 3. Validar sin ejecutar</h3>
-<p>Esto sí funciona hoy:</p>
-<pre><code class="language-bash">ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-check
+<p>Con una imagen firmada y su clave pública, ejecuta:</p>
+<pre><code class="language-bash">python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml --syntax-check
 # playbook: playbooks/golden-path.yml
 
-ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --list-tasks
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml --list-tasks
 </code></pre>
 <p><code>--list-tasks</code> muestra las tareas del dispatcher, incluidas las cuatro <code>Entrada | Ejecutar familia ...</code> (k8s, linux, database y api). Los roles que se incluyen con <code>include_role</code> no se listan; se resuelven al ejecutar.</p>
 <p>También puedes correr las tres validaciones que corre CI:</p>
@@ -379,7 +379,7 @@ python3 tools/check_playbook_layers.py   # Playbook layers: OK
 python3 tools/check_connection_vars.py   # Connection variables: OK
 </code></pre>
 <h3>Paso 4. Modo check</h3>
-<pre><code class="language-bash">ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml --check
+<pre><code class="language-bash">python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml -e @vars.yml --check
 </code></pre>
 <blockquote>
 <p><strong>Pendiente (problema 2):</strong> hoy <code>--check</code> no sirve para este playbook. Las validaciones de solicitud y configuración usan <code>ansible.builtin.command</code>, y en modo check <code>command</code> no se ejecuta. La tarea siguiente intenta leer una salida vacía:</p>
@@ -391,9 +391,9 @@ failed: Expecting value: line 1 column 1 (char 0)</code></p>
 <p>El <code>rescue</code> y el <code>always</code> del dispatcher sí corren y el job termina con un error controlado (<code>Falló el Golden Path en: Configuración | Publicar solicitud</code>).</p>
 </blockquote>
 <h3>Paso 5. La ejecución real</h3>
-<pre><code class="language-bash">ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml
+<pre><code class="language-bash">python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml -e @vars.yml
 </code></pre>
-<p>Sin clúster, la ejecución pasa la validación de la solicitud, la descarga de <code>.deploy/</code>, la validación de la configuración y el lock, y falla recién en Helm (sección 7). Con un clúster y un kubeconfig válidos, esa tarea es la que despliega.</p>
+<p>En la prueba anterior sin EE, la ejecución pasó la validación de la solicitud, la descarga de <code>.deploy/</code>, la validación de la configuración y el lock, y falla recién en Helm (sección 7). Con un clúster y un kubeconfig válidos, esa tarea es la que despliega.</p>
 <h3>Qué mirar en la salida</h3>
 <p>Estas son las tareas clave de una ejecución, en orden. Para <code>k8s</code> sale así (resumen):</p>
 <pre><code class="language-text">TASK [inventory_guard_ops : Validar que el inventario contiene destinos] ***   ok
@@ -532,10 +532,10 @@ gp_platform:
 <h3>Paso 5. Valida</h3>
 <pre><code class="language-bash">cd ansible-platform-v2
 python3 tools/validate_v2_contracts.py
-ansible-playbook -i /tmp/lab-inv/hosts.yml playbooks/golden-path.yml --syntax-check
+python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml --syntax-check
 </code></pre>
 <h3>Paso 6. Ejecuta</h3>
-<pre><code class="language-bash">ansible-playbook -i /tmp/lab-inv/hosts.yml -e @vars.yml playbooks/golden-path.yml
+<pre><code class="language-bash">python tools/verify_ee_signature.py --key /etc/golden-path/ee-signing.pub --run playbooks/golden-path.yml -i /tmp/lab-inv/hosts.yml -e @vars.yml
 </code></pre>
 <p>Para comprobar el resultado, en Kubernetes: <code>kubectl get deploy,svc -n orders-dev</code>. En OpenShift: <code>oc get deploy,svc -n orders-dev</code>. (Comandos estándar; no se ejecutaron aquí por falta de clúster.)</p>
 <h3>Qué cambia entre Kubernetes y OpenShift</h3>
