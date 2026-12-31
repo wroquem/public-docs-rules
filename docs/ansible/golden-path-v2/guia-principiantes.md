@@ -618,4 +618,4 @@ Qué no se probó: no hubo clúster OpenShift. La política `restricted-v2` y la
 | SCC | Security Context Constraint: política de seguridad de OpenShift para los pods. |
 | Estrategia | Rol `strategy_gp_*` de capa 2: decide el orden y la recuperación. |
 
-Más detalle: [diseño v2](index.md), [contrato de despliegue](contrato-deployment.md), [catálogo de adaptadores](adaptadores/index.md), [ejemplos completos](ejemplos/index.md) y [concurrencia](concurrencia.md).
+Más detalle: [diseño v2](index.md), [contrato de despliegue](contrato-deployment.md), [catálogo de adaptadores](adaptadores/index.md), [ejemplos completos](ejemplos/index.md), [ejemplos de ejecución](../../../ansible-platform-v2/examples/README.md) y [concurrencia](concurrencia.md).

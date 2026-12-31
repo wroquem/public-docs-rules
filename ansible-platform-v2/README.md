@@ -13,4 +13,6 @@ El catálogo contiene los 27 roles implementados: cinco estrategias, ocho adapta
 
 La v2 dispone únicamente del inventario `dev`.
 
+Los [ejemplos de ejecución](examples/README.md) explican, para cada familia y adaptador, el comando con `ansible-navigator`, su equivalente `ansible-playbook` dentro del EE y el lanzamiento en AAP.
+
 El navegador y el container group usan el mismo digest de ejemplo del entorno de ejecución. Sustituirlo por el digest verificado antes de usarlo; el verificador rechaza el digest de ejemplo.
