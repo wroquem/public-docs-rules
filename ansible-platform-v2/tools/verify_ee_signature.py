@@ -95,6 +95,8 @@ def check_extra(extra: list[str]) -> None:
             if argument.startswith("-"):
                 raise ValueError("Falta el valor de una opción del navegador")
             expect_value = False
+        elif argument in {"--syntax-check", "--list-tasks", "--check"}:
+            continue
         elif argument.split("=", 1)[0] in ALLOWED:
             expect_value = "=" not in argument
         else:
