@@ -218,3 +218,22 @@ def test_template_rejects_launch_override(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert any("opción de lanzamiento" in error for error in checker.check(root))
+
+
+def test_nested_readme_and_indented_code(tmp_path: Path) -> None:
+    path = tmp_path / "aap/README.md"
+    path.parent.mkdir()
+    path.write_text("Ejemplo:\n\n    ansible_host: ejemplo\n", encoding="utf-8")
+    assert any("ansible_host" in error for error in checker.check(tmp_path))
+
+
+def test_template_rejects_forbidden_survey_variable(tmp_path: Path) -> None:
+    root, _ = template_project(tmp_path)
+    path = root / "aap/job-template.yml"
+    original = path.read_text(encoding="utf-8")
+    for variable in ("ansible_host", "k8s_inventory_environment", "__private"):
+        path.write_text(
+            original.replace("variable: deploy_k8s_app_name", f"variable: {variable}"),
+            encoding="utf-8",
+        )
+        assert any("encuesta" in error for error in checker.check(root))

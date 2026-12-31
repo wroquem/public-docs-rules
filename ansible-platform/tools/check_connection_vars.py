@@ -58,6 +58,19 @@ def check_markdown(path: Path) -> set[str]:
             index += 1
             continue
         fence = re.match(r"^(`{3,}|~{3,})([^`]*)$", line)
+        if not fence and re.match(r"^(?: {4}|\t)\S", lines[index]):
+            indented_block: list[str] = []
+            while index < len(lines) and (
+                not lines[index].strip() or re.match(r"^(?: {4}|\t)", lines[index])
+            ):
+                indented_block.append(lines[index])
+                index += 1
+            content = textwrap.dedent("\n".join(indented_block))
+            try:
+                found.update(parse_content(content, "example.yml"))
+            except yaml.YAMLError:
+                pass
+            continue
         if not fence:
             if line and marker:
                 found.add("marcador sin bloque")
@@ -203,6 +216,15 @@ def check_template(root: Path) -> list[str]:
             for key, value in template.items()
         ):
             raise ValueError("opción de lanzamiento no permitida")
+        survey = template.get("survey_spec", {}).get("spec", [])
+        if not isinstance(survey, list) or any(
+            not isinstance(item, dict)
+            or not isinstance(item.get("variable"), str)
+            or find_forbidden({item["variable"]: None})
+            or item["variable"].startswith("__")
+            for item in survey
+        ):
+            raise ValueError("variables prohibidas o inválidas en la encuesta")
         if template.get("extra_vars") != expected:
             raise ValueError("origen de extra_vars no admitido")
         directory = root / "vars/deploy-k8s"
@@ -249,7 +271,7 @@ def check(root: Path) -> list[str]:
         "examples/**/*.tar.gz",
         "README.md",
         "tools/README.md",
-        "roles/*/README.md",
+        "**/README.md",
         "examples/**/*.md",
     ):
         paths.update(root.glob(pattern))
